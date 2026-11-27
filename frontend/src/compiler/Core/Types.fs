@@ -14,6 +14,7 @@ type TypeDefinitions =
   | U32
   | U64
   | Char
+  | Unit
   | Inferred
   | UserDefined of string
 
@@ -21,7 +22,7 @@ let primitiveTypeNames : (string * TypeDefinitions) list =
   [ "i8", I8; "i16", I16; "i32", I32; "i64", I64
     "u8", U8; "u16", U16; "u32", U32; "u64", U64
     "float", Float; "double", Double
-    "bool", Bool; "char", Char; "string", String ]
+    "bool", Bool; "char", Char; "string", String; "unit", Unit ]
 
 let tryPrimitiveType (name: string) : TypeDefinitions option =
   primitiveTypeNames |> List.tryFind (fun (n, _) -> n = name) |> Option.map snd
@@ -95,6 +96,12 @@ type Tokens =
   | LessLessLess
   | GreaterGreaterGreater
   | NotKeyword
+  | IfKeyword
+  | ThenKeyword
+  | ElseKeyword
+  | ElifKeyword
+  | RecKeyword
+  | AndKeyword
   | Match
   | Type
   | TypeDefinition of TypeDefinitions

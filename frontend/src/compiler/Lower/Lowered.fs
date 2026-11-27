@@ -15,6 +15,8 @@ type LoweredFunctionDef = {
     Body: Expression list
     Location: SourceLocation
     ModulePath: ModulePath
+    /// Names this function may refer to before they are declared: its `let rec ... and ...` group
+    RecursiveGroup: string list
     Visibility: Visibility
 }
 

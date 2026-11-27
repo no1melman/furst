@@ -13,6 +13,7 @@
     <Compile Include="Parse/ParsersTests.fs" />
     <Compile Include="Parse/StructParserTests.fs" />
     <Compile Include="Parse/CoreExpressionLexerTests.fs" />
+    <Compile Include="Parse/KeywordLexerTests.fs" />
     <Compile Include="Check/SymbolTableTests.fs" />
     <Compile Include="Compile/CompileHelper.fs" />
     <Compile Include="Check/StructTests.fs" />
@@ -23,12 +24,14 @@
     <Compile Include="Compile/EntryPointTests.fs" />
     <Compile Include="Compile/DependencyTests.fs" />
     <Compile Include="Check/CoreExpressionInferenceTests.fs" />
+    <Compile Include="Check/ControlFlowInferenceTests.fs" />
     <Compile Include="Core/AstWalkerTests.fs" />
     <Compile Include="Parse/Ast/LetBindingTests.fs" />
     <Compile Include="Parse/Ast/FunctionDefinitionTests.fs" />
     <Compile Include="Parse/Ast/ExpressionTests.fs" />
     <Compile Include="Parse/Ast/UserDefinedOperatorTests.fs" />
     <Compile Include="Parse/Ast/CoreExpressionParserTests.fs" />
+    <Compile Include="Parse/Ast/ControlFlowParserTests.fs" />
     <Compile Include="Parse/Ast/ModuleSystemTests.fs" />
     <Compile Include="Parse/Ast/ModuleSystemErrorTests.fs" />
     <Compile Include="Parse/DebugAstTest.fs" />

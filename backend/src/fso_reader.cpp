@@ -197,6 +197,24 @@ static ast::FieldAccess map_field_access(const ::furst::FieldAccess& proto) {
     };
 }
 
+static std::vector<ast::Expression>
+map_body(const google::protobuf::RepeatedPtrField<::furst::Expression>& proto) {
+    auto body = std::vector<ast::Expression>{};
+    body.reserve(proto.size());
+    for (const auto& e : proto) {
+        body.push_back(map_expression(e));
+    }
+    return body;
+}
+
+static ast::IfExpression map_if(const ::furst::IfExpression& proto) {
+    return ast::IfExpression{
+        .condition = map_expression(proto.condition()),
+        .then_body = map_body(proto.then_body()),
+        .else_body = map_body(proto.else_body()),
+    };
+}
+
 static ast::Expression map_expression(const ::furst::Expression& proto) {
     auto kind = std::make_unique<ast::ExpressionKind>();
 
@@ -231,6 +249,10 @@ static ast::Expression map_expression(const ::furst::Expression& proto) {
         }
     } else if (proto.has_unary()) {
         *kind = map_unary(proto.unary());
+    } else if (proto.has_if_expr()) {
+        *kind = map_if(proto.if_expr());
+    } else if (proto.has_unit()) {
+        *kind = ast::Unit{};
     } else if (proto.has_conversion()) {
         *kind = map_conversion(proto.conversion());
     }

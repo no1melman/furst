@@ -13,7 +13,7 @@ let rec printExpr (indent: int) (expr: Expression) =
         printfn "%sLetBinding \"%s\" : %A" pad letBinding.Name letBinding.Type
         printExpr (indent + 2) letBinding.Value
     | FunctionDefinitionExpression (FunctionDefinition details) ->
-        printfn "%sFunctionDef \"%s\" : %A" pad details.Identifier details.Type
+        printfn "%sFunctionDef \"%s\" : %A (%A)" pad details.Identifier details.Type details.Recursion
         printfn "%s  Params" pad
         for param in details.Parameters do
             let (Types.Word word) = param.Name
@@ -41,6 +41,17 @@ let rec printExpr (indent: int) (expr: Expression) =
         | CharLiteral c -> printfn "%sCharLiteral U+%04X" pad c
         | SizedIntLiteral (value, kind) -> printfn "%sIntLiteral %O : %s" pad value (Types.typeName kind)
         | Float32Literal f -> printfn "%sFloatLiteral %g : float" pad f
+        | UnitLiteral -> printfn "%sUnitLiteral" pad
+    | IfExpression ifExpr ->
+        printfn "%sIf" pad
+        printExpr (indent + 2) ifExpr.Condition
+        printfn "%s  Then" pad
+        for expr in ifExpr.Then do
+            printExpr (indent + 4) expr
+        if not ifExpr.Else.IsEmpty then
+            printfn "%s  Else" pad
+            for expr in ifExpr.Else do
+                printExpr (indent + 4) expr
     | StructExpression structDef ->
         printfn "%sStructDef \"%s\"" pad structDef.Name
         for (name, typ) in structDef.Fields do

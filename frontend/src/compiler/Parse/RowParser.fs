@@ -72,13 +72,16 @@ let rec parseRow (row: Row) (state: ParseState) : Result<ExpressionNode * ParseS
 
 and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Result<ExpressionNode * ParseState, CompileError> =
     let loc = rowLocation row
-    // strip Private token if present
     let exprTokens =
         match row.Expressions |> List.map _.Token with
         | Tokens.Private :: _ -> row.Expressions |> List.tail
         | _ -> row.Expressions
-    // skip Let
-    let afterLet = exprTokens |> List.tail
+    let recursion, afterLet =
+        match exprTokens with
+        | letTok :: recTok :: rest when letTok.Token = Let && recTok.Token = RecKeyword -> Recursive, rest
+        | andTok :: rest when andTok.Token = AndKeyword -> AndRecursive, rest
+        | _ :: rest -> NonRecursive, rest
+        | [] -> NonRecursive, []
     // get name (either regular Name or OperatorName from lexer)
     match afterLet with
     | nameToken :: rest ->
@@ -103,6 +106,9 @@ and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Res
                     | _ -> None
                 | _ -> None
             match letBinding with
+            | Some _ when recursion <> NonRecursive ->
+                Error { Message = $"'{funcName}' is not a function; only functions can be recursive ('let rec' / 'and')"
+                        Line = nameToken.Line; Column = nameToken.Column; Length = nameToken.Length }
             | Some (annotation, rest) ->
                 let valueTokens = rest |> List.tail  // skip the `=`
                 if valueTokens.IsEmpty && row.Body.IsEmpty then
@@ -136,19 +142,32 @@ and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Res
                               Location = loc }, state')
             | None ->
                 // function definition — tokens before `=` are parameters
-                parseFunctionDef funcName rest row.Body visibility loc state
+                parseFunctionDef funcName rest row.Body visibility recursion loc state
     | [] ->
         Error (CompileError.Empty "Expected name after let")
 
 and parseFunctionDef (name: string) (afterName: TokenWithMetadata list) (bodyRows: Row list)
-                     (visibility: Visibility) (loc: SourceLocation) (state: ParseState)
+                     (visibility: Visibility) (recursion: Recursion) (loc: SourceLocation) (state: ParseState)
                      : Result<ExpressionNode * ParseState, CompileError> =
-    // tokens before `=` are parameters
     let beforeAssign = afterName |> List.takeWhile (fun t -> t.Token <> Assignment)
+    let inlineBody =
+        match afterName |> List.skipWhile (fun t -> t.Token <> Assignment) with
+        | _ :: tokens -> tokens
+        | [] -> []
     match (pParams .>>. optional (expect TypeIdentifier >>. expectType)) beforeAssign state with
     | PError e -> Error e
     | POk ((parameters, returnType), _, state') ->
-        match parseBody bodyRows state' with
+        let body =
+            match inlineBody, bodyRows with
+            | [], _ -> parseBody bodyRows state'
+            | tokens, [] ->
+                match pExprComplete tokens state' with
+                | POk (expr, _, st) -> Ok ([ expr ], st)
+                | PError e -> Error e
+            | t :: _, _ ->
+                Error { Message = $"'{name}' has both an inline body and an indented body"
+                        Line = t.Line; Column = t.Column; Length = t.Length }
+        match body with
         | Error e -> Error e
         | Ok (bodyExprs, state'') ->
             let paramCount = parameters.Length
@@ -162,6 +181,7 @@ and parseFunctionDef (name: string) (afterName: TokenWithMetadata list) (bodyRow
                 Parameters = parameters
                 Body = BodyExpression bodyExprs
                 Visibility = visibility
+                Recursion = recursion
             }
             Ok ({ Expr = FunctionDefinitionExpression (FunctionDefinition details); Location = loc }, state''')
 
@@ -179,22 +199,19 @@ and parseMod (row: Row) (state: ParseState) : Result<ExpressionNode * ParseState
                 Ok ({ Expr = ModuleDeclaration (parts, bodyExprs); Location = loc }, state'')
 
 and parseModBody (bodyRows: Row list) (state: ParseState) : Result<Expression list * ParseState, CompileError> =
-    let rec loop acc rows st =
-        match rows with
-        | [] -> Ok (List.rev acc, st)
-        | r :: rest ->
-            match parseRow r st with
-            | Error e -> Error e
-            | Ok (node, st') ->
+    match parseRows bodyRows state with
+    | Error e -> Error e
+    | Ok (nodes, st) ->
+        let misplaced =
+            nodes |> List.tryPick (fun node ->
                 match node.Expr with
-                | ModuleDeclaration _ ->
-                    Error { Message = "Nested mod declarations are not allowed"
-                            Line = node.Location.StartLine; Column = node.Location.StartCol; Length = TokenLength 0 }
-                | LibDeclaration _ ->
-                    Error { Message = "lib declarations are not allowed inside mod"
-                            Line = node.Location.StartLine; Column = node.Location.StartCol; Length = TokenLength 0 }
-                | _ -> loop (node.Expr :: acc) rest st'
-    loop [] bodyRows state
+                | ModuleDeclaration _ -> Some ("Nested mod declarations are not allowed", node)
+                | LibDeclaration _ -> Some ("lib declarations are not allowed inside mod", node)
+                | _ -> None)
+        match misplaced with
+        | Some (message, node) ->
+            Error { Message = message; Line = node.Location.StartLine; Column = node.Location.StartCol; Length = TokenLength 0 }
+        | None -> Ok (nodes |> List.map _.Expr, st)
 
 and parseStructChain (row: Row) (state: ParseState) : Result<ExpressionNode * ParseState, CompileError> =
     let loc = rowLocation row
@@ -214,24 +231,90 @@ and parseStructChain (row: Row) (state: ParseState) : Result<ExpressionNode * Pa
             Ok ({ Expr = StructExpression { Name = name; Fields = fields }; Location = loc }, state'')
 
 and parseBody (bodyRows: Row list) (state: ParseState) : Result<Expression list * ParseState, CompileError> =
-    let rec loop acc rows st =
+    parseRows bodyRows state |> Result.map (fun (nodes, st) -> nodes |> List.map _.Expr, st)
+
+/// Sibling rows: groups `if` rows with their `elif`/`else` rows and `let rec` rows with their `and` rows
+and parseRows (rows: Row list) (state: ParseState) : Result<ExpressionNode list * ParseState, CompileError> =
+    let rec loop (acc: ExpressionNode list) rows st =
         match rows with
         | [] -> Ok (List.rev acc, st)
         | r :: rest ->
-            match parseRow r st with
-            | Error e -> Error e
-            | Ok (node, st') -> loop (node.Expr :: acc) rest st'
-    loop [] bodyRows state
+            let next result =
+                match result with
+                | Error e -> Error e
+                | Ok (node, rest', st') -> loop (node :: acc) rest' st'
+            match r.Expressions with
+            | t :: afterIf when t.Token = IfKeyword ->
+                parseIfChain r afterIf rest st
+                |> Result.map (fun (expr, rest', st') -> { Expr = expr; Location = rowLocation r }, rest', st')
+                |> next
+            | t :: _ when t.Token = ElseKeyword || t.Token = ElifKeyword ->
+                Error (rowError t (if t.Token = ElseKeyword then "'else' without a matching 'if'" else "'elif' without a matching 'if'"))
+            | t :: _ when t.Token = AndKeyword ->
+                match acc with
+                | { Expr = FunctionDefinitionExpression (FunctionDefinition previous) } :: _ when previous.Recursion <> NonRecursive ->
+                    parseLetOrFunc r st previous.Visibility |> Result.map (fun (node, st') -> node, rest, st') |> next
+                | _ -> Error (rowError t "'and' must follow a 'let rec' function")
+            | _ -> parseRow r st |> Result.map (fun (node, st') -> node, rest, st') |> next
+    loop [] rows state
+
+and private rowError (token: TokenWithMetadata) (message: string) : CompileError =
+    { Message = message; Line = token.Line; Column = token.Column; Length = token.Length }
+
+/// `if`/`elif` row (tokens after the keyword) plus any following `elif`/`else` rows
+and private parseIfChain (row: Row) (afterKeyword: TokenWithMetadata list) (following: Row list) (state: ParseState)
+    : Result<Expression * Row list * ParseState, CompileError> =
+    let rec attach (elseBody: Expression list) (expr: Expression) : Expression option =
+        match expr with
+        | IfExpression ({ Else = [] } as ifExpr) -> Some (IfExpression { ifExpr with Else = elseBody })
+        | IfExpression ({ Else = [ inner ] } as ifExpr) ->
+            attach elseBody inner |> Option.map (fun attached -> IfExpression { ifExpr with Else = [ attached ] })
+        | _ -> None
+    let withElse (keyword: TokenWithMetadata) (expr: Expression) (elseBody: Expression list, rest: Row list, st: ParseState) =
+        match attach elseBody expr with
+        | Some attached -> Ok (attached, rest, st)
+        | None -> Error (rowError keyword "this 'if' already has an 'else' branch")
+    let header =
+        match row.Body with
+        | [] ->
+            match pIf afterKeyword state with
+            | POk (expr, [], st) -> Ok (expr, st)
+            | POk (_, t :: _, _) -> Error (rowError t $"Unexpected {t.Token} in expression")
+            | PError e -> Error e
+        | body ->
+            match pIfCondition afterKeyword state with
+            | PError e -> Error e
+            | POk (_, t :: _, _) ->
+                Error (rowError t "a 'then' branch is either on the same line or an indented block, not both")
+            | POk (condition, [], st) ->
+                parseBody body st
+                |> Result.map (fun (thenBody, st') -> IfExpression { Condition = condition; Then = thenBody; Else = [] }, st')
+    match header with
+    | Error e -> Error e
+    | Ok (expr, st) ->
+        match following with
+        | r :: rest ->
+            match r.Expressions with
+            | t :: afterElif when t.Token = ElifKeyword ->
+                parseIfChain r afterElif rest st
+                |> Result.bind (fun (elifExpr, rest', st') -> withElse t expr ([ elifExpr ], rest', st'))
+            | t :: i :: afterIf when t.Token = ElseKeyword && i.Token = IfKeyword ->
+                parseIfChain r afterIf rest st
+                |> Result.bind (fun (elifExpr, rest', st') -> withElse t expr ([ elifExpr ], rest', st'))
+            | [ t ] when t.Token = ElseKeyword ->
+                match r.Body with
+                | [] -> Error (rowError t "Expected an expression after 'else'")
+                | body -> parseBody body st |> Result.bind (fun (elseBody, st') -> withElse t expr (elseBody, rest, st'))
+            | t :: inlineElse when t.Token = ElseKeyword ->
+                match r.Body, pExprComplete inlineElse st with
+                | _ :: _, _ -> Error (rowError t "an 'else' branch is either on the same line or an indented block, not both")
+                | [], PError e -> Error e
+                | [], POk (elseExpr, _, st') -> withElse t expr ([ elseExpr ], rest, st')
+            | _ -> Ok (expr, following, st)
+        | [] -> Ok (expr, [], st)
 
 // --- Entry point ---
 
 /// Parse a list of top-level rows into expression nodes, threading state
 let parseFile (rows: Row list) (state: ParseState) : Result<ExpressionNode list * ParseState, CompileError> =
-    let rec loop acc rows st =
-        match rows with
-        | [] -> Ok (List.rev acc, st)
-        | r :: rest ->
-            match parseRow r st with
-            | Error e -> Error e
-            | Ok (node, st') -> loop (node :: acc) rest st'
-    loop [] rows state
+    parseRows rows state

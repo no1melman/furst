@@ -145,8 +145,8 @@ let compute a =
     y + 2
   step1 a
 
-let main n =
-  compute n
+let main args =
+  compute 7
 """
     let names = [ for d in m.Definitions -> d.Function.Name ]
     Assert.Contains("compute$step1", names)

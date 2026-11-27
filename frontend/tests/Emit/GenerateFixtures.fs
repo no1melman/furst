@@ -116,8 +116,8 @@ let compute a =
     y + 2
   step1 a
 
-let main n =
-  compute n
+let main args =
+  compute 7
 """
 
 [<Fact>]
@@ -398,4 +398,48 @@ let origin (n: i32) =
 
 let getY (p: Point) =
   p.y
+"""
+
+[<Fact>]
+let ``Generate fixture: if_else`` () =
+    writeFixture "if_else" """
+let pick (c: bool) (a: i32) (b: i32) =
+  let r = if c then a else b
+  r
+
+let choose (c: bool) =
+  if c then 1 else 2
+"""
+
+[<Fact>]
+let ``Generate fixture: tail_loop`` () =
+    writeFixture "tail_loop" """
+let rec sumTo (acc: i32) (n: i32) =
+  if n = 0 then acc
+  else
+    let next = acc + n
+    sumTo next (n - 1)
+"""
+
+[<Fact>]
+let ``Generate fixture: mutual_recursion`` () =
+    writeFixture "mutual_recursion" """
+let rec isEven (n: i32) = if n = 0 then true else isOdd (n - 1)
+and isOdd (n: i32) = if n = 0 then false else isEven (n - 1)
+"""
+
+[<Fact>]
+let ``Generate fixture: unit_function`` () =
+    writeFixture "unit_function" """
+let noop (x: i32) =
+  ()
+
+let twice (x: i32) =
+  noop x
+  noop x
+
+let main args =
+  twice 1
+  ignore 5
+  0
 """

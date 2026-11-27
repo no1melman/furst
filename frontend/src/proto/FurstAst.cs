@@ -37,51 +37,56 @@ namespace Furst {
             "ZXJhbBgCIAEoAUgAEhgKDnN0cmluZ19saXRlcmFsGAMgASgJSAASFgoMYm9v",
             "bF9saXRlcmFsGAQgASgISAASFwoNaW50NjRfbGl0ZXJhbBgFIAEoA0gAEhgK",
             "DnVpbnQ2NF9saXRlcmFsGAYgASgESAASFgoMY2hhcl9saXRlcmFsGAcgASgN",
-            "SABCBgoEa2luZCLSAwoKRXhwcmVzc2lvbhIoCgtsZXRfYmluZGluZxgBIAEo",
+            "SABCBgoEa2luZCKXBAoKRXhwcmVzc2lvbhIoCgtsZXRfYmluZGluZxgBIAEo",
             "CzIRLmZ1cnN0LkxldEJpbmRpbmdIABIsCg1mdW5jdGlvbl9jYWxsGAIgASgL",
             "MhMuZnVyc3QuRnVuY3Rpb25DYWxsSAASJQoJb3BlcmF0aW9uGAMgASgLMhAu",
             "ZnVyc3QuT3BlcmF0aW9uSAASFAoKaWRlbnRpZmllchgEIAEoCUgAEiYKB2xp",
             "dGVyYWwYBSABKAsyEy5mdXJzdC5MaXRlcmFsVmFsdWVIABImCgV1bmFyeRgG",
             "IAEoCzIVLmZ1cnN0LlVuYXJ5T3BlcmF0aW9uSAASJwoKY29udmVyc2lvbhgH",
-            "IAEoCzIRLmZ1cnN0LkNvbnZlcnNpb25IABIyChBzdHJ1Y3RfY29uc3RydWN0",
-            "GAwgASgLMhYuZnVyc3QuU3RydWN0Q29uc3RydWN0SAASKgoMZmllbGRfYWNj",
-            "ZXNzGA0gASgLMhIuZnVyc3QuRmllbGRBY2Nlc3NIABIlCg1yZXNvbHZlZF90",
-            "eXBlGAogASgLMg4uZnVyc3QuVHlwZVJlZhInCghsb2NhdGlvbhgLIAEoCzIV",
-            "LmZ1cnN0LlNvdXJjZUxvY2F0aW9uQgYKBGtpbmQiWgoKTGV0QmluZGluZxIM",
-            "CgRuYW1lGAEgASgJEhwKBHR5cGUYAiABKAsyDi5mdXJzdC5UeXBlUmVmEiAK",
-            "BXZhbHVlGAMgASgLMhEuZnVyc3QuRXhwcmVzc2lvbiJCCgxGdW5jdGlvbkNh",
-            "bGwSDAoEbmFtZRgBIAEoCRIkCglhcmd1bWVudHMYAiADKAsyES5mdXJzdC5F",
-            "eHByZXNzaW9uImsKCU9wZXJhdGlvbhIfCgRsZWZ0GAEgASgLMhEuZnVyc3Qu",
-            "RXhwcmVzc2lvbhIbCgJvcBgCIAEoDjIPLmZ1cnN0Lk9wZXJhdG9yEiAKBXJp",
-            "Z2h0GAMgASgLMhEuZnVyc3QuRXhwcmVzc2lvbiKKAQoOVW5hcnlPcGVyYXRp",
-            "b24SJgoCb3AYASABKA4yGi5mdXJzdC5VbmFyeU9wZXJhdGlvbi5LaW5kEiIK",
-            "B29wZXJhbmQYAiABKAsyES5mdXJzdC5FeHByZXNzaW9uIiwKBEtpbmQSCgoG",
-            "TkVHQVRFEAASBwoDTk9UEAESDwoLQklUV0lTRV9OT1QQAiJQCgpDb252ZXJz",
-            "aW9uEh4KBnRhcmdldBgBIAEoCzIOLmZ1cnN0LlR5cGVSZWYSIgoHb3BlcmFu",
-            "ZBgCIAEoCzIRLmZ1cnN0LkV4cHJlc3Npb24iQQoPU3RydWN0RmllbGRJbml0",
-            "EgwKBG5hbWUYASABKAkSIAoFdmFsdWUYAiABKAsyES5mdXJzdC5FeHByZXNz",
-            "aW9uIk4KD1N0cnVjdENvbnN0cnVjdBITCgtzdHJ1Y3RfbmFtZRgBIAEoCRIm",
-            "CgZmaWVsZHMYAiADKAsyFi5mdXJzdC5TdHJ1Y3RGaWVsZEluaXQiRAoLRmll",
-            "bGRBY2Nlc3MSIQoGdGFyZ2V0GAEgASgLMhEuZnVyc3QuRXhwcmVzc2lvbhIS",
-            "CgpmaWVsZF9uYW1lGAIgASgJIjcKCVBhcmFtZXRlchIMCgRuYW1lGAEgASgJ",
-            "EhwKBHR5cGUYAiABKAsyDi5mdXJzdC5UeXBlUmVmItkBCgtGdW5jdGlvbkRl",
-            "ZhIMCgRuYW1lGAEgASgJEiMKC3JldHVybl90eXBlGAIgASgLMg4uZnVyc3Qu",
-            "VHlwZVJlZhIkCgpwYXJhbWV0ZXJzGAMgAygLMhAuZnVyc3QuUGFyYW1ldGVy",
-            "Eh8KBGJvZHkYBCADKAsyES5mdXJzdC5FeHByZXNzaW9uEicKCGxvY2F0aW9u",
-            "GAUgASgLMhUuZnVyc3QuU291cmNlTG9jYXRpb24SEwoLbW9kdWxlX3BhdGgY",
-            "BiADKAkSEgoKaXNfcHJpdmF0ZRgHIAEoCCJ5CglTdHJ1Y3REZWYSDAoEbmFt",
-            "ZRgBIAEoCRIgCgZmaWVsZHMYAiADKAsyEC5mdXJzdC5QYXJhbWV0ZXISJwoI",
-            "bG9jYXRpb24YAyABKAsyFS5mdXJzdC5Tb3VyY2VMb2NhdGlvbhITCgttb2R1",
-            "bGVfcGF0aBgEIAMoCSJiCghUb3BMZXZlbBImCghmdW5jdGlvbhgBIAEoCzIS",
-            "LmZ1cnN0LkZ1bmN0aW9uRGVmSAASJgoKc3RydWN0X2RlZhgCIAEoCzIQLmZ1",
-            "cnN0LlN0cnVjdERlZkgAQgYKBGtpbmQiSAoLRnVyc3RNb2R1bGUSEwoLc291",
-            "cmNlX2ZpbGUYASABKAkSJAoLZGVmaW5pdGlvbnMYAiADKAsyDy5mdXJzdC5U",
-            "b3BMZXZlbCrwAQoIT3BlcmF0b3ISCgoGT1BfQUREEAASDwoLT1BfU1VCVFJB",
-            "Q1QQARIPCgtPUF9NVUxUSVBMWRACEg0KCU9QX0RJVklERRADEhAKDE9QX1JF",
-            "TUFJTkRFUhAEEgkKBU9QX0VREAUSCQoFT1BfTkUQBhIJCgVPUF9MVBAHEgkK",
-            "BU9QX0dUEAgSCQoFT1BfTEUQCRIJCgVPUF9HRRAKEgoKBk9QX0FORBALEgkK",
-            "BU9QX09SEAwSCwoHT1BfQkFORBANEgoKBk9QX0JPUhAOEgsKB09QX0JYT1IQ",
-            "DxIKCgZPUF9TSEwQEBIKCgZPUF9TSFIQEUID+AEBYgZwcm90bzM="));
+            "IAEoCzIRLmZ1cnN0LkNvbnZlcnNpb25IABImCgdpZl9leHByGAggASgLMhMu",
+            "ZnVyc3QuSWZFeHByZXNzaW9uSAASGwoEdW5pdBgJIAEoCzILLmZ1cnN0LlVu",
+            "aXRIABIyChBzdHJ1Y3RfY29uc3RydWN0GAwgASgLMhYuZnVyc3QuU3RydWN0",
+            "Q29uc3RydWN0SAASKgoMZmllbGRfYWNjZXNzGA0gASgLMhIuZnVyc3QuRmll",
+            "bGRBY2Nlc3NIABIlCg1yZXNvbHZlZF90eXBlGAogASgLMg4uZnVyc3QuVHlw",
+            "ZVJlZhInCghsb2NhdGlvbhgLIAEoCzIVLmZ1cnN0LlNvdXJjZUxvY2F0aW9u",
+            "QgYKBGtpbmQiWgoKTGV0QmluZGluZxIMCgRuYW1lGAEgASgJEhwKBHR5cGUY",
+            "AiABKAsyDi5mdXJzdC5UeXBlUmVmEiAKBXZhbHVlGAMgASgLMhEuZnVyc3Qu",
+            "RXhwcmVzc2lvbiJCCgxGdW5jdGlvbkNhbGwSDAoEbmFtZRgBIAEoCRIkCglh",
+            "cmd1bWVudHMYAiADKAsyES5mdXJzdC5FeHByZXNzaW9uImsKCU9wZXJhdGlv",
+            "bhIfCgRsZWZ0GAEgASgLMhEuZnVyc3QuRXhwcmVzc2lvbhIbCgJvcBgCIAEo",
+            "DjIPLmZ1cnN0Lk9wZXJhdG9yEiAKBXJpZ2h0GAMgASgLMhEuZnVyc3QuRXhw",
+            "cmVzc2lvbiKKAQoOVW5hcnlPcGVyYXRpb24SJgoCb3AYASABKA4yGi5mdXJz",
+            "dC5VbmFyeU9wZXJhdGlvbi5LaW5kEiIKB29wZXJhbmQYAiABKAsyES5mdXJz",
+            "dC5FeHByZXNzaW9uIiwKBEtpbmQSCgoGTkVHQVRFEAASBwoDTk9UEAESDwoL",
+            "QklUV0lTRV9OT1QQAiJQCgpDb252ZXJzaW9uEh4KBnRhcmdldBgBIAEoCzIO",
+            "LmZ1cnN0LlR5cGVSZWYSIgoHb3BlcmFuZBgCIAEoCzIRLmZ1cnN0LkV4cHJl",
+            "c3Npb24iQQoPU3RydWN0RmllbGRJbml0EgwKBG5hbWUYASABKAkSIAoFdmFs",
+            "dWUYAiABKAsyES5mdXJzdC5FeHByZXNzaW9uIk4KD1N0cnVjdENvbnN0cnVj",
+            "dBITCgtzdHJ1Y3RfbmFtZRgBIAEoCRImCgZmaWVsZHMYAiADKAsyFi5mdXJz",
+            "dC5TdHJ1Y3RGaWVsZEluaXQigAEKDElmRXhwcmVzc2lvbhIkCgljb25kaXRp",
+            "b24YASABKAsyES5mdXJzdC5FeHByZXNzaW9uEiQKCXRoZW5fYm9keRgCIAMo",
+            "CzIRLmZ1cnN0LkV4cHJlc3Npb24SJAoJZWxzZV9ib2R5GAMgAygLMhEuZnVy",
+            "c3QuRXhwcmVzc2lvbiIGCgRVbml0IkQKC0ZpZWxkQWNjZXNzEiEKBnRhcmdl",
+            "dBgBIAEoCzIRLmZ1cnN0LkV4cHJlc3Npb24SEgoKZmllbGRfbmFtZRgCIAEo",
+            "CSI3CglQYXJhbWV0ZXISDAoEbmFtZRgBIAEoCRIcCgR0eXBlGAIgASgLMg4u",
+            "ZnVyc3QuVHlwZVJlZiLZAQoLRnVuY3Rpb25EZWYSDAoEbmFtZRgBIAEoCRIj",
+            "CgtyZXR1cm5fdHlwZRgCIAEoCzIOLmZ1cnN0LlR5cGVSZWYSJAoKcGFyYW1l",
+            "dGVycxgDIAMoCzIQLmZ1cnN0LlBhcmFtZXRlchIfCgRib2R5GAQgAygLMhEu",
+            "ZnVyc3QuRXhwcmVzc2lvbhInCghsb2NhdGlvbhgFIAEoCzIVLmZ1cnN0LlNv",
+            "dXJjZUxvY2F0aW9uEhMKC21vZHVsZV9wYXRoGAYgAygJEhIKCmlzX3ByaXZh",
+            "dGUYByABKAgieQoJU3RydWN0RGVmEgwKBG5hbWUYASABKAkSIAoGZmllbGRz",
+            "GAIgAygLMhAuZnVyc3QuUGFyYW1ldGVyEicKCGxvY2F0aW9uGAMgASgLMhUu",
+            "ZnVyc3QuU291cmNlTG9jYXRpb24SEwoLbW9kdWxlX3BhdGgYBCADKAkiYgoI",
+            "VG9wTGV2ZWwSJgoIZnVuY3Rpb24YASABKAsyEi5mdXJzdC5GdW5jdGlvbkRl",
+            "ZkgAEiYKCnN0cnVjdF9kZWYYAiABKAsyEC5mdXJzdC5TdHJ1Y3REZWZIAEIG",
+            "CgRraW5kIkgKC0Z1cnN0TW9kdWxlEhMKC3NvdXJjZV9maWxlGAEgASgJEiQK",
+            "C2RlZmluaXRpb25zGAIgAygLMg8uZnVyc3QuVG9wTGV2ZWwq8AEKCE9wZXJh",
+            "dG9yEgoKBk9QX0FERBAAEg8KC09QX1NVQlRSQUNUEAESDwoLT1BfTVVMVElQ",
+            "TFkQAhINCglPUF9ESVZJREUQAxIQCgxPUF9SRU1BSU5ERVIQBBIJCgVPUF9F",
+            "URAFEgkKBU9QX05FEAYSCQoFT1BfTFQQBxIJCgVPUF9HVBAIEgkKBU9QX0xF",
+            "EAkSCQoFT1BfR0UQChIKCgZPUF9BTkQQCxIJCgVPUF9PUhAMEgsKB09QX0JB",
+            "TkQQDRIKCgZPUF9CT1IQDhILCgdPUF9CWE9SEA8SCgoGT1BfU0hMEBASCgoG",
+            "T1BfU0hSEBFCA/gBAWIGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Furst.Operator), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -89,7 +94,7 @@ namespace Furst {
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.TypeRef), global::Furst.TypeRef.Parser, new[]{ "Builtin", "UserDefined" }, new[]{ "Kind" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.SourceLocation), global::Furst.SourceLocation.Parser, new[]{ "StartLine", "StartCol", "EndLine", "EndCol" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.LiteralValue), global::Furst.LiteralValue.Parser, new[]{ "IntLiteral", "FloatLiteral", "StringLiteral", "BoolLiteral", "Int64Literal", "Uint64Literal", "CharLiteral" }, new[]{ "Kind" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Furst.Expression), global::Furst.Expression.Parser, new[]{ "LetBinding", "FunctionCall", "Operation", "Identifier", "Literal", "Unary", "Conversion", "StructConstruct", "FieldAccess", "ResolvedType", "Location" }, new[]{ "Kind" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Furst.Expression), global::Furst.Expression.Parser, new[]{ "LetBinding", "FunctionCall", "Operation", "Identifier", "Literal", "Unary", "Conversion", "IfExpr", "Unit", "StructConstruct", "FieldAccess", "ResolvedType", "Location" }, new[]{ "Kind" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.LetBinding), global::Furst.LetBinding.Parser, new[]{ "Name", "Type", "Value" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.FunctionCall), global::Furst.FunctionCall.Parser, new[]{ "Name", "Arguments" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.Operation), global::Furst.Operation.Parser, new[]{ "Left", "Op", "Right" }, null, null, null, null),
@@ -97,6 +102,8 @@ namespace Furst {
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.Conversion), global::Furst.Conversion.Parser, new[]{ "Target", "Operand" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.StructFieldInit), global::Furst.StructFieldInit.Parser, new[]{ "Name", "Value" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.StructConstruct), global::Furst.StructConstruct.Parser, new[]{ "StructName", "Fields" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Furst.IfExpression), global::Furst.IfExpression.Parser, new[]{ "Condition", "ThenBody", "ElseBody" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Furst.Unit), global::Furst.Unit.Parser, null, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.FieldAccess), global::Furst.FieldAccess.Parser, new[]{ "Target", "FieldName" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.Parameter), global::Furst.Parameter.Parser, new[]{ "Name", "Type" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.FunctionDef), global::Furst.FunctionDef.Parser, new[]{ "Name", "ReturnType", "Parameters", "Body", "Location", "ModulePath", "IsPrivate" }, null, null, null, null),
@@ -340,6 +347,9 @@ namespace Furst {
         [pbr::OriginalName("FLOAT")] Float = 2,
         [pbr::OriginalName("DOUBLE")] Double = 3,
         [pbr::OriginalName("STRING")] String = 4,
+        /// <summary>
+        /// unit
+        /// </summary>
         [pbr::OriginalName("VOID")] Void = 5,
         [pbr::OriginalName("BOOL")] Bool = 6,
         [pbr::OriginalName("I8")] I8 = 7,
@@ -1594,6 +1604,12 @@ namespace Furst {
         case KindOneofCase.Conversion:
           Conversion = other.Conversion.Clone();
           break;
+        case KindOneofCase.IfExpr:
+          IfExpr = other.IfExpr.Clone();
+          break;
+        case KindOneofCase.Unit:
+          Unit = other.Unit.Clone();
+          break;
         case KindOneofCase.StructConstruct:
           StructConstruct = other.StructConstruct.Clone();
           break;
@@ -1709,6 +1725,30 @@ namespace Furst {
       }
     }
 
+    /// <summary>Field number for the "if_expr" field.</summary>
+    public const int IfExprFieldNumber = 8;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Furst.IfExpression IfExpr {
+      get { return kindCase_ == KindOneofCase.IfExpr ? (global::Furst.IfExpression) kind_ : null; }
+      set {
+        kind_ = value;
+        kindCase_ = value == null ? KindOneofCase.None : KindOneofCase.IfExpr;
+      }
+    }
+
+    /// <summary>Field number for the "unit" field.</summary>
+    public const int UnitFieldNumber = 9;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Furst.Unit Unit {
+      get { return kindCase_ == KindOneofCase.Unit ? (global::Furst.Unit) kind_ : null; }
+      set {
+        kind_ = value;
+        kindCase_ = value == null ? KindOneofCase.None : KindOneofCase.Unit;
+      }
+    }
+
     /// <summary>Field number for the "struct_construct" field.</summary>
     public const int StructConstructFieldNumber = 12;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1768,6 +1808,8 @@ namespace Furst {
       Literal = 5,
       Unary = 6,
       Conversion = 7,
+      IfExpr = 8,
+      Unit = 9,
       StructConstruct = 12,
       FieldAccess = 13,
     }
@@ -1807,6 +1849,8 @@ namespace Furst {
       if (!object.Equals(Literal, other.Literal)) return false;
       if (!object.Equals(Unary, other.Unary)) return false;
       if (!object.Equals(Conversion, other.Conversion)) return false;
+      if (!object.Equals(IfExpr, other.IfExpr)) return false;
+      if (!object.Equals(Unit, other.Unit)) return false;
       if (!object.Equals(StructConstruct, other.StructConstruct)) return false;
       if (!object.Equals(FieldAccess, other.FieldAccess)) return false;
       if (!object.Equals(ResolvedType, other.ResolvedType)) return false;
@@ -1826,6 +1870,8 @@ namespace Furst {
       if (kindCase_ == KindOneofCase.Literal) hash ^= Literal.GetHashCode();
       if (kindCase_ == KindOneofCase.Unary) hash ^= Unary.GetHashCode();
       if (kindCase_ == KindOneofCase.Conversion) hash ^= Conversion.GetHashCode();
+      if (kindCase_ == KindOneofCase.IfExpr) hash ^= IfExpr.GetHashCode();
+      if (kindCase_ == KindOneofCase.Unit) hash ^= Unit.GetHashCode();
       if (kindCase_ == KindOneofCase.StructConstruct) hash ^= StructConstruct.GetHashCode();
       if (kindCase_ == KindOneofCase.FieldAccess) hash ^= FieldAccess.GetHashCode();
       if (resolvedType_ != null) hash ^= ResolvedType.GetHashCode();
@@ -1876,6 +1922,14 @@ namespace Furst {
       if (kindCase_ == KindOneofCase.Conversion) {
         output.WriteRawTag(58);
         output.WriteMessage(Conversion);
+      }
+      if (kindCase_ == KindOneofCase.IfExpr) {
+        output.WriteRawTag(66);
+        output.WriteMessage(IfExpr);
+      }
+      if (kindCase_ == KindOneofCase.Unit) {
+        output.WriteRawTag(74);
+        output.WriteMessage(Unit);
       }
       if (resolvedType_ != null) {
         output.WriteRawTag(82);
@@ -1931,6 +1985,14 @@ namespace Furst {
         output.WriteRawTag(58);
         output.WriteMessage(Conversion);
       }
+      if (kindCase_ == KindOneofCase.IfExpr) {
+        output.WriteRawTag(66);
+        output.WriteMessage(IfExpr);
+      }
+      if (kindCase_ == KindOneofCase.Unit) {
+        output.WriteRawTag(74);
+        output.WriteMessage(Unit);
+      }
       if (resolvedType_ != null) {
         output.WriteRawTag(82);
         output.WriteMessage(ResolvedType);
@@ -1977,6 +2039,12 @@ namespace Furst {
       }
       if (kindCase_ == KindOneofCase.Conversion) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Conversion);
+      }
+      if (kindCase_ == KindOneofCase.IfExpr) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(IfExpr);
+      }
+      if (kindCase_ == KindOneofCase.Unit) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Unit);
       }
       if (kindCase_ == KindOneofCase.StructConstruct) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(StructConstruct);
@@ -2053,6 +2121,18 @@ namespace Furst {
             Conversion = new global::Furst.Conversion();
           }
           Conversion.MergeFrom(other.Conversion);
+          break;
+        case KindOneofCase.IfExpr:
+          if (IfExpr == null) {
+            IfExpr = new global::Furst.IfExpression();
+          }
+          IfExpr.MergeFrom(other.IfExpr);
+          break;
+        case KindOneofCase.Unit:
+          if (Unit == null) {
+            Unit = new global::Furst.Unit();
+          }
+          Unit.MergeFrom(other.Unit);
           break;
         case KindOneofCase.StructConstruct:
           if (StructConstruct == null) {
@@ -2143,6 +2223,24 @@ namespace Furst {
             }
             input.ReadMessage(subBuilder);
             Conversion = subBuilder;
+            break;
+          }
+          case 66: {
+            global::Furst.IfExpression subBuilder = new global::Furst.IfExpression();
+            if (kindCase_ == KindOneofCase.IfExpr) {
+              subBuilder.MergeFrom(IfExpr);
+            }
+            input.ReadMessage(subBuilder);
+            IfExpr = subBuilder;
+            break;
+          }
+          case 74: {
+            global::Furst.Unit subBuilder = new global::Furst.Unit();
+            if (kindCase_ == KindOneofCase.Unit) {
+              subBuilder.MergeFrom(Unit);
+            }
+            input.ReadMessage(subBuilder);
+            Unit = subBuilder;
             break;
           }
           case 82: {
@@ -2252,6 +2350,24 @@ namespace Furst {
             }
             input.ReadMessage(subBuilder);
             Conversion = subBuilder;
+            break;
+          }
+          case 66: {
+            global::Furst.IfExpression subBuilder = new global::Furst.IfExpression();
+            if (kindCase_ == KindOneofCase.IfExpr) {
+              subBuilder.MergeFrom(IfExpr);
+            }
+            input.ReadMessage(subBuilder);
+            IfExpr = subBuilder;
+            break;
+          }
+          case 74: {
+            global::Furst.Unit subBuilder = new global::Furst.Unit();
+            if (kindCase_ == KindOneofCase.Unit) {
+              subBuilder.MergeFrom(Unit);
+            }
+            input.ReadMessage(subBuilder);
+            Unit = subBuilder;
             break;
           }
           case 82: {
@@ -3355,6 +3471,9 @@ namespace Furst {
 
   }
 
+  /// <summary>
+  /// A VOID target evaluates the operand and discards it (`ignore`)
+  /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Conversion : pb::IMessage<Conversion>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4079,6 +4198,432 @@ namespace Furst {
 
   }
 
+  /// <summary>
+  /// An empty else_body means no `else`; the if then has type unit
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class IfExpression : pb::IMessage<IfExpression>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<IfExpression> _parser = new pb::MessageParser<IfExpression>(() => new IfExpression());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<IfExpression> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[12]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public IfExpression() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public IfExpression(IfExpression other) : this() {
+      condition_ = other.condition_ != null ? other.condition_.Clone() : null;
+      thenBody_ = other.thenBody_.Clone();
+      elseBody_ = other.elseBody_.Clone();
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public IfExpression Clone() {
+      return new IfExpression(this);
+    }
+
+    /// <summary>Field number for the "condition" field.</summary>
+    public const int ConditionFieldNumber = 1;
+    private global::Furst.Expression condition_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Furst.Expression Condition {
+      get { return condition_; }
+      set {
+        condition_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "then_body" field.</summary>
+    public const int ThenBodyFieldNumber = 2;
+    private static readonly pb::FieldCodec<global::Furst.Expression> _repeated_thenBody_codec
+        = pb::FieldCodec.ForMessage(18, global::Furst.Expression.Parser);
+    private readonly pbc::RepeatedField<global::Furst.Expression> thenBody_ = new pbc::RepeatedField<global::Furst.Expression>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::Furst.Expression> ThenBody {
+      get { return thenBody_; }
+    }
+
+    /// <summary>Field number for the "else_body" field.</summary>
+    public const int ElseBodyFieldNumber = 3;
+    private static readonly pb::FieldCodec<global::Furst.Expression> _repeated_elseBody_codec
+        = pb::FieldCodec.ForMessage(26, global::Furst.Expression.Parser);
+    private readonly pbc::RepeatedField<global::Furst.Expression> elseBody_ = new pbc::RepeatedField<global::Furst.Expression>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::Furst.Expression> ElseBody {
+      get { return elseBody_; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as IfExpression);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(IfExpression other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (!object.Equals(Condition, other.Condition)) return false;
+      if(!thenBody_.Equals(other.thenBody_)) return false;
+      if(!elseBody_.Equals(other.elseBody_)) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (condition_ != null) hash ^= Condition.GetHashCode();
+      hash ^= thenBody_.GetHashCode();
+      hash ^= elseBody_.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (condition_ != null) {
+        output.WriteRawTag(10);
+        output.WriteMessage(Condition);
+      }
+      thenBody_.WriteTo(output, _repeated_thenBody_codec);
+      elseBody_.WriteTo(output, _repeated_elseBody_codec);
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (condition_ != null) {
+        output.WriteRawTag(10);
+        output.WriteMessage(Condition);
+      }
+      thenBody_.WriteTo(ref output, _repeated_thenBody_codec);
+      elseBody_.WriteTo(ref output, _repeated_elseBody_codec);
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (condition_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Condition);
+      }
+      size += thenBody_.CalculateSize(_repeated_thenBody_codec);
+      size += elseBody_.CalculateSize(_repeated_elseBody_codec);
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(IfExpression other) {
+      if (other == null) {
+        return;
+      }
+      if (other.condition_ != null) {
+        if (condition_ == null) {
+          Condition = new global::Furst.Expression();
+        }
+        Condition.MergeFrom(other.Condition);
+      }
+      thenBody_.Add(other.thenBody_);
+      elseBody_.Add(other.elseBody_);
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            if (condition_ == null) {
+              Condition = new global::Furst.Expression();
+            }
+            input.ReadMessage(Condition);
+            break;
+          }
+          case 18: {
+            thenBody_.AddEntriesFrom(input, _repeated_thenBody_codec);
+            break;
+          }
+          case 26: {
+            elseBody_.AddEntriesFrom(input, _repeated_elseBody_codec);
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            if (condition_ == null) {
+              Condition = new global::Furst.Expression();
+            }
+            input.ReadMessage(Condition);
+            break;
+          }
+          case 18: {
+            thenBody_.AddEntriesFrom(ref input, _repeated_thenBody_codec);
+            break;
+          }
+          case 26: {
+            elseBody_.AddEntriesFrom(ref input, _repeated_elseBody_codec);
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
+  /// The unit value `()`
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class Unit : pb::IMessage<Unit>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<Unit> _parser = new pb::MessageParser<Unit>(() => new Unit());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<Unit> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[13]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public Unit() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public Unit(Unit other) : this() {
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public Unit Clone() {
+      return new Unit(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as Unit);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(Unit other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(Unit other) {
+      if (other == null) {
+        return;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+        }
+      }
+    }
+    #endif
+
+  }
+
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class FieldAccess : pb::IMessage<FieldAccess>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
@@ -4094,7 +4639,7 @@ namespace Furst {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[12]; }
+      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[14]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4338,7 +4883,7 @@ namespace Furst {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[13]; }
+      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[15]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4582,7 +5127,7 @@ namespace Furst {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[14]; }
+      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[16]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4987,7 +5532,7 @@ namespace Furst {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[15]; }
+      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[17]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -5283,7 +5828,7 @@ namespace Furst {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[16]; }
+      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[18]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -5577,7 +6122,7 @@ namespace Furst {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[17]; }
+      get { return global::Furst.FurstAstReflection.Descriptor.MessageTypes[19]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]

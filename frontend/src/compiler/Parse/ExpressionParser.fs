@@ -51,7 +51,7 @@ let private isAtomStart (token: Tokens) =
 
 let private conversionCall (nameToken: TokenWithMetadata) (name: string) (args: Expression list) : Result<Expression, CompileError> option =
     match tryPrimitiveType name, args with
-    | None, _ | Some String, _ | _, [] -> None
+    | None, _ | Some String, _ | Some Unit, _ | _, [] -> None
     | Some Bool, _ ->
         Some (Error (errorAt nameToken "there is no conversion to bool; compare instead, e.g. x <> 0"))
     | Some target, [ arg ] -> Some (Ok (ConversionExpression (target, arg)))
@@ -111,14 +111,46 @@ let rec pAtom : TParser<Expression> =
                         | OpenParen -> findClose (depth + 1) (t :: acc) rest
                         | _ -> findClose depth (t :: acc) rest
                 match findClose 0 [] rest with
+                | Some ([], afterClose) -> POk (LiteralExpression UnitLiteral, afterClose, state)
                 | Some (inner, afterClose) ->
                     match pExprComplete inner state with
                     | POk (expr, _, state') -> POk (expr, afterClose, state')
                     | PError e -> PError e
                 | None ->
                     PError (errorAt t "Unmatched parenthesis")
+            | IfKeyword -> pIf rest state
             | _ -> PError (errorAt t $"Expected expression, got {t.Token}")
         | [] -> PError (CompileError.Empty "Expected expression, got end of input")
+
+/// Condition and `then` of an `if`/`elif`, returning the condition and the tokens after `then`
+and pIfCondition : TParser<Expression> =
+    fun tokens state ->
+        match pExpr tokens state with
+        | PError e -> PError e
+        | POk (condition, t :: rest, state') when t.Token = ThenKeyword -> POk (condition, rest, state')
+        | POk (_, t :: _, _) -> PError (errorAt t $"Expected 'then' after the 'if' condition, got {t.Token}")
+        | POk (_, [], _) -> PError (CompileError.Empty "Expected 'then' after the 'if' condition")
+
+/// Single-line `if c then a [elif c then b] [else d]`, starting after the `if`
+and pIf : TParser<Expression> =
+    fun tokens state ->
+        match pIfCondition tokens state with
+        | PError e -> PError e
+        | POk (condition, afterThen, state') ->
+            match pExpr afterThen state' with
+            | PError e -> PError e
+            | POk (thenExpr, rest, state'') ->
+                let build elseBody = IfExpression { Condition = condition; Then = [ thenExpr ]; Else = elseBody }
+                match rest with
+                | t :: afterElse when t.Token = ElseKeyword ->
+                    match pExpr afterElse state'' with
+                    | POk (elseExpr, rest', st) -> POk (build [ elseExpr ], rest', st)
+                    | PError e -> PError e
+                | t :: afterElif when t.Token = ElifKeyword ->
+                    match pIf afterElif state'' with
+                    | POk (elifExpr, rest', st) -> POk (build [ elifExpr ], rest', st)
+                    | PError e -> PError e
+                | _ -> POk (build [], rest, state'')
 
 /// `TypeName { field = expr; ... }` — fields separated by `;` (the lexer turns newlines inside braces into `;`)
 and pStructConstruct (typeName: string) : TParser<Expression> =

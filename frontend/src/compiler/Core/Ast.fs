@@ -57,6 +57,12 @@ type LiteralValue =
   | CharLiteral of int
   | SizedIntLiteral of value: bigint * kind: TypeDefinitions
   | Float32Literal of float32
+  | UnitLiteral
+
+type Recursion =
+  | NonRecursive
+  | Recursive
+  | AndRecursive
 
 type BodyExpression = BodyExpression of Expression list
   and LetBinding =
@@ -98,6 +104,13 @@ type BodyExpression = BodyExpression of Expression list
       Parameters: ParameterExpression list
       Body: BodyExpression
       Visibility: Visibility
+      Recursion: Recursion
+    }
+  and IfExpr =
+    {
+      Condition: Expression
+      Then: Expression list
+      Else: Expression list
     }
   and FunctionDefinition = FunctionDefinition of FunctionDetails
 
@@ -114,6 +127,7 @@ type BodyExpression = BodyExpression of Expression list
     | NegateExpression of Expression
     | UnaryExpression of UnaryOperator * Expression
     | ConversionExpression of target: TypeDefinitions * Expression
+    | IfExpression of IfExpr
     | ModuleDeclaration of string list * Expression list
     | LibDeclaration of string list
     | OpenDeclaration of string list
@@ -123,3 +137,30 @@ type ExpressionNode = {
   Location: SourceLocation
 }
 
+
+let [<Literal>] IgnoreFunction = "ignore"
+
+let functionDetailsOf (expr: Expression) : FunctionDetails option =
+  match expr with
+  | FunctionDefinitionExpression (FunctionDefinition details) -> Some details
+  | _ -> None
+
+/// Splits a leading `let rec ... and ...` group (or a single item) off the front of a list
+let takeRecursiveGroup (detailsOf: 'a -> FunctionDetails option) (items: 'a list) : 'a list * 'a list =
+  match items with
+  | [] -> [], []
+  | first :: rest ->
+    match detailsOf first with
+    | Some { Recursion = Recursive } ->
+      let isAnd item =
+        match detailsOf item with
+        | Some { Recursion = AndRecursive } -> true
+        | _ -> false
+      let members = rest |> List.takeWhile isAnd
+      first :: members, List.skip members.Length rest
+    | _ -> [ first ], rest
+
+let rec groupRecursive (detailsOf: 'a -> FunctionDetails option) (items: 'a list) : 'a list list =
+  match takeRecursiveGroup detailsOf items with
+  | [], _ -> []
+  | group, rest -> group :: groupRecursive detailsOf rest

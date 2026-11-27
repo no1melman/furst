@@ -425,3 +425,52 @@ TEST(Emitter, NestedStructFieldAccessChainsGeps) {
                 std::string::npos)
         << result.ir;
 }
+
+// -- Control flow (ADR-0012 §6-8) --
+
+TEST(Emitter, IfValueMergesBranchesWithPhi) {
+    auto ir = compile_ir("tests/fixtures/if_else.fso");
+    EXPECT_TRUE(contains(ir, "br i1 %c, label %if.then, label %if.else")) << ir;
+    EXPECT_TRUE(contains(ir, "phi i32 [ %a, %if.then ], [ %b, %if.else ]")) << ir;
+}
+
+TEST(Emitter, IfInTailPositionReturnsFromEachBranch) {
+    auto ir = compile_ir("tests/fixtures/if_else.fso");
+    auto choose = ir.substr(ir.find("define i32 @choose"));
+    EXPECT_TRUE(contains(choose, "ret i32 1")) << ir;
+    EXPECT_TRUE(contains(choose, "ret i32 2")) << ir;
+    EXPECT_FALSE(contains(choose.substr(0, choose.find("\n}")), "phi")) << ir;
+}
+
+TEST(Emitter, SelfTailCallBecomesLoopAtO0) {
+    auto ir = compile_ir("tests/fixtures/tail_loop.fso");
+    EXPECT_TRUE(contains(ir, "br label %tailrec")) << ir;
+    EXPECT_TRUE(contains(ir, "%acc.tr = phi i32 [ %acc, %entry ]")) << ir;
+    EXPECT_FALSE(contains(ir, "call i32 @sumTo")) << ir;
+}
+
+TEST(Emitter, LetSlotsInTailLoopStayInEntryBlock) {
+    auto ir = compile_ir("tests/fixtures/tail_loop.fso");
+    auto alloca = ir.find("alloca i32");
+    ASSERT_NE(alloca, std::string::npos) << ir;
+    EXPECT_LT(alloca, ir.find("tailrec:")) << ir;
+}
+
+TEST(Emitter, MutualRecursionCallsAreMarkedTail) {
+    auto ir = compile_ir("tests/fixtures/mutual_recursion.fso");
+    EXPECT_TRUE(contains(ir, "tail call i1 @isOdd(i32 %subtmp)")) << ir;
+    EXPECT_TRUE(contains(ir, "tail call i1 @isEven(i32 %subtmp)")) << ir;
+}
+
+TEST(Emitter, UnitFunctionsReturnVoid) {
+    auto ir = compile_ir("tests/fixtures/unit_function.fso");
+    EXPECT_TRUE(contains(ir, "define void @noop(i32 %x)")) << ir;
+    EXPECT_TRUE(contains(ir, "ret void")) << ir;
+    EXPECT_TRUE(contains(ir, "call void @noop(i32 %x)")) << ir;
+}
+
+TEST(Emitter, EntryPointTakesNoArguments) {
+    auto ir = compile_ir("tests/fixtures/unit_function.fso");
+    EXPECT_TRUE(contains(ir, "define i32 @furst_main()")) << ir;
+    EXPECT_TRUE(contains(ir, "call void @twice(i32 1)")) << ir;
+}

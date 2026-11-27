@@ -45,6 +45,7 @@ type InferType =
     | TUInt32
     | TUInt64
     | TChar
+    | TUnit
     | TFun of parameters: InferType list * returns: InferType  // function: (param types) -> return type
 
 // -- Substitution --
@@ -98,7 +99,7 @@ let rec occursIn (typeVar: TypeVar) (inferType: InferType) : bool =
 
 let private primitivePairs : (TypeDefinitions * InferType) list =
     [ I32, TInt; I64, TInt64; Float, TFloat; Double, TDouble; String, TString
-      Bool, TBool; I8, TInt8; I16, TInt16; U8, TUInt8; U16, TUInt16; U32, TUInt32; U64, TUInt64; Char, TChar ]
+      Bool, TBool; I8, TInt8; I16, TInt16; U8, TUInt8; U16, TUInt16; U32, TUInt32; U64, TUInt64; Char, TChar; Unit, TUnit ]
 
 let rec inferTypeName (inferType: InferType) : string =
     match inferType with
@@ -207,9 +208,30 @@ type DeferredConstraint = {
 
 let private deferred = new System.Threading.ThreadLocal<DeferredConstraint list>(fun () -> [])
 
+/// A function defined inside another, under the name lambda lifting gives it (`outer$inner`)
+type NestedFunction = {
+    Name: string
+    Parameters: string list
+    ParamTypes: InferType list
+    ReturnType: InferType
+    LocalEnv: Map<string, InferType>
+}
+
+let private nestedFunctions = new System.Threading.ThreadLocal<NestedFunction list>(fun () -> [])
+let private enclosingFunction = new System.Threading.ThreadLocal<string>(fun () -> "")
+let private boundLets = new System.Threading.ThreadLocal<(string * InferType) list>(fun () -> [])
+
 let resetVars () =
     nextVar.Value <- 0
     deferred.Value <- []
+    nestedFunctions.Value <- []
+    boundLets.Value <- []
+
+/// Remove and return nested functions inferred since the last call
+let takeNestedFunctions () : NestedFunction list =
+    let found = nestedFunctions.Value
+    nestedFunctions.Value <- []
+    List.rev found
 
 /// Remove and return constraints recorded since the last call
 let takeDeferred () : DeferredConstraint list =
@@ -415,6 +437,7 @@ let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<In
             | CharLiteral _ -> TChar
             | Float32Literal _ -> TFloat
             | SizedIntLiteral (_, kind) -> fromTypeDefinition kind |> Option.defaultValue TInt
+            | UnitLiteral -> TUnit
         Result.Ok (inferredType, emptySubst)
 
     // Identifiers — look up the name in the environment
@@ -465,6 +488,9 @@ let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<In
                         | Result.Error err, _ -> Result.Error err
                         | Ok (), Some Comparable -> Result.Ok (TBool, finalSubst)
                         | Ok (), _ -> Result.Ok (operandType, finalSubst)
+
+    | FunctionCallExpression { FunctionName = IgnoreFunction; Arguments = [ argument ] } when not (Map.containsKey IgnoreFunction env) ->
+        infer structs env argument |> Result.map (fun (_, subst) -> TUnit, subst)
 
     // Function calls — infer arg types, then unify with the function's signature
     // e.g. `add 1 2` → infer args [i32, i32], look up add, unify
@@ -552,6 +578,36 @@ let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<In
         | Result.Error err -> Result.Error err
         | Ok (targetType, subst) -> inferFieldAccess structs targetType subst access.FieldName
 
+    | IfExpression ifExpr ->
+        match infer structs env ifExpr.Condition with
+        | Result.Error err -> Result.Error err
+        | Ok (conditionType, conditionSubst) ->
+            match requireType TBool "'if' condition" conditionType with
+            | Result.Error err -> Result.Error err
+            | Ok boolSubst ->
+                let inferBranch (body: Expression list) (subst: Substitution) =
+                    match body with
+                    | [] -> Result.Ok (TUnit, subst)
+                    | _ ->
+                        inferBody structs (env |> Map.map (fun _ t -> applySubst subst t)) body
+                        |> Result.map (fun (branchType, branchSubst, _) -> branchType, composeSubst branchSubst subst)
+                match inferBranch ifExpr.Then (composeSubst boolSubst conditionSubst) with
+                | Result.Error err -> Result.Error err
+                | Ok (thenType, thenSubst) ->
+                    match inferBranch ifExpr.Else thenSubst with
+                    | Result.Error err -> Result.Error err
+                    | Ok (elseType, elseSubst) ->
+                        let thenType' = applySubst elseSubst thenType
+                        let elseType' = applySubst elseSubst elseType
+                        match unify thenType' elseType' with
+                        | Ok unifySubst ->
+                            let subst = composeSubst unifySubst elseSubst
+                            Result.Ok (applySubst subst thenType', subst)
+                        | Result.Error _ when ifExpr.Else.IsEmpty ->
+                            typeError $"'if' without 'else' must have a unit 'then' branch, got {formatType thenType'}" TUnit thenType'
+                        | Result.Error _ ->
+                            typeError $"'if' branches must have the same type, got {formatType thenType'} and {formatType elseType'}" thenType' elseType'
+
     // Function definitions and structs are handled at top level, not here
     | FunctionDefinitionExpression _ -> Result.Ok (freshVar (), emptySubst)
     | StructExpression _ -> Result.Ok (freshVar (), emptySubst)
@@ -559,18 +615,97 @@ let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<In
     | LibDeclaration _ -> Result.Ok (freshVar (), emptySubst)
     | OpenDeclaration _ -> Result.Ok (freshVar (), emptySubst)
 
-// -- Infer a top-level function definition --
-// This is where the "top-down ordering" matters.
-// We process functions in source order, adding each to the environment
-// so later functions can reference earlier ones.
-//
+/// Infer a sequence of expressions; the last one gives the type. Earlier ones must be unit,
+/// let bindings extend the environment, and nested functions are inferred and recorded.
+and inferBody (structs: StructEnv) (env: TypeEnv) (body: Expression list) : Result<InferType * Substitution * TypeEnv, TypeError> =
+    let rec loop (exprs: Expression list) (lastType: InferType) (subst: Substitution) (currentEnv: TypeEnv) =
+        let env' = currentEnv |> Map.map (fun _ t -> applySubst subst t)
+        match exprs with
+        | [] -> Result.Ok (applySubst subst lastType, subst, env')
+        | FunctionDefinitionExpression _ :: _ ->
+            let group, rest = takeRecursiveGroup functionDetailsOf exprs
+            let owner = enclosingFunction.Value
+            let members = group |> List.choose functionDetailsOf |> List.map (fun details -> $"{owner}${details.Identifier}", details)
+            match inferGroup structs env' members with
+            | Result.Error err -> Result.Error err
+            | Ok (inferred, groupSubst) ->
+                let subst' = composeSubst groupSubst subst
+                let envWithFunctions =
+                    List.zip members inferred
+                    |> List.fold (fun acc ((name, details), (fnType, localEnv)) ->
+                        match fnType with
+                        | TFun (paramTypes, returnType) ->
+                            nestedFunctions.Value <-
+                                { Name = name
+                                  Parameters = details.Parameters |> List.map (fun p -> let (Word w) = p.Name in w)
+                                  ParamTypes = paramTypes
+                                  ReturnType = returnType
+                                  LocalEnv = localEnv } :: nestedFunctions.Value
+                        | _ -> ()
+                        Map.add details.Identifier fnType acc) env'
+                loop rest (freshVar ()) subst' envWithFunctions
+        | (LetBindingExpression letBinding as expr) :: rest ->
+            match infer structs env' expr with
+            | Result.Error err -> Result.Error err
+            | Ok (valueType, valueSubst) ->
+                let subst' = composeSubst valueSubst subst
+                let valueType' = applySubst subst' valueType
+                boundLets.Value <- (letBinding.Name, valueType') :: boundLets.Value
+                loop rest valueType' subst' (Map.add letBinding.Name valueType' env')
+        | expr :: rest ->
+            match infer structs env' expr with
+            | Result.Error err -> Result.Error err
+            | Ok (exprType, exprSubst) ->
+                let subst' = composeSubst exprSubst subst
+                let exprType' = applySubst subst' exprType
+                match rest with
+                | [] -> loop rest exprType' subst' env'
+                | _ ->
+                    match unify exprType' TUnit with
+                    | Ok unitSubst -> loop rest TUnit (composeSubst unitSubst subst') env'
+                    | Result.Error _ ->
+                        typeError $"value is discarded; use `ignore` (expression has type {formatType exprType'})" TUnit exprType'
+    loop body TInt emptySubst env
+
+/// Infer a function, or a `let rec ... and ...` group whose members see each other (monomorphically).
+/// Members are (lowered name, details); returns each member's type and local environment.
+and inferGroup (structs: StructEnv) (env: TypeEnv) (members: (string * FunctionDetails) list)
+    : Result<(InferType * TypeEnv) list * Substitution, TypeError> =
+    let placeholders =
+        members
+        |> List.filter (fun (_, details) -> details.Recursion <> NonRecursive)
+        |> List.map (fun (_, details) -> details.Identifier, TFun (details.Parameters |> List.map (fun _ -> freshVar ()), freshVar ()))
+    let groupEnv = placeholders |> List.fold (fun acc (name, placeholder) -> Map.add name placeholder acc) env
+    members
+    |> List.fold (fun acc (name, details) ->
+        match acc with
+        | Result.Error err -> Result.Error err
+        | Ok (results, subst) ->
+            let env' = groupEnv |> Map.map (fun _ t -> applySubst subst t)
+            match inferFunction structs env' name details with
+            | Result.Error err -> Result.Error err
+            | Ok (fnType, fnSubst, localEnv) ->
+                let subst' = composeSubst fnSubst subst
+                let recursiveUse =
+                    match placeholders |> List.tryFind (fun (n, _) -> n = details.Identifier) with
+                    | Some (_, placeholder) -> unify (applySubst subst' placeholder) (applySubst subst' fnType)
+                    | None -> Result.Ok emptySubst
+                match recursiveUse with
+                | Result.Error err ->
+                    Result.Error { err with Message = $"recursive use of '{details.Identifier}' does not match its definition: {err.Message}" }
+                | Ok placeholderSubst ->
+                    Result.Ok (results @ [ fnType, localEnv ], composeSubst placeholderSubst subst')
+    ) (Result.Ok ([], emptySubst))
+    |> Result.map (fun (results, subst) ->
+        results |> List.map (fun (fnType, localEnv) -> applySubst subst fnType, localEnv |> Map.map (fun _ t -> applySubst subst t)),
+        subst)
+
 // For `let add x y = x + y`:
 //   1. Assign fresh vars: x -> t0, y -> t1
 //   2. Infer body: x + y → unify(t0, t1) → both must be same type
 //   3. Return type = type of last expression = t0 (which equals t1)
 //   4. Function type: (t0, t0) -> t0 (polymorphic — works on any type with +)
-
-let inferFunction (structs: StructEnv) (env: TypeEnv) (details: FunctionDetails) : Result<InferType * Substitution * TypeEnv, TypeError> =
+and inferFunction (structs: StructEnv) (env: TypeEnv) (loweredName: string) (details: FunctionDetails) : Result<InferType * Substitution * TypeEnv, TypeError> =
     // use explicit type annotation if provided, otherwise fresh var
     let paramTypes = details.Parameters |> List.map (fun param ->
         match fromTypeDefinition param.Type with
@@ -578,37 +713,18 @@ let inferFunction (structs: StructEnv) (env: TypeEnv) (details: FunctionDetails)
         | None -> freshVar ())
     let paramNames = details.Parameters |> List.map (fun param -> let (Word word) = param.Name in word)
 
-    // extend the environment with parameter names → their type variables
     let localEnv =
         List.zip paramNames paramTypes
         |> List.fold (fun acc (name, inferType) -> Map.add name inferType acc) env
 
-    // infer the body — process each expression, accumulating solved types
-    // let bindings add to the environment so later expressions can reference them
+    let previousOwner, previousLets = enclosingFunction.Value, boundLets.Value
+    enclosingFunction.Value <- loweredName
+    boundLets.Value <- []
     let (BodyExpression bodyExprs) = details.Body
-    let bodyResult =
-        bodyExprs |> List.fold (fun acc expr ->
-            match acc with
-            | Result.Error err -> Result.Error err
-            | Ok (_, subst, currentEnv) ->
-                // apply what we've solved so far to the environment
-                let env' = currentEnv |> Map.map (fun _ inferType -> applySubst subst inferType)
-                match expr with
-                | LetBindingExpression letBinding ->
-                    // let bindings add a new name to the environment
-                    match infer structs env' expr with
-                    | Result.Error err -> Result.Error err
-                    | Ok (valueType, valueSubst) ->
-                        let newSubst = composeSubst valueSubst subst
-                        let newEnv = Map.add letBinding.Name (applySubst newSubst valueType) env'
-                        Result.Ok (applySubst newSubst valueType, newSubst, newEnv)
-                | _ ->
-                    match infer structs env' expr with
-                    | Result.Error err -> Result.Error err
-                    | Ok (inferredType, exprSubst) ->
-                        let newSubst = composeSubst exprSubst subst
-                        Result.Ok (applySubst newSubst inferredType, newSubst, env')
-        ) (Result.Ok (TInt, emptySubst, localEnv))
+    let bodyResult = inferBody structs localEnv bodyExprs
+    let lets = boundLets.Value
+    enclosingFunction.Value <- previousOwner
+    boundLets.Value <- previousLets
 
     let annotatedResult =
         bodyResult
@@ -621,12 +737,12 @@ let inferFunction (structs: StructEnv) (env: TypeEnv) (details: FunctionDetails)
     match annotatedResult with
     | Result.Error err -> Result.Error err
     | Ok (returnType, subst, localEnv) ->
-        // apply the final substitution to parameter types — they might have been solved
-        // e.g. if the body does `x + 1`, then x's type variable gets unified with i32
         let resolvedParams = paramTypes |> List.map (applySubst subst)
         let fnType = TFun (resolvedParams, returnType)
-        // resolve all types in local env with final substitution
-        let resolvedEnv = localEnv |> Map.map (fun _ t -> applySubst subst t)
+        // lets inside `if` branches go out of scope, but lowering still needs their types
+        let withBranchLets =
+            lets |> List.fold (fun acc (name, t) -> if Map.containsKey name acc then acc else Map.add name t acc) localEnv
+        let resolvedEnv = withBranchLets |> Map.map (fun _ t -> applySubst subst t)
         Result.Ok (fnType, subst, resolvedEnv)
 
 // -- Convert between TypeDefinitions and InferType --

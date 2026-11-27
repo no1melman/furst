@@ -93,6 +93,10 @@ let rec private resolveExpr (scope: Scope) (locals: Set<string>) (expr: Expressi
         |> Result.map (fun target -> FieldAccessExpression { access with Target = target })
     | FunctionDefinitionExpression funcDef ->
         resolveFunction scope locals funcDef |> Result.map FunctionDefinitionExpression
+    | IfExpression ifExpr ->
+        match resolveExpr scope locals ifExpr.Condition, resolveBody scope locals ifExpr.Then, resolveBody scope locals ifExpr.Else with
+        | Ok condition, Ok thenBody, Ok elseBody -> Ok (IfExpression { Condition = condition; Then = thenBody; Else = elseBody })
+        | Error e, _, _ | _, Error e, _ | _, _, Error e -> Error e
     | LiteralExpression _ | StructExpression _ | ModuleDeclaration _ | LibDeclaration _ | OpenDeclaration _ ->
         Ok expr
 

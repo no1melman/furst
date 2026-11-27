@@ -38,23 +38,33 @@ let parameterDefinitionParser =
 let letNameParser =
   (attempt operatorNameParser) <|> (wordTokenParser <?> "Expecting variable identifier")
 
+let private bindingHeadParser (introducer: Parser<TokenWithMetadata list>) =
+  pipe5
+    (introducer .>> pManyWhitespace)
+    (letNameParser .>> pManyWhitespace)
+    (opt (parameterDefinitionParser .>> pManyWhitespace))
+    (opt (typeIdentifierTokenParser .>> pManyWhitespace1 .>>. typeChoicesTokenParser .>> pManyWhitespace1 |>> List.fromPair ) .>> pManyWhitespace)
+    assignmentSymbolTokenParser
+    (fun introducerTokens variableName maybeParameters maybeVariableType assignment ->
+        let variableType = maybeVariableType |> Option.defaultValue []
+        let parameters = maybeParameters |> Option.defaultValue []
+        [ yield! introducerTokens; variableName; yield! parameters; yield! variableType; assignment ])
+
 let letBlockParser =
+  let letIntroducer =
+    (letWordTokenParser <?> "Expecting let keyword" .>> pManyWhitespace)
+    .>>. opt (recWordTokenParser .>> pManyWhitespace1)
+    |>> fun (letToken, recToken) -> letToken :: Option.toList recToken
   pipe2
     (opt (privateWordTokenParser .>> pManyWhitespace))
-    (pipe5
-      (letWordTokenParser <?> "Expecting let keyword" .>> pManyWhitespace)
-      (letNameParser .>> pManyWhitespace)
-      (opt (parameterDefinitionParser .>> pManyWhitespace))
-      (opt (typeIdentifierTokenParser .>> pManyWhitespace1 .>>. typeChoicesTokenParser .>> pManyWhitespace1 |>> List.fromPair ) .>> pManyWhitespace)
-      assignmentSymbolTokenParser
-      (fun letToken variableName maybeParameters maybeVariableType assignment ->
-          let variableType = maybeVariableType |> Option.defaultValue []
-          let parameters = maybeParameters |> Option.defaultValue []
-          [ letToken; variableName; yield! parameters; yield! variableType; assignment ]))
+    (bindingHeadParser letIntroducer)
     (fun maybePrivate tokens ->
         match maybePrivate with
         | Some privateToken -> [ privateToken; yield! tokens ]
         | None -> tokens)
+
+let andBlockParser =
+  bindingHeadParser (andWordTokenParser .>> pManyWhitespace1 |>> List.singleton)
 
 let fieldParser =
   pipe3
@@ -185,6 +195,7 @@ braceGroupParserRef.Value <-
 
 let pPotentialExpr =
   (attempt letBlockParser <!> "let block")
+  <|> attempt andBlockParser
   <|> braceGroupParser
   <|> (tokenParser |>> List.singleton <!> "Token parser")
 
@@ -209,27 +220,13 @@ let pLineExpr =
 
 
 let nestRows (items: Row list) =
-    let rec sortViaIndent indent items =
-      match items with
-      | [ _ ] | [  ] -> items
-      | _ ->
-        // start of with blockScope
-        ([], [])
-        |> List.foldBack (fun item (currentScope, completeScope) ->
-              // while the indents are not at the current level
-              if item.Indent <> indent then
-                  // store them in the current scope
-                  item :: currentScope, completeScope
-              else
-                  // when we hit the next item with same indent
-                  // everything from the completeScope should now be nested in its body
-                  [], { item with Body = currentScope @ item.Body } :: completeScope ) items
-        |> snd
-        |> List.map (fun item ->
-             // keep drilling down until or nested bodies have been sorted.
-             { item with Body = sortViaIndent (indent + 2) item.Body })
-
-    sortViaIndent 0 items
+    let rec nest (rows: Row list) =
+        match rows with
+        | [] -> []
+        | head :: rest ->
+            let body = rest |> List.takeWhile (fun row -> row.Indent > head.Indent)
+            { head with Body = nest body } :: nest (List.skip body.Length rest)
+    nest items
 
 let tokenise docName code =
   runParserOnString pLineExpr BlockScopeParserState.Default docName code
@@ -282,6 +279,12 @@ let rec printRow (row: Row) : unit =
        | LessLessLess -> "<<< " |> append
        | GreaterGreaterGreater -> ">>> " |> append
        | NotKeyword -> "not " |> append
+       | IfKeyword -> "if " |> append
+       | ThenKeyword -> "then " |> append
+       | ElseKeyword -> "else " |> append
+       | ElifKeyword -> "elif " |> append
+       | RecKeyword -> "rec " |> append
+       | AndKeyword -> "and " |> append
        | TypeDefinition t -> sprintf "%s " (typeName t) |> append
        | Parameter p -> sprintf "(Parameter %s) " p |> append
        | Name (Word w) -> sprintf "%s " w |> append

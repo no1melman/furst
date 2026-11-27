@@ -12,7 +12,7 @@ message BuiltinType {
     FLOAT = 2;
     DOUBLE = 3;
     STRING = 4;
-    VOID = 5;
+    VOID = 5;  // unit
     BOOL = 6;
     I8 = 7;
     I16 = 8;
@@ -89,6 +89,8 @@ message Expression {
     LiteralValue literal = 5;
     UnaryOperation unary = 6;
     Conversion conversion = 7;
+    IfExpression if_expr = 8;
+    Unit unit = 9;
     StructConstruct struct_construct = 12;
     FieldAccess field_access = 13;
   }
@@ -123,6 +125,7 @@ message UnaryOperation {
   Expression operand = 2;
 }
 
+// A VOID target evaluates the operand and discards it (`ignore`)
 message Conversion {
   TypeRef target = 1;
   Expression operand = 2;
@@ -138,6 +141,16 @@ message StructConstruct {
   string struct_name = 1;
   repeated StructFieldInit fields = 2;
 }
+
+// An empty else_body means no `else`; the if then has type unit
+message IfExpression {
+  Expression condition = 1;
+  repeated Expression then_body = 2;
+  repeated Expression else_body = 3;
+}
+
+// The unit value `()`
+message Unit {}
 
 message FieldAccess {
   Expression target = 1;

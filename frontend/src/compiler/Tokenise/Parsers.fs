@@ -29,12 +29,17 @@ let withPosition (p: Parser<Tokens, _>) : Parser<TokenWithMetadata, _> =
       Length = TokenLength length
       Token = token })
 
-let modWordTokenParser : Parser<_> = withPosition (pstring "mod" >>% Mod)
-let openWordTokenParser : Parser<_> = withPosition (pstring "open" >>% Open)
-let libWordTokenParser : Parser<_> = withPosition (pstring "lib" >>% Lib)
-let privateWordTokenParser : Parser<_> = withPosition (pstring "private" >>% Private)
-let letWordTokenParser : Parser<_> = withPosition (pstring "let" >>% Let)
-let structWordTokenParser : Parser<_> = withPosition (pstring "struct" <?> "Expecting struct" >>% Struct)
+let private keyword (word: string) : Parser<string> =
+  attempt (pstring word .>> notFollowedBy (satisfy (fun c -> isIdentifierChar c || c = '_')))
+
+let modWordTokenParser : Parser<_> = withPosition (keyword "mod" >>% Mod)
+let openWordTokenParser : Parser<_> = withPosition (keyword "open" >>% Open)
+let libWordTokenParser : Parser<_> = withPosition (keyword "lib" >>% Lib)
+let privateWordTokenParser : Parser<_> = withPosition (keyword "private" >>% Private)
+let letWordTokenParser : Parser<_> = withPosition (keyword "let" >>% Let)
+let recWordTokenParser : Parser<_> = withPosition (keyword "rec" >>% RecKeyword)
+let andWordTokenParser : Parser<_> = withPosition (keyword "and" >>% AndKeyword)
+let structWordTokenParser : Parser<_> = withPosition (keyword "struct" <?> "Expecting struct" >>% Struct)
 let openBracesTokenParser : Parser<_> = withPosition (pstring "{" >>% OpenBrace)
 let closedBracesTokenParser : Parser<_> = withPosition (pstring "}" >>% ClosedBrace)
 let gotoSymbolTokenParser : Parser<_>  = withPosition (pstring "->" >>% Goto)
@@ -48,8 +53,8 @@ let multiplySymbolTokenParser : Parser<_>  = withPosition (pchar '*' >>% Multipl
 let semiColonSymbolTokenParser : Parser<_> = withPosition (pstring ";" >>% SemiColonTerminator)
 let greaterThanSymbolTokenParser : Parser<_>  = withPosition (pstring ">" >>% GreaterThan)
 let lessThanSymbolTokenParser : Parser<_> = withPosition (pstring "<" >>% LessThan)
-let matchWordTokenParser : Parser<_> = withPosition (pstring "match" >>% Match)
-let typeWordTokenParser : Parser<_> = withPosition (pstring "type" >>% Type)
+let matchWordTokenParser : Parser<_> = withPosition (keyword "match" >>% Match)
+let typeWordTokenParser : Parser<_> = withPosition (keyword "type" >>% Type)
 let slashSymbolTokenParser : Parser<_> = withPosition (pchar '/' >>% Slash)
 let percentSymbolTokenParser : Parser<_> = withPosition (pchar '%' >>% Percent)
 let barBarBarSymbolTokenParser : Parser<_> = withPosition (pstring "|||" >>% BarBarBar)
@@ -110,6 +115,12 @@ let qualifiedNameParser : Parser<_> =
             | [ "true" ] -> BooleanLiteral true
             | [ "false" ] -> BooleanLiteral false
             | [ "not" ] -> NotKeyword
+            | [ "if" ] -> IfKeyword
+            | [ "then" ] -> ThenKeyword
+            | [ "else" ] -> ElseKeyword
+            | [ "elif" ] -> ElifKeyword
+            | [ "rec" ] -> RecKeyword
+            | [ "and" ] -> AndKeyword
             | [single] -> single |> Word |> Name
             | parts -> QualifiedName parts)
 let wordTokenParser : Parser<_> = withPosition (wordParser |>> (Word >> Name))

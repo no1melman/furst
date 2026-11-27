@@ -28,7 +28,8 @@ let private builtinKind (typeDef: TypeDefinitions) : Furst.BuiltinType.Types.Kin
     | U32 -> Furst.BuiltinType.Types.Kind.U32
     | U64 -> Furst.BuiltinType.Types.Kind.U64
     | Char -> Furst.BuiltinType.Types.Kind.Char
-    | Inferred | UserDefined _ -> Furst.BuiltinType.Types.Kind.Void
+    | Unit -> Furst.BuiltinType.Types.Kind.Void
+    | Inferred | UserDefined _ -> Furst.BuiltinType.Types.Kind.I32
 
 let private mapType (typeDef: TypeDefinitions) : Furst.TypeRef =
     let typeRef = Furst.TypeRef()
@@ -86,9 +87,13 @@ let private literalType (lit: LiteralValue) : TypeDefinitions =
     | CharLiteral _ -> Char
     | SizedIntLiteral (_, kind) -> kind
     | Float32Literal _ -> Float
+    | UnitLiteral -> Unit
 
 /// Fully qualified struct name -> fields in declaration order
 type private StructFields = Map<string, (string * TypeDefinitions) list>
+
+let private isBuiltinIgnore (typeEnv: Map<string, TypeDefinitions>) (call: FunctionCall) =
+    call.FunctionName = IgnoreFunction && call.Arguments.Length = 1 && not (Map.containsKey IgnoreFunction typeEnv)
 
 /// Resolve the TypeDefinitions of an expression from context
 let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (expr: Expression) : TypeDefinitions =
@@ -98,6 +103,7 @@ let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, Ty
     | OperatorExpression op when isBoolResult op.Operator -> Bool
     | OperatorExpression op -> resolveExprType structs typeEnv op.Left
     | LetBindingExpression lb -> if lb.Type <> Inferred then lb.Type else resolveExprType structs typeEnv lb.Value
+    | FunctionCallExpression call when isBuiltinIgnore typeEnv call -> Unit
     | FunctionCallExpression call ->
         // look up return type: function name stored as "fnName" with return type in typeEnv
         Map.tryFind call.FunctionName typeEnv |> Option.defaultValue I32
@@ -114,18 +120,53 @@ let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, Ty
             |> Option.map snd
             |> Option.defaultValue I32
         | _ -> I32
+    | IfExpression { Else = [] } -> Unit
+    | IfExpression ifExpr -> resolveBodyType structs typeEnv ifExpr.Then
     | _ -> I32
+
+and private bindLet (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (expr: Expression) =
+    match expr with
+    | LetBindingExpression lb -> Map.add lb.Name (resolveExprType structs typeEnv expr) typeEnv
+    | _ -> typeEnv
+
+and private resolveBodyType (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (body: Expression list) : TypeDefinitions =
+    let rec loop env exprs =
+        match exprs with
+        | [] -> I32
+        | [ last ] -> resolveExprType structs env last
+        | expr :: rest -> loop (bindLet structs env expr) rest
+    loop typeEnv body
 
 let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (expr: Expression) : Furst.Expression =
     let protoExpr = Furst.Expression()
     match expr with
+    | FunctionCallExpression call when isBuiltinIgnore typeEnv call ->
+        let conversion = Furst.Conversion()
+        conversion.Target <- mapType Unit
+        conversion.Operand <- mapExpr structs typeEnv call.Arguments.Head
+        protoExpr.Conversion <- conversion
+        protoExpr.ResolvedType <- mapType Unit
+
+    | IfExpression ifExpr ->
+        let protoIf = Furst.IfExpression()
+        protoIf.Condition <- mapExpr structs typeEnv ifExpr.Condition
+        protoIf.ThenBody.AddRange(mapBody structs typeEnv ifExpr.Then)
+        protoIf.ElseBody.AddRange(mapBody structs typeEnv ifExpr.Else)
+        protoExpr.IfExpr <- protoIf
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
+
+    | LiteralExpression UnitLiteral ->
+        protoExpr.Unit <- Furst.Unit()
+        protoExpr.ResolvedType <- mapType Unit
+
     | LetBindingExpression letBinding ->
         let protoLetBinding = Furst.LetBinding()
         protoLetBinding.Name <- letBinding.Name
-        protoLetBinding.Type <- mapType letBinding.Type
+        let letType = resolveExprType structs typeEnv expr
+        protoLetBinding.Type <- mapType letType
         protoLetBinding.Value <- mapExpr structs typeEnv letBinding.Value
         protoExpr.LetBinding <- protoLetBinding
-        protoExpr.ResolvedType <- mapType letBinding.Type
+        protoExpr.ResolvedType <- mapType letType
 
     | FunctionCallExpression functionCall ->
         let protoFunctionCall = Furst.FunctionCall()
@@ -158,6 +199,7 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         | Float32Literal f -> protoLiteral.FloatLiteral <- float f
         | SizedIntLiteral (value, kind) when isSignedInteger kind -> protoLiteral.Int64Literal <- int64 value
         | SizedIntLiteral (value, _) -> protoLiteral.Uint64Literal <- uint64 value
+        | UnitLiteral -> ()
         protoExpr.Literal <- protoLiteral
         protoExpr.ResolvedType <- mapType (literalType lit)
 
@@ -219,6 +261,11 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         protoExpr.ResolvedType <- mapType Inferred
     protoExpr
 
+and private mapBody (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (body: Expression list) : Furst.Expression list =
+    body
+    |> List.mapFold (fun env expr -> mapExpr structs env expr, bindLet structs env expr) typeEnv
+    |> fst
+
 and private mapUnary (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (kind: Furst.UnaryOperation.Types.Kind) (operand: Expression) : Furst.UnaryOperation =
     let unary = Furst.UnaryOperation()
     unary.Op <- kind
@@ -241,14 +288,7 @@ let private mapFunctionDef (structs: StructFields) (globalTypes: Map<string, Typ
         protoParam.Name <- param.Name
         protoParam.Type <- mapType param.Type
         protoFuncDef.Parameters.Add(protoParam)
-    // walk body, accumulating let binding types into env
-    let mutable bodyEnv = localTypes
-    for bodyExpr in functionDef.Body do
-        protoFuncDef.Body.Add(mapExpr structs bodyEnv bodyExpr)
-        match bodyExpr with
-        | LetBindingExpression lb when lb.Type <> Inferred ->
-            bodyEnv <- Map.add lb.Name lb.Type bodyEnv
-        | _ -> ()
+    protoFuncDef.Body.AddRange(mapBody structs localTypes functionDef.Body)
     protoFuncDef.Location <- mapSourceLoc functionDef.Location
     let (ModulePath parts) = functionDef.ModulePath
     for part in parts do

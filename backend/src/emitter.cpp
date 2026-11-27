@@ -14,6 +14,7 @@
 #include <llvm/Target/TargetOptions.h>
 #include <llvm/TargetParser/Host.h>
 
+#include <algorithm>
 #include <fstream>
 #include <optional>
 #include <sstream>
@@ -60,6 +61,11 @@ static std::optional<ast::BuiltinKind> builtin_of(const ast::TypeRef& type_ref) 
     return std::nullopt;
 }
 
+// unit has no runtime value: unit parameters and arguments are dropped, unit functions return void
+static bool is_unit(const ast::TypeRef& type_ref) {
+    return builtin_of(type_ref) == ast::BuiltinKind::Void;
+}
+
 // Unsigned types pick udiv/urem/lshr/icmp u*/zext/uitofp; bool and char order as unsigned.
 static bool is_unsigned(const ast::TypeRef& type_ref) {
     switch (builtin_of(type_ref).value_or(ast::BuiltinKind::I32)) {
@@ -100,7 +106,7 @@ static llvm::Type* resolve_type(llvm::LLVMContext& ctx, const StructRegistry& st
         case ast::BuiltinKind::Double:
             return llvm::Type::getDoubleTy(ctx);
         case ast::BuiltinKind::Void:
-            return llvm::Type::getInt32Ty(ctx); // functions return i32 by default
+            return llvm::Type::getVoidTy(ctx);
         case ast::BuiltinKind::String:
             return llvm::PointerType::getUnqual(llvm::Type::getInt8Ty(ctx));
         }
@@ -466,7 +472,7 @@ static llvm::Value* emit_conversion(llvm::IRBuilder<>& builder, llvm::Module& mo
                                     std::optional<CompileError>* err) {
     auto* value =
         emit_expression(builder, mod, names, dbg, name_map, structs, conversion.operand, err);
-    if (value == nullptr) {
+    if (value == nullptr || is_unit(conversion.target)) {
         return nullptr;
     }
 
@@ -500,6 +506,15 @@ static llvm::Value* emit_conversion(llvm::IRBuilder<>& builder, llvm::Module& mo
     return nullptr;
 }
 
+// Allocas live in the entry block so mem2reg can promote them even after branches, and so a
+// self tail call's loop doesn't allocate a new slot per iteration.
+static llvm::AllocaInst* create_entry_alloca(llvm::IRBuilder<>& builder, llvm::Type* type,
+                                             const llvm::Twine& name) {
+    auto& entry = builder.GetInsertBlock()->getParent()->getEntryBlock();
+    auto entry_builder = llvm::IRBuilder<>{&entry, entry.begin()};
+    return entry_builder.CreateAlloca(type, nullptr, name);
+}
+
 static llvm::Value* emit_let_binding(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                      NamedValues& names, const DebugCtx& dbg,
                                      const NameMap& name_map, const StructRegistry& structs,
@@ -510,10 +525,7 @@ static llvm::Value* emit_let_binding(llvm::IRBuilder<>& builder, llvm::Module& m
         return nullptr;
     }
 
-    // allocas live in the entry block so mem2reg can promote them even after branches
-    auto& entry = builder.GetInsertBlock()->getParent()->getEntryBlock();
-    auto entry_builder = llvm::IRBuilder<>{&entry, entry.begin()};
-    auto* alloca = entry_builder.CreateAlloca(val->getType(), nullptr, binding.name);
+    auto* alloca = create_entry_alloca(builder, val->getType(), binding.name);
     builder.CreateStore(val, alloca);
     names[binding.name] = alloca;
 
@@ -548,7 +560,7 @@ static llvm::Value* emit_struct_construct(llvm::IRBuilder<>& builder, llvm::Modu
         return nullptr;
     }
 
-    auto* storage = builder.CreateAlloca(info.type, nullptr, "structtmp");
+    auto* storage = create_entry_alloca(builder, info.type, "structtmp");
     for (const auto& field : construct.fields) {
         auto index = field_index(info, field.name);
         if (!index.has_value()) {
@@ -687,6 +699,161 @@ static llvm::Value* emit_field_access(llvm::IRBuilder<>& builder, llvm::Module& 
     return builder.CreateExtractValue(target, *index, access.field_name);
 }
 
+static std::string callee_symbol(const NameMap& name_map, const std::string& name) {
+    auto it = name_map.find(name);
+    return it != name_map.end() ? it->second : name;
+}
+
+// Unit arguments are evaluated for their effects but not passed (unit parameters are dropped).
+static std::optional<std::vector<llvm::Value*>>
+emit_arguments(llvm::IRBuilder<>& builder, llvm::Module& mod, NamedValues& names,
+               const DebugCtx& dbg, const NameMap& name_map, const StructRegistry& structs,
+               const ast::FunctionCall& call, llvm::Function* callee,
+               const ast::SourceLocation& loc, std::optional<CompileError>* err) {
+    auto passed = static_cast<size_t>(std::ranges::count_if(
+        call.arguments, [](const auto& arg) { return !is_unit(arg.resolved_type); }));
+    if (callee->arg_size() != passed) {
+        *err = TypeMismatch{
+            .context = call.name,
+            .expected = std::to_string(callee->arg_size()) + " arguments",
+            .actual = std::to_string(passed) + " arguments",
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return std::nullopt;
+    }
+
+    auto args = std::vector<llvm::Value*>{};
+    args.reserve(passed);
+    for (size_t i = 0; i < call.arguments.size(); ++i) {
+        const auto& arg = call.arguments[i];
+        auto* val = emit_expression(builder, mod, names, dbg, name_map, structs, arg, err);
+        if (err->has_value()) {
+            return std::nullopt;
+        }
+        if (is_unit(arg.resolved_type)) {
+            continue;
+        }
+        if (val == nullptr) {
+            return std::nullopt;
+        }
+        auto* expected_type = callee->getFunctionType()->getParamType(args.size());
+        if (val->getType() != expected_type) {
+            *err = TypeMismatch{
+                .context = call.name + " argument " + std::to_string(i + 1),
+                .expected = llvm_type_name(expected_type),
+                .actual = llvm_type_name(val->getType()),
+                .line = arg.location.start_line,
+                .col = arg.location.start_col,
+            };
+            return std::nullopt;
+        }
+        args.push_back(val);
+    }
+    return args;
+}
+
+// Returns the call instruction, which is void-typed for a unit function; nullptr for an unknown
+// callee or an error.
+static llvm::CallInst* emit_call(llvm::IRBuilder<>& builder, llvm::Module& mod, NamedValues& names,
+                                 const DebugCtx& dbg, const NameMap& name_map,
+                                 const StructRegistry& structs, const ast::FunctionCall& call,
+                                 const ast::SourceLocation& loc, std::optional<CompileError>* err) {
+    auto* callee = mod.getFunction(callee_symbol(name_map, call.name));
+    if (callee == nullptr) {
+        return nullptr;
+    }
+    auto args = emit_arguments(builder, mod, names, dbg, name_map, structs, call, callee, loc, err);
+    if (!args.has_value()) {
+        return nullptr;
+    }
+    return builder.CreateCall(callee, *args, callee->getReturnType()->isVoidTy() ? "" : "calltmp");
+}
+
+static llvm::Value* emit_condition(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                   NamedValues& names, const DebugCtx& dbg, const NameMap& name_map,
+                                   const StructRegistry& structs, const ast::Expression& condition,
+                                   std::optional<CompileError>* err) {
+    auto* value = emit_expression(builder, mod, names, dbg, name_map, structs, condition, err);
+    if (value == nullptr || err->has_value()) {
+        return nullptr;
+    }
+    if (!value->getType()->isIntegerTy(1)) {
+        *err = TypeMismatch{
+            .context = "if condition",
+            .expected = "bool",
+            .actual = llvm_type_name(value->getType()),
+            .line = condition.location.start_line,
+            .col = condition.location.start_col,
+        };
+        return nullptr;
+    }
+    return value;
+}
+
+// Let bindings inside a branch go out of scope when it ends
+static llvm::Value* emit_scoped_body(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                     NamedValues& names, const DebugCtx& dbg,
+                                     const NameMap& name_map, const StructRegistry& structs,
+                                     const std::vector<ast::Expression>& body,
+                                     std::optional<CompileError>* err) {
+    auto saved = names;
+    llvm::Value* last = nullptr;
+    for (const auto& expr : body) {
+        last = emit_expression(builder, mod, names, dbg, name_map, structs, expr, err);
+    }
+    names = std::move(saved);
+    return last;
+}
+
+static llvm::Value* emit_if(llvm::IRBuilder<>& builder, llvm::Module& mod, NamedValues& names,
+                            const DebugCtx& dbg, const NameMap& name_map,
+                            const StructRegistry& structs, const ast::IfExpression& if_expr,
+                            const ast::Expression& expr, std::optional<CompileError>* err) {
+    auto* condition =
+        emit_condition(builder, mod, names, dbg, name_map, structs, if_expr.condition, err);
+    if (condition == nullptr) {
+        return nullptr;
+    }
+
+    auto& ctx = builder.getContext();
+    auto* fn = builder.GetInsertBlock()->getParent();
+    auto* then_bb = llvm::BasicBlock::Create(ctx, "if.then", fn);
+    auto* else_bb = llvm::BasicBlock::Create(ctx, "if.else", fn);
+    auto* merge_bb = llvm::BasicBlock::Create(ctx, "if.end", fn);
+    builder.CreateCondBr(condition, then_bb, else_bb);
+
+    auto emit_branch = [&](llvm::BasicBlock* block, const std::vector<ast::Expression>& body) {
+        builder.SetInsertPoint(block);
+        auto* value = emit_scoped_body(builder, mod, names, dbg, name_map, structs, body, err);
+        auto* end = builder.GetInsertBlock();
+        builder.CreateBr(merge_bb);
+        return std::pair{value, end};
+    };
+    auto [then_value, then_end] = emit_branch(then_bb, if_expr.then_body);
+    auto [else_value, else_end] = emit_branch(else_bb, if_expr.else_body);
+    builder.SetInsertPoint(merge_bb);
+
+    if (err->has_value() || is_unit(expr.resolved_type)) {
+        return nullptr;
+    }
+    if (then_value == nullptr || else_value == nullptr ||
+        then_value->getType() != else_value->getType()) {
+        *err = TypeMismatch{
+            .context = "if branches",
+            .expected = then_value != nullptr ? llvm_type_name(then_value->getType()) : "a value",
+            .actual = else_value != nullptr ? llvm_type_name(else_value->getType()) : "no value",
+            .line = expr.location.start_line,
+            .col = expr.location.start_col,
+        };
+        return nullptr;
+    }
+    auto* phi = builder.CreatePHI(then_value->getType(), 2, "iftmp");
+    phi->addIncoming(then_value, then_end);
+    phi->addIncoming(else_value, else_end);
+    return phi;
+}
+
 static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                     NamedValues& names, const DebugCtx& dbg,
                                     const NameMap& name_map, const StructRegistry& structs,
@@ -752,55 +919,14 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
                                  expr.location, err);
     }
 
-    // Function call
-    if (std::holds_alternative<ast::FunctionCall>(kind)) {
-        const auto& call = std::get<ast::FunctionCall>(kind);
+    if (const auto* if_expr = std::get_if<ast::IfExpression>(&kind)) {
+        return emit_if(builder, mod, names, dbg, name_map, structs, *if_expr, expr, err);
+    }
 
-        // Resolve mangled name via name map
-        auto resolved_name = call.name;
-        auto it_nm = name_map.find(call.name);
-        if (it_nm != name_map.end()) {
-            resolved_name = it_nm->second;
-        }
-        auto* callee = mod.getFunction(resolved_name);
-        if (callee == nullptr) {
-            return nullptr;
-        }
-
-        if (callee->arg_size() != call.arguments.size()) {
-            *err = TypeMismatch{
-                .context = call.name,
-                .expected = std::to_string(callee->arg_size()) + " arguments",
-                .actual = std::to_string(call.arguments.size()) + " arguments",
-                .line = expr.location.start_line,
-                .col = expr.location.start_col,
-            };
-            return nullptr;
-        }
-
-        auto args = std::vector<llvm::Value*>{};
-        args.reserve(call.arguments.size());
-        for (size_t i = 0; i < call.arguments.size(); ++i) {
-            auto* val = emit_expression(builder, mod, names, dbg, name_map, structs,
-                                        call.arguments[i], err);
-            if (val == nullptr) {
-                return nullptr;
-            }
-            auto* expected_type = callee->getFunctionType()->getParamType(i);
-            if (val->getType() != expected_type) {
-                *err = TypeMismatch{
-                    .context = call.name + " argument " + std::to_string(i + 1),
-                    .expected = llvm_type_name(expected_type),
-                    .actual = llvm_type_name(val->getType()),
-                    .line = call.arguments[i].location.start_line,
-                    .col = call.arguments[i].location.start_col,
-                };
-                return nullptr;
-            }
-            args.push_back(val);
-        }
-
-        return builder.CreateCall(callee, args, "calltmp");
+    if (const auto* call = std::get_if<ast::FunctionCall>(&kind)) {
+        auto* inst =
+            emit_call(builder, mod, names, dbg, name_map, structs, *call, expr.location, err);
+        return inst != nullptr && !inst->getType()->isVoidTy() ? inst : nullptr;
     }
 
     return nullptr;
@@ -816,7 +942,7 @@ static llvm::Type* type_from_string(llvm::LLVMContext& ctx, const std::string& s
         {"u32", ast::BuiltinKind::U32},       {"u64", ast::BuiltinKind::U64},
         {"float", ast::BuiltinKind::Float},   {"double", ast::BuiltinKind::Double},
         {"bool", ast::BuiltinKind::Bool},     {"char", ast::BuiltinKind::Char},
-        {"string", ast::BuiltinKind::String},
+        {"string", ast::BuiltinKind::String}, {"unit", ast::BuiltinKind::Void},
     };
     auto it = kinds.find(s);
     return resolve_type(ctx, StructRegistry{},
@@ -865,8 +991,11 @@ static void declare_externals(llvm::LLVMContext& ctx, llvm::Module& mod,
             param_types.reserve(static_cast<size_t>(param_count));
             for (auto i = 0; i < param_count; ++i) {
                 auto pt = std::string{};
-                param_types.push_back((iss >> pt) ? type_from_string(ctx, pt)
-                                                  : llvm::Type::getInt32Ty(ctx));
+                auto* param_type =
+                    (iss >> pt) ? type_from_string(ctx, pt) : llvm::Type::getInt32Ty(ctx);
+                if (!param_type->isVoidTy()) {
+                    param_types.push_back(param_type);
+                }
             }
 
             auto* fn_type = llvm::FunctionType::get(ret_type, param_types, false);
@@ -885,6 +1014,169 @@ static CompileError unknown_type_error(const std::string& context, const ast::Ty
         .line = loc.start_line,
         .col = loc.start_col,
     };
+}
+
+// The function whose body is being emitted. When it calls itself in tail position the body runs
+// in `loop_header`, whose phis hold the current arguments, and the call becomes a branch there.
+struct FunctionContext {
+    const ast::FunctionDef& def;
+    std::string symbol;
+    llvm::BasicBlock* loop_header = nullptr;
+    std::vector<llvm::PHINode*> loop_params;
+};
+
+static bool has_self_tail_call(const std::vector<ast::Expression>& body, const NameMap& name_map,
+                               const std::string& symbol) {
+    if (body.empty() || !body.back().kind) {
+        return false;
+    }
+    const auto& kind = *body.back().kind;
+    if (const auto* if_expr = std::get_if<ast::IfExpression>(&kind)) {
+        return has_self_tail_call(if_expr->then_body, name_map, symbol) ||
+               has_self_tail_call(if_expr->else_body, name_map, symbol);
+    }
+    if (const auto* call = std::get_if<ast::FunctionCall>(&kind)) {
+        return callee_symbol(name_map, call->name) == symbol;
+    }
+    return false;
+}
+
+static void emit_return(llvm::IRBuilder<>& builder, const FunctionContext& fn, llvm::Value* value,
+                        std::optional<CompileError>* err) {
+    if (err->has_value()) {
+        return;
+    }
+    auto* ret_type = builder.GetInsertBlock()->getParent()->getReturnType();
+    if (ret_type->isVoidTy()) {
+        builder.CreateRetVoid();
+        return;
+    }
+    if (value == nullptr) {
+        builder.CreateRet(llvm::Constant::getNullValue(ret_type));
+        return;
+    }
+    if (value->getType() != ret_type) {
+        *err = TypeMismatch{
+            .context = fn.def.name + " return",
+            .expected = llvm_type_name(ret_type),
+            .actual = llvm_type_name(value->getType()),
+            .line = fn.def.location.start_line,
+            .col = fn.def.location.start_col,
+        };
+        return;
+    }
+    builder.CreateRet(value);
+}
+
+static void emit_tail(llvm::IRBuilder<>& builder, llvm::Module& mod, NamedValues& names,
+                      const DebugCtx& dbg, const NameMap& name_map, const StructRegistry& structs,
+                      FunctionContext& fn, const ast::Expression& expr,
+                      std::optional<CompileError>* err);
+
+// Emits a body whose last expression is in tail position; every path ends in a terminator.
+static void emit_tail_body(llvm::IRBuilder<>& builder, llvm::Module& mod, NamedValues& names,
+                           const DebugCtx& dbg, const NameMap& name_map,
+                           const StructRegistry& structs, FunctionContext& fn,
+                           const std::vector<ast::Expression>& body,
+                           std::optional<CompileError>* err) {
+    if (body.empty()) {
+        emit_return(builder, fn, nullptr, err);
+        return;
+    }
+    for (size_t i = 0; i + 1 < body.size(); ++i) {
+        emit_expression(builder, mod, names, dbg, name_map, structs, body[i], err);
+    }
+    emit_tail(builder, mod, names, dbg, name_map, structs, fn, body.back(), err);
+}
+
+static void emit_tail(llvm::IRBuilder<>& builder, llvm::Module& mod, NamedValues& names,
+                      const DebugCtx& dbg, const NameMap& name_map, const StructRegistry& structs,
+                      FunctionContext& fn, const ast::Expression& expr,
+                      std::optional<CompileError>* err) {
+    if (err->has_value()) {
+        return;
+    }
+    set_debug_loc(builder, dbg, expr.location);
+    const auto* kind = expr.kind.get();
+
+    if (const auto* if_expr = kind != nullptr ? std::get_if<ast::IfExpression>(kind) : nullptr) {
+        auto* condition =
+            emit_condition(builder, mod, names, dbg, name_map, structs, if_expr->condition, err);
+        if (condition == nullptr) {
+            return;
+        }
+        auto& ctx = builder.getContext();
+        auto* function = builder.GetInsertBlock()->getParent();
+        auto* then_bb = llvm::BasicBlock::Create(ctx, "if.then", function);
+        auto* else_bb = llvm::BasicBlock::Create(ctx, "if.else", function);
+        builder.CreateCondBr(condition, then_bb, else_bb);
+        for (auto [block, body] :
+             {std::pair{then_bb, &if_expr->then_body}, std::pair{else_bb, &if_expr->else_body}}) {
+            builder.SetInsertPoint(block);
+            auto saved = names;
+            emit_tail_body(builder, mod, names, dbg, name_map, structs, fn, *body, err);
+            names = std::move(saved);
+        }
+        return;
+    }
+
+    if (const auto* call = kind != nullptr ? std::get_if<ast::FunctionCall>(kind) : nullptr) {
+        if (fn.loop_header != nullptr && callee_symbol(name_map, call->name) == fn.symbol) {
+            auto* self = builder.GetInsertBlock()->getParent();
+            auto args = emit_arguments(builder, mod, names, dbg, name_map, structs, *call, self,
+                                       expr.location, err);
+            if (!args.has_value()) {
+                return;
+            }
+            for (size_t i = 0; i < args->size(); ++i) {
+                fn.loop_params[i]->addIncoming((*args)[i], builder.GetInsertBlock());
+            }
+            builder.CreateBr(fn.loop_header);
+            return;
+        }
+        auto* inst =
+            emit_call(builder, mod, names, dbg, name_map, structs, *call, expr.location, err);
+        if (inst != nullptr) {
+            inst->setTailCall();
+        }
+        emit_return(builder, fn, inst != nullptr && !inst->getType()->isVoidTy() ? inst : nullptr,
+                    err);
+        return;
+    }
+
+    emit_return(builder, fn,
+                emit_expression(builder, mod, names, dbg, name_map, structs, expr, err), err);
+}
+
+static llvm::DIType* debug_type(llvm::DIBuilder& dib, const ast::TypeRef& type_ref) {
+    switch (builtin_of(type_ref).value_or(ast::BuiltinKind::I32)) {
+    case ast::BuiltinKind::I64:
+        return dib.createBasicType("i64", 64, llvm::dwarf::DW_ATE_signed);
+    case ast::BuiltinKind::I8:
+        return dib.createBasicType("i8", 8, llvm::dwarf::DW_ATE_signed);
+    case ast::BuiltinKind::I16:
+        return dib.createBasicType("i16", 16, llvm::dwarf::DW_ATE_signed);
+    case ast::BuiltinKind::U8:
+        return dib.createBasicType("u8", 8, llvm::dwarf::DW_ATE_unsigned);
+    case ast::BuiltinKind::U16:
+        return dib.createBasicType("u16", 16, llvm::dwarf::DW_ATE_unsigned);
+    case ast::BuiltinKind::U32:
+        return dib.createBasicType("u32", 32, llvm::dwarf::DW_ATE_unsigned);
+    case ast::BuiltinKind::U64:
+        return dib.createBasicType("u64", 64, llvm::dwarf::DW_ATE_unsigned);
+    case ast::BuiltinKind::Bool:
+        return dib.createBasicType("bool", 8, llvm::dwarf::DW_ATE_boolean);
+    case ast::BuiltinKind::Char:
+        return dib.createBasicType("char", 32, llvm::dwarf::DW_ATE_UTF);
+    case ast::BuiltinKind::Float:
+        return dib.createBasicType("float", 32, llvm::dwarf::DW_ATE_float);
+    case ast::BuiltinKind::Double:
+        return dib.createBasicType("double", 64, llvm::dwarf::DW_ATE_float);
+    case ast::BuiltinKind::Void:
+        return nullptr;
+    default:
+        return dib.createBasicType("i32", 32, llvm::dwarf::DW_ATE_signed);
+    }
 }
 
 // Two passes so a struct may hold another struct declared anywhere in the module
@@ -927,7 +1219,7 @@ declare_structs(llvm::LLVMContext& ctx, const ast::FurstModule& module, StructRe
         element_types.reserve(sd->fields.size());
         for (const auto& field : sd->fields) {
             auto* field_type = resolve_type(ctx, structs, field.type);
-            if (field_type == nullptr) {
+            if (field_type == nullptr || field_type->isVoidTy()) {
                 return unknown_type_error("struct " + info->type->getName().str() + " field " +
                                               field.name,
                                           field.type, sd->location);
@@ -982,6 +1274,14 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         }
     }
 
+    // Declare every function before emitting bodies so calls may refer to later definitions
+    // (`let rec ... and ...` groups).
+    struct Declared {
+        const ast::FunctionDef* def;
+        llvm::Function* function;
+        std::vector<const ast::Parameter*> params; // one per LLVM argument; unit params dropped
+    };
+    auto declared = std::vector<Declared>{};
     for (const auto& def : module.definitions) {
         if (!std::holds_alternative<ast::FunctionDef>(def)) {
             continue;
@@ -999,13 +1299,17 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         }
 
         auto param_types = std::vector<llvm::Type*>{};
-        param_types.reserve(fn.parameters.size());
+        auto params = std::vector<const ast::Parameter*>{};
         for (const auto& p : fn.parameters) {
             auto* param_type = resolve_type(*ctx, structs, p.type);
             if (param_type == nullptr) {
                 return unknown_type_error(fn.name + " parameter " + p.name, p.type, fn.location);
             }
+            if (param_type->isVoidTy()) {
+                continue;
+            }
             param_types.push_back(param_type);
+            params.push_back(&p);
         }
 
         auto* ret_type = resolve_type(*ctx, structs, fn.return_type);
@@ -1016,41 +1320,22 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         auto linkage =
             fn.is_private ? llvm::Function::InternalLinkage : llvm::Function::ExternalLinkage;
         auto* llvm_fn = llvm::Function::Create(fn_type, linkage, mangled_name, *llvm_mod);
+        for (size_t i = 0; i < params.size(); ++i) {
+            llvm_fn->getArg(static_cast<unsigned>(i))->setName(params[i]->name);
+        }
+        declared.push_back({.def = &fn, .function = llvm_fn, .params = std::move(params)});
+    }
+
+    for (const auto& [def, llvm_fn, params] : declared) {
+        const auto& fn = *def;
 
         // Create debug info for function
         auto line = static_cast<unsigned>(fn.location.start_line);
-        auto* di_ret_type = [&]() -> llvm::DIType* {
-            switch (builtin_of(fn.return_type).value_or(ast::BuiltinKind::I32)) {
-            case ast::BuiltinKind::I64:
-                return dib.createBasicType("i64", 64, llvm::dwarf::DW_ATE_signed);
-            case ast::BuiltinKind::I8:
-                return dib.createBasicType("i8", 8, llvm::dwarf::DW_ATE_signed);
-            case ast::BuiltinKind::I16:
-                return dib.createBasicType("i16", 16, llvm::dwarf::DW_ATE_signed);
-            case ast::BuiltinKind::U8:
-                return dib.createBasicType("u8", 8, llvm::dwarf::DW_ATE_unsigned);
-            case ast::BuiltinKind::U16:
-                return dib.createBasicType("u16", 16, llvm::dwarf::DW_ATE_unsigned);
-            case ast::BuiltinKind::U32:
-                return dib.createBasicType("u32", 32, llvm::dwarf::DW_ATE_unsigned);
-            case ast::BuiltinKind::U64:
-                return dib.createBasicType("u64", 64, llvm::dwarf::DW_ATE_unsigned);
-            case ast::BuiltinKind::Bool:
-                return dib.createBasicType("bool", 8, llvm::dwarf::DW_ATE_boolean);
-            case ast::BuiltinKind::Char:
-                return dib.createBasicType("char", 32, llvm::dwarf::DW_ATE_UTF);
-            case ast::BuiltinKind::Float:
-                return dib.createBasicType("float", 32, llvm::dwarf::DW_ATE_float);
-            case ast::BuiltinKind::Double:
-                return dib.createBasicType("double", 64, llvm::dwarf::DW_ATE_float);
-            default:
-                return dib.createBasicType("i32", 32, llvm::dwarf::DW_ATE_signed);
-            }
-        }();
-        auto* di_fn_type = dib.createSubroutineType(dib.getOrCreateTypeArray({di_ret_type}));
-        auto* di_sp =
-            dib.createFunction(di_file, fn.name, mangled_name, di_file, line, di_fn_type, line,
-                               llvm::DINode::FlagPrototyped, llvm::DISubprogram::SPFlagDefinition);
+        auto* di_fn_type =
+            dib.createSubroutineType(dib.getOrCreateTypeArray({debug_type(dib, fn.return_type)}));
+        auto* di_sp = dib.createFunction(di_file, fn.name, llvm_fn->getName(), di_file, line,
+                                         di_fn_type, line, llvm::DINode::FlagPrototyped,
+                                         llvm::DISubprogram::SPFlagDefinition);
         llvm_fn->setSubprogram(di_sp);
 
         auto dbg = DebugCtx{
@@ -1060,44 +1345,39 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
             .scope = di_sp,
         };
 
-        auto names = NamedValues{};
-        auto param_idx = 0u;
-        for (auto& arg : llvm_fn->args()) {
-            arg.setName(fn.parameters[param_idx].name);
-            names[fn.parameters[param_idx].name] = &arg;
-            param_idx++;
-        }
-
         auto* entry = llvm::BasicBlock::Create(*ctx, "entry", llvm_fn);
         auto builder = llvm::IRBuilder<>{entry};
 
-        // Set initial debug location to function start
-        set_debug_loc(builder, dbg, fn.location);
+        // Set even without a source line: calls in a function with debug info need a location
+        builder.SetCurrentDebugLocation(
+            llvm::DILocation::get(*ctx, line, static_cast<unsigned>(fn.location.start_col), di_sp));
 
-        auto err = std::optional<CompileError>{};
-
-        llvm::Value* last_val = nullptr;
-        for (const auto& expr : fn.body) {
-            last_val =
-                emit_expression(builder, *llvm_mod, names, dbg, name_map, structs, expr, &err);
-            if (err.has_value()) {
-                ice(err.value());
+        auto context = FunctionContext{.def = fn,
+                                       .symbol = llvm_fn->getName().str(),
+                                       .loop_header = nullptr,
+                                       .loop_params = {}};
+        auto names = NamedValues{};
+        if (has_self_tail_call(fn.body, name_map, context.symbol)) {
+            context.loop_header = llvm::BasicBlock::Create(*ctx, "tailrec", llvm_fn);
+            builder.CreateBr(context.loop_header);
+            builder.SetInsertPoint(context.loop_header);
+            for (size_t i = 0; i < params.size(); ++i) {
+                auto* arg = llvm_fn->getArg(static_cast<unsigned>(i));
+                auto* phi = builder.CreatePHI(arg->getType(), 2, params[i]->name + ".tr");
+                phi->addIncoming(arg, entry);
+                context.loop_params.push_back(phi);
+                names[params[i]->name] = phi;
+            }
+        } else {
+            for (size_t i = 0; i < params.size(); ++i) {
+                names[params[i]->name] = llvm_fn->getArg(static_cast<unsigned>(i));
             }
         }
 
-        if (last_val != nullptr) {
-            if (last_val->getType() != ret_type) {
-                ice(TypeMismatch{
-                    .context = fn.name + " return",
-                    .expected = llvm_type_name(ret_type),
-                    .actual = llvm_type_name(last_val->getType()),
-                    .line = fn.location.start_line,
-                    .col = fn.location.start_col,
-                });
-            }
-            builder.CreateRet(last_val);
-        } else {
-            builder.CreateRet(llvm::Constant::getNullValue(ret_type));
+        auto err = std::optional<CompileError>{};
+        emit_tail_body(builder, *llvm_mod, names, dbg, name_map, structs, context, fn.body, &err);
+        if (err.has_value()) {
+            ice(err.value());
         }
     }
 

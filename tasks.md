@@ -62,12 +62,14 @@ Full breakdown in `EPICS.md` (Epics 7–16), dependency graph in `docs/roadmap-m
 - [ ] Forward-ref checker doesn't check let binding values (visibility test skipped)
 - [ ] Newer backend `.fso` fixtures are gitignored (`*.fso`) — fresh checkout fails 11 backend tests until `./dev.sh gen-fixtures`; `cycle` doesn't regenerate
 - [ ] EPICS.md 6.7 (backend type ICEs) done per last handoff but unchecked — awaiting confirmation
-- [ ] Lexer: keyword prefixes lex as keywords — identifiers like `left`, `model`, `letter`, `typeName` break (fix before BCL)
+- [x] Lexer: keyword prefixes lex as keywords — identifiers like `left`, `model`, `letter`, `typeName` break (fix before BCL)
 - [ ] Structs from another source file not visible (needs two-phase parse-then-lower; same root cause as cross-file function types)
 - [ ] Field access on top-level values (`let origin = ...` then `origin.x`) unsupported; top-level value refs unsupported in backend generally
 - [ ] Field access on call results `(make 1 2).x` doesn't lex
 - [ ] Library function named `main` also emitted as `furst_main` — only executables should rename
 - [ ] Missing-runtime link error reuses `UnsupportedExpression{linker}` — needs own error variant
 - [ ] Linker command doesn't quote paths (spaces break linking)
-- [ ] `furst_main` called as `i32(i32 argc)` — switch to fixed `i32()` when `args : unit` lands (7.11)
+- [x] `furst_main` called as `i32(i32 argc)` — switch to fixed `i32()` when `args : unit` lands (7.11)
 - [ ] Expressions carry no source positions — type errors and panics point at the enclosing top-level function, not the expression
+- [ ] Let types are kept per function by name (`BodyTypes`) — the same name bound with different types (shadowing, or in two `if` branches) gets one type
+- [ ] Nested functions capture only enclosing parameters, not enclosing `let` values

@@ -77,9 +77,12 @@ struct UnaryOperation;
 struct Conversion;
 struct StructConstruct;
 struct FieldAccess;
+struct IfExpression;
+struct Unit {};
 
-using ExpressionKind = std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue,
-                                    UnaryOperation, Conversion, StructConstruct, FieldAccess>;
+using ExpressionKind =
+    std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue, UnaryOperation,
+                 Conversion, StructConstruct, FieldAccess, IfExpression, Unit>;
 
 struct Expression {
     std::unique_ptr<ExpressionKind> kind;
@@ -127,6 +130,13 @@ struct StructConstruct {
 struct FieldAccess {
     Expression target;
     std::string field_name;
+};
+
+// An empty else_body means there is no `else` and the expression is unit
+struct IfExpression {
+    Expression condition;
+    std::vector<Expression> then_body;
+    std::vector<Expression> else_body;
 };
 
 // -- Top-level definitions --
