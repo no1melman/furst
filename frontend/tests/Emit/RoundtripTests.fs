@@ -282,3 +282,17 @@ let ``Roundtrip conversion and unary operations`` () =
     Assert.Equal(Furst.UnaryOperation.Types.Kind.Not, (bodyOf "g" m).Unary.Op)
     Assert.Equal(Furst.UnaryOperation.Types.Kind.Negate, (bodyOf "h" m).Unary.Op)
     Assert.Equal(Furst.BuiltinType.Types.Kind.I64, (bodyOf "h" m).ResolvedType.Builtin.Kind)
+
+[<Fact>]
+let ``Every expression carries its own source location`` () =
+    let m = roundtrip "let f a b =\n  let q = a / b\n  q + 1\n"
+    let fn = m.Definitions.[0].Function
+    let letBinding = fn.Body.[0]
+    Assert.Equal((2L, 3L), (letBinding.Location.StartLine, letBinding.Location.StartCol))
+    let division = letBinding.LetBinding.Value
+    Assert.Equal((2L, 11L, 2L, 16L), (division.Location.StartLine, division.Location.StartCol, division.Location.EndLine, division.Location.EndCol))
+    let divisor = division.Operation.Right
+    Assert.Equal((2L, 15L), (divisor.Location.StartLine, divisor.Location.StartCol))
+    let sum = fn.Body.[1]
+    Assert.Equal((3L, 3L), (sum.Location.StartLine, sum.Location.StartCol))
+    Assert.Equal((3L, 7L), (sum.Operation.Right.Location.StartLine, sum.Operation.Right.Location.StartCol))

@@ -96,8 +96,8 @@ let private isBuiltinIgnore (typeEnv: Map<string, TypeDefinitions>) (call: Funct
     call.FunctionName = IgnoreFunction && call.Arguments.Length = 1 && not (Map.containsKey IgnoreFunction typeEnv)
 
 /// Resolve the TypeDefinitions of an expression from context
-let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (expr: Expression) : TypeDefinitions =
-    match expr with
+let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (node: ExpressionNode) : TypeDefinitions =
+    match node.Expr with
     | LiteralExpression lit -> literalType lit
     | IdentifierExpression name -> Map.tryFind name typeEnv |> Option.defaultValue I32
     | OperatorExpression op when isBoolResult op.Operator -> Bool
@@ -124,12 +124,12 @@ let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, Ty
     | IfExpression ifExpr -> resolveBodyType structs typeEnv ifExpr.Then
     | _ -> I32
 
-and private bindLet (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (expr: Expression) =
-    match expr with
-    | LetBindingExpression lb -> Map.add lb.Name (resolveExprType structs typeEnv expr) typeEnv
+and private bindLet (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (node: ExpressionNode) =
+    match node.Expr with
+    | LetBindingExpression lb -> Map.add lb.Name (resolveExprType structs typeEnv node) typeEnv
     | _ -> typeEnv
 
-and private resolveBodyType (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (body: Expression list) : TypeDefinitions =
+and private resolveBodyType (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (body: ExpressionNode list) : TypeDefinitions =
     let rec loop env exprs =
         match exprs with
         | [] -> I32
@@ -137,9 +137,9 @@ and private resolveBodyType (structs: StructFields) (typeEnv: Map<string, TypeDe
         | expr :: rest -> loop (bindLet structs env expr) rest
     loop typeEnv body
 
-let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (expr: Expression) : Furst.Expression =
+let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (node: ExpressionNode) : Furst.Expression =
     let protoExpr = Furst.Expression()
-    match expr with
+    match node.Expr with
     | FunctionCallExpression call when isBuiltinIgnore typeEnv call ->
         let conversion = Furst.Conversion()
         conversion.Target <- mapType Unit
@@ -153,7 +153,7 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         protoIf.ThenBody.AddRange(mapBody structs typeEnv ifExpr.Then)
         protoIf.ElseBody.AddRange(mapBody structs typeEnv ifExpr.Else)
         protoExpr.IfExpr <- protoIf
-        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
     | LiteralExpression UnitLiteral ->
         protoExpr.Unit <- Furst.Unit()
@@ -162,7 +162,7 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
     | LetBindingExpression letBinding ->
         let protoLetBinding = Furst.LetBinding()
         protoLetBinding.Name <- letBinding.Name
-        let letType = resolveExprType structs typeEnv expr
+        let letType = resolveExprType structs typeEnv node
         protoLetBinding.Type <- mapType letType
         protoLetBinding.Value <- mapExpr structs typeEnv letBinding.Value
         protoExpr.LetBinding <- protoLetBinding
@@ -174,7 +174,7 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         for arg in functionCall.Arguments do
             protoFunctionCall.Arguments.Add(mapExpr structs typeEnv arg)
         protoExpr.FunctionCall <- protoFunctionCall
-        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
     | OperatorExpression operation ->
         let protoOperation = Furst.Operation()
@@ -182,11 +182,11 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         protoOperation.Op <- mapOperator operation.Operator
         protoOperation.Right <- mapExpr structs typeEnv operation.Right
         protoExpr.Operation <- protoOperation
-        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
     | IdentifierExpression name ->
         protoExpr.Identifier <- name
-        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
     | LiteralExpression lit ->
         let protoLiteral = Furst.LiteralValue()
@@ -205,7 +205,7 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
 
     | NegateExpression inner ->
         protoExpr.Unary <- mapUnary structs typeEnv Furst.UnaryOperation.Types.Kind.Negate inner
-        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
     | UnaryExpression (operator, inner) ->
         let kind =
@@ -213,7 +213,7 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
             | Not -> Furst.UnaryOperation.Types.Kind.Not
             | BitwiseNot -> Furst.UnaryOperation.Types.Kind.BitwiseNot
         protoExpr.Unary <- mapUnary structs typeEnv kind inner
-        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
     | ConversionExpression (target, inner) ->
         let conversion = Furst.Conversion()
@@ -231,14 +231,14 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
             protoField.Value <- mapExpr structs typeEnv value
             protoConstruct.Fields.Add(protoField)
         protoExpr.StructConstruct <- protoConstruct
-        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
     | FieldAccessExpression access ->
         let protoAccess = Furst.FieldAccess()
         protoAccess.Target <- mapExpr structs typeEnv access.Target
         protoAccess.FieldName <- access.FieldName
         protoExpr.FieldAccess <- protoAccess
-        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
     | FunctionDefinitionExpression _ ->
         protoExpr.Identifier <- "<error:unlowered-function>"
@@ -259,14 +259,15 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
     | OpenDeclaration _ ->
         protoExpr.Identifier <- "<error:unlowered-open>"
         protoExpr.ResolvedType <- mapType Inferred
+    protoExpr.Location <- mapSourceLoc node.Location
     protoExpr
 
-and private mapBody (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (body: Expression list) : Furst.Expression list =
+and private mapBody (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (body: ExpressionNode list) : Furst.Expression list =
     body
     |> List.mapFold (fun env expr -> mapExpr structs env expr, bindLet structs env expr) typeEnv
     |> fst
 
-and private mapUnary (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (kind: Furst.UnaryOperation.Types.Kind) (operand: Expression) : Furst.UnaryOperation =
+and private mapUnary (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (kind: Furst.UnaryOperation.Types.Kind) (operand: ExpressionNode) : Furst.UnaryOperation =
     let unary = Furst.UnaryOperation()
     unary.Op <- kind
     unary.Operand <- mapExpr structs typeEnv operand

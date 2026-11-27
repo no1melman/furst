@@ -17,6 +17,17 @@ let emptyState : ParseState = {
     ScopeDepth = 0
 }
 
+let tokenLocation (token: TokenWithMetadata) : SourceLocation =
+    let (Column startCol) = token.Column
+    let (TokenLength len) = token.Length
+    { StartLine = token.Line; StartCol = token.Column
+      EndLine = token.Line; EndCol = Column (startCol + int64 len) }
+
+let tokensLocation (tokens: TokenWithMetadata list) : SourceLocation =
+    match tokens with
+    | [] -> noLocation
+    | first :: _ -> span (tokenLocation first) (tokenLocation (List.last tokens))
+
 // --- Result & Parser type ---
 
 type ParseResult<'a> =

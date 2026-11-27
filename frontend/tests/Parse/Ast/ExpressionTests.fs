@@ -19,13 +19,13 @@ let ``Subtract operator should parse to AST`` () =
         | Ok (exprNode, _) ->
             match exprNode.Expr with
             | LetBindingExpression binding ->
-                match binding.Value with
+                match binding.Value.Expr with
                 | OperatorExpression binOp ->
                     Assert.Equal(Operator.Subtract, binOp.Operator)
-                    match binOp.Left with
+                    match binOp.Left.Expr with
                     | IdentifierExpression "a" -> ()
                     | _ -> Assert.Fail("Expected left 'a'")
-                    match binOp.Right with
+                    match binOp.Right.Expr with
                     | IdentifierExpression "b" -> ()
                     | _ -> Assert.Fail("Expected right 'b'")
                 | _ -> Assert.Fail("Expected OperatorExpression")
@@ -43,7 +43,7 @@ let ``Multiply operator should parse to AST`` () =
         | Ok (exprNode, _) ->
             match exprNode.Expr with
             | LetBindingExpression binding ->
-                match binding.Value with
+                match binding.Value.Expr with
                 | OperatorExpression binOp ->
                     Assert.Equal(Operator.Multiply, binOp.Operator)
                 | _ -> Assert.Fail("Expected OperatorExpression")
@@ -62,19 +62,19 @@ let ``Chained binary ops should be left-associative`` () =
         | Ok (exprNode, _) ->
             match exprNode.Expr with
             | LetBindingExpression binding ->
-                match binding.Value with
+                match binding.Value.Expr with
                 | OperatorExpression outer ->
                     Assert.Equal(Operator.Add, outer.Operator)
-                    match outer.Right with
+                    match outer.Right.Expr with
                     | IdentifierExpression "c" -> ()
                     | _ -> Assert.Fail("Expected right to be 'c'")
-                    match outer.Left with
+                    match outer.Left.Expr with
                     | OperatorExpression inner ->
                         Assert.Equal(Operator.Add, inner.Operator)
-                        match inner.Left with
+                        match inner.Left.Expr with
                         | IdentifierExpression "a" -> ()
                         | _ -> Assert.Fail("Expected inner left to be 'a'")
-                        match inner.Right with
+                        match inner.Right.Expr with
                         | IdentifierExpression "b" -> ()
                         | _ -> Assert.Fail("Expected inner right to be 'b'")
                     | _ -> Assert.Fail("Expected inner OperatorExpression for left side")
@@ -111,10 +111,10 @@ let ``Standalone function call should parse to AST`` () =
             | FunctionCallExpression call ->
                 Assert.Equal("f", call.FunctionName)
                 Assert.Equal(2, call.Arguments.Length)
-                match call.Arguments.[0] with
+                match call.Arguments.[0].Expr with
                 | IdentifierExpression "a" -> ()
                 | _ -> Assert.Fail("Expected first arg 'a'")
-                match call.Arguments.[1] with
+                match call.Arguments.[1].Expr with
                 | IdentifierExpression "b" -> ()
                 | _ -> Assert.Fail("Expected second arg 'b'")
             | _ -> Assert.Fail("Expected FunctionCallExpression")
@@ -133,16 +133,16 @@ let ``Function call with parenthesized expression argument`` () =
             | FunctionCallExpression call ->
                 Assert.Equal("f", call.FunctionName)
                 Assert.Equal(2, call.Arguments.Length)
-                match call.Arguments.[0] with
+                match call.Arguments.[0].Expr with
                 | IdentifierExpression "a" -> ()
                 | _ -> Assert.Fail("Expected first arg 'a'")
-                match call.Arguments.[1] with
+                match call.Arguments.[1].Expr with
                 | OperatorExpression binOp ->
                     Assert.Equal(Operator.Add, binOp.Operator)
-                    match binOp.Left with
+                    match binOp.Left.Expr with
                     | LiteralExpression (IntLiteral 2) -> ()
                     | _ -> Assert.Fail("Expected left to be 2")
-                    match binOp.Right with
+                    match binOp.Right.Expr with
                     | LiteralExpression (IntLiteral 3) -> ()
                     | _ -> Assert.Fail("Expected right to be 3")
                 | _ -> Assert.Fail("Expected OperatorExpression as second arg")

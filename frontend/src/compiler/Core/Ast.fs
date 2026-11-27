@@ -64,23 +64,23 @@ type Recursion =
   | Recursive
   | AndRecursive
 
-type BodyExpression = BodyExpression of Expression list
+type BodyExpression = BodyExpression of ExpressionNode list
   and LetBinding =
     {
       Name: string
       Type: TypeDefinitions
-      Value: Expression
+      Value: ExpressionNode
     }
   and FunctionCall =
     {
       FunctionName: string
-      Arguments: Expression list
+      Arguments: ExpressionNode list
     }
   and Operation =
     {
-      Left: Expression
+      Left: ExpressionNode
       Operator: Operator
-      Right: Expression
+      Right: ExpressionNode
     }
   and StructDefinition =
     {
@@ -90,11 +90,11 @@ type BodyExpression = BodyExpression of Expression list
   and StructConstruct =
     {
       TypeName: string
-      Fields: (string * Expression) list
+      Fields: (string * ExpressionNode) list
     }
   and FieldAccess =
     {
-      Target: Expression
+      Target: ExpressionNode
       FieldName: string
     }
   and FunctionDetails =
@@ -108,9 +108,9 @@ type BodyExpression = BodyExpression of Expression list
     }
   and IfExpr =
     {
-      Condition: Expression
-      Then: Expression list
-      Else: Expression list
+      Condition: ExpressionNode
+      Then: ExpressionNode list
+      Else: ExpressionNode list
     }
   and FunctionDefinition = FunctionDefinition of FunctionDetails
 
@@ -124,24 +124,71 @@ type BodyExpression = BodyExpression of Expression list
     | StructExpression of StructDefinition
     | StructConstructExpression of StructConstruct
     | FieldAccessExpression of FieldAccess
-    | NegateExpression of Expression
-    | UnaryExpression of UnaryOperator * Expression
-    | ConversionExpression of target: TypeDefinitions * Expression
+    | NegateExpression of ExpressionNode
+    | UnaryExpression of UnaryOperator * ExpressionNode
+    | ConversionExpression of target: TypeDefinitions * ExpressionNode
     | IfExpression of IfExpr
-    | ModuleDeclaration of string list * Expression list
+    | ModuleDeclaration of string list * ExpressionNode list
     | LibDeclaration of string list
     | OpenDeclaration of string list
 
-type ExpressionNode = {
-  Expr: Expression
-  Location: SourceLocation
-}
+  and ExpressionNode =
+    {
+      Expr: Expression
+      Location: SourceLocation
+    }
 
+let noLocation : SourceLocation =
+  { StartLine = Line 0L; StartCol = Column 0L; EndLine = Line 0L; EndCol = Column 0L }
+
+let nodeAt (location: SourceLocation) (expr: Expression) : ExpressionNode =
+  { Expr = expr; Location = location }
+
+/// From the start of `first` to the end of `last`
+let span (first: SourceLocation) (last: SourceLocation) : SourceLocation =
+  { first with EndLine = last.EndLine; EndCol = last.EndCol }
+
+/// Rebuild an expression with `f` applied to each direct child
+let mapChildren (f: ExpressionNode -> ExpressionNode) (expr: Expression) : Expression =
+  match expr with
+  | LetBindingExpression binding -> LetBindingExpression { binding with Value = f binding.Value }
+  | FunctionDefinitionExpression (FunctionDefinition details) ->
+    let (BodyExpression body) = details.Body
+    FunctionDefinitionExpression (FunctionDefinition { details with Body = BodyExpression (List.map f body) })
+  | FunctionCallExpression call -> FunctionCallExpression { call with Arguments = List.map f call.Arguments }
+  | OperatorExpression operation -> OperatorExpression { operation with Left = f operation.Left; Right = f operation.Right }
+  | StructConstructExpression construct ->
+    StructConstructExpression { construct with Fields = construct.Fields |> List.map (fun (name, value) -> name, f value) }
+  | FieldAccessExpression access -> FieldAccessExpression { access with Target = f access.Target }
+  | NegateExpression inner -> NegateExpression (f inner)
+  | UnaryExpression (operator, inner) -> UnaryExpression (operator, f inner)
+  | ConversionExpression (target, inner) -> ConversionExpression (target, f inner)
+  | IfExpression ifExpr -> IfExpression { Condition = f ifExpr.Condition; Then = List.map f ifExpr.Then; Else = List.map f ifExpr.Else }
+  | ModuleDeclaration (parts, body) -> ModuleDeclaration (parts, List.map f body)
+  | IdentifierExpression _ | LiteralExpression _ | StructExpression _ | LibDeclaration _ | OpenDeclaration _ -> expr
+
+/// Direct children of an expression, in source order
+let children (expr: Expression) : ExpressionNode list =
+  match expr with
+  | LetBindingExpression binding -> [ binding.Value ]
+  | FunctionDefinitionExpression (FunctionDefinition details) ->
+    let (BodyExpression body) = details.Body
+    body
+  | FunctionCallExpression call -> call.Arguments
+  | OperatorExpression operation -> [ operation.Left; operation.Right ]
+  | StructConstructExpression construct -> construct.Fields |> List.map snd
+  | FieldAccessExpression access -> [ access.Target ]
+  | NegateExpression inner | UnaryExpression (_, inner) | ConversionExpression (_, inner) -> [ inner ]
+  | IfExpression ifExpr -> ifExpr.Condition :: ifExpr.Then @ ifExpr.Else
+  | ModuleDeclaration (_, body) -> body
+  | IdentifierExpression _ | LiteralExpression _ | StructExpression _ | LibDeclaration _ | OpenDeclaration _ -> []
 
 let [<Literal>] IgnoreFunction = "ignore"
 
-let functionDetailsOf (expr: Expression) : FunctionDetails option =
-  match expr with
+let [<Literal>] Wildcard = "_"
+
+let functionDetailsOf (node: ExpressionNode) : FunctionDetails option =
+  match node.Expr with
   | FunctionDefinitionExpression (FunctionDefinition details) -> Some details
   | _ -> None
 

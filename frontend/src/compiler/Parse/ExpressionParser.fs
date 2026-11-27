@@ -23,20 +23,21 @@ let private checkedFloatLiteral (token: TokenWithMetadata) (value: float) (kind:
         Error (errorAt token "literal is out of range for double")
     | _ -> Ok (FloatLiteral value)
 
-let private numberLiteral (token: TokenWithMetadata) (negate: bool) (number: NumberValue) : Result<Expression, CompileError> =
+let private numberLiteral (location: SourceLocation) (token: TokenWithMetadata) (negate: bool) (number: NumberValue) : Result<ExpressionNode, CompileError> =
     match number with
     | IntValue (value, kind) -> checkedIntLiteral token (if negate then -value else value) kind
     | FloatValue (value, kind) -> checkedFloatLiteral token (if negate then -value else value) kind
-    |> Result.map LiteralExpression
+    |> Result.map (LiteralExpression >> nodeAt location)
 
-let private negateLiteral (token: TokenWithMetadata) (expr: Expression) : Result<Expression, CompileError> =
-    match expr with
-    | LiteralExpression (IntLiteral i) -> Ok (LiteralExpression (IntLiteral -i))
-    | LiteralExpression (FloatLiteral f) -> Ok (LiteralExpression (FloatLiteral -f))
-    | LiteralExpression (Float32Literal f) -> Ok (LiteralExpression (Float32Literal -f))
+let private negateLiteral (minus: TokenWithMetadata) (inner: ExpressionNode) : Result<ExpressionNode, CompileError> =
+    let location = span (tokenLocation minus) inner.Location
+    match inner.Expr with
+    | LiteralExpression (IntLiteral i) -> Ok (nodeAt location (LiteralExpression (IntLiteral -i)))
+    | LiteralExpression (FloatLiteral f) -> Ok (nodeAt location (LiteralExpression (FloatLiteral -f)))
+    | LiteralExpression (Float32Literal f) -> Ok (nodeAt location (LiteralExpression (Float32Literal -f)))
     | LiteralExpression (SizedIntLiteral (value, kind)) ->
-        checkedIntLiteral token -value kind |> Result.map LiteralExpression
-    | other -> Ok (NegateExpression other)
+        checkedIntLiteral minus -value kind |> Result.map (LiteralExpression >> nodeAt location)
+    | _ -> Ok (nodeAt location (NegateExpression inner))
 
 let private ofResult (rest: TokenWithMetadata list) (state: ParseState) (result: Result<'a, CompileError>) : ParseResult<'a> =
     match result with
@@ -49,7 +50,7 @@ let private isAtomStart (token: Tokens) =
     | Name _ | QualifiedName _ | Parameter _ | OpenParen -> true
     | _ -> false
 
-let private conversionCall (nameToken: TokenWithMetadata) (name: string) (args: Expression list) : Result<Expression, CompileError> option =
+let private conversionCall (nameToken: TokenWithMetadata) (name: string) (args: ExpressionNode list) : Result<Expression, CompileError> option =
     match tryPrimitiveType name, args with
     | None, _ | Some String, _ | Some Unit, _ | _, [] -> None
     | Some Bool, _ ->
@@ -58,72 +59,82 @@ let private conversionCall (nameToken: TokenWithMetadata) (name: string) (args: 
     | Some _, _ ->
         Some (Error (errorAt nameToken $"conversion '{name}' takes exactly one argument, got {args.Length}"))
 
-let private binaryLevel (operand: TParser<Expression>) (operators: (Tokens * Operator) list) : TParser<Expression> =
-    let op : TParser<Expression -> Expression -> Expression> =
+let private binary (left: ExpressionNode) (right: ExpressionNode) (expr: Expression) : ExpressionNode =
+    nodeAt (span left.Location right.Location) expr
+
+let private binaryLevel (operand: TParser<ExpressionNode>) (operators: (Tokens * Operator) list) : TParser<ExpressionNode> =
+    let op : TParser<ExpressionNode -> ExpressionNode -> ExpressionNode> =
         fun tokens state ->
             match tokens with
             | t :: rest ->
                 match operators |> List.tryFind (fun (token, _) -> token = t.Token) with
                 | Some (_, operator) ->
-                    POk ((fun l r -> OperatorExpression { Left = l; Operator = operator; Right = r }), rest, state)
+                    POk ((fun l r -> binary l r (OperatorExpression { Left = l; Operator = operator; Right = r })), rest, state)
                 | None -> PError (CompileError.Empty "not an operator at this level")
             | [] -> PError (CompileError.Empty "not an operator at this level")
     chainl1 operand op
 
-let private userOperator : TParser<Expression -> Expression -> Expression> =
+let private userOperator : TParser<ExpressionNode -> ExpressionNode -> ExpressionNode> =
     fun toks st ->
         match toks with
         | t :: rest ->
             match t.Token with
             | OperatorUse opName ->
-                POk ((fun l r -> FunctionCallExpression { FunctionName = opName; Arguments = [l; r] }), rest, st)
+                POk ((fun l r -> binary l r (FunctionCallExpression { FunctionName = opName; Arguments = [l; r] })), rest, st)
             | _ -> PError (CompileError.Empty "not a user op")
         | _ -> PError (CompileError.Empty "not a user op")
 
+let private identifier (token: TokenWithMetadata) (name: string) : Result<ExpressionNode, CompileError> =
+    match name with
+    | Wildcard -> Error (errorAt token "'_' is a wildcard and cannot be used as a value")
+    | _ -> Ok (nodeAt (tokenLocation token) (IdentifierExpression name))
+
 /// Atom: literal, identifier, qualified name, or parenthesized expression
-let rec pAtom : TParser<Expression> =
+let rec pAtom : TParser<ExpressionNode> =
     fun tokens state ->
         match tokens with
         | t :: rest ->
+            let leaf expr = POk (nodeAt (tokenLocation t) expr, rest, state)
             match t.Token with
-            | NumberLiteral number -> numberLiteral t false number |> ofResult rest state
-            | BooleanLiteral b -> POk (LiteralExpression (BoolLiteral b), rest, state)
-            | CharacterLiteral c -> POk (LiteralExpression (CharLiteral c), rest, state)
+            | NumberLiteral number -> numberLiteral (tokenLocation t) t false number |> ofResult rest state
+            | BooleanLiteral b -> leaf (LiteralExpression (BoolLiteral b))
+            | CharacterLiteral c -> leaf (LiteralExpression (CharLiteral c))
             | Name (Word n) ->
                 match rest with
-                | b :: _ when b.Token = OpenBrace -> pStructConstruct n rest state
-                | _ -> POk (IdentifierExpression n, rest, state)
+                | b :: _ when b.Token = OpenBrace -> pStructConstruct t n rest state
+                | _ -> identifier t n |> ofResult rest state
             | QualifiedName parts ->
                 let name = System.String.Join(".", parts)
                 match rest with
-                | b :: _ when b.Token = OpenBrace -> pStructConstruct name rest state
-                | _ -> POk (IdentifierExpression name, rest, state)
-            | Parameter p -> POk (IdentifierExpression p, rest, state)
+                | b :: _ when b.Token = OpenBrace -> pStructConstruct t name rest state
+                | _ -> leaf (IdentifierExpression name)
+            | Parameter p -> identifier t p |> ofResult rest state
             | OpenParen ->
-                // parenthesized expression: consume tokens until matching ClosedParen
                 let rec findClose depth acc remaining =
                     match remaining with
                     | [] -> None
                     | t :: rest ->
                         match t.Token with
-                        | ClosedParen when depth = 0 -> Some (List.rev acc, rest)
+                        | ClosedParen when depth = 0 -> Some (List.rev acc, t, rest)
                         | ClosedParen -> findClose (depth - 1) (t :: acc) rest
                         | OpenParen -> findClose (depth + 1) (t :: acc) rest
                         | _ -> findClose depth (t :: acc) rest
                 match findClose 0 [] rest with
-                | Some ([], afterClose) -> POk (LiteralExpression UnitLiteral, afterClose, state)
-                | Some (inner, afterClose) ->
+                | Some ([], close, afterClose) ->
+                    POk (nodeAt (span (tokenLocation t) (tokenLocation close)) (LiteralExpression UnitLiteral), afterClose, state)
+                | Some (inner, close, afterClose) ->
                     match pExprComplete inner state with
-                    | POk (expr, _, state') -> POk (expr, afterClose, state')
+                    | POk (expr, _, state') ->
+                        POk ({ expr with Location = span (tokenLocation t) (tokenLocation close) }, afterClose, state')
                     | PError e -> PError e
                 | None ->
                     PError (errorAt t "Unmatched parenthesis")
-            | IfKeyword -> pIf rest state
+            | IfKeyword -> pIf t rest state
             | _ -> PError (errorAt t $"Expected expression, got {t.Token}")
         | [] -> PError (CompileError.Empty "Expected expression, got end of input")
 
 /// Condition and `then` of an `if`/`elif`, returning the condition and the tokens after `then`
-and pIfCondition : TParser<Expression> =
+and pIfCondition : TParser<ExpressionNode> =
     fun tokens state ->
         match pExpr tokens state with
         | PError e -> PError e
@@ -131,8 +142,8 @@ and pIfCondition : TParser<Expression> =
         | POk (_, t :: _, _) -> PError (errorAt t $"Expected 'then' after the 'if' condition, got {t.Token}")
         | POk (_, [], _) -> PError (CompileError.Empty "Expected 'then' after the 'if' condition")
 
-/// Single-line `if c then a [elif c then b] [else d]`, starting after the `if`
-and pIf : TParser<Expression> =
+/// Single-line `if c then a [elif c then b] [else d]`, starting after the `if` keyword
+and pIf (keyword: TokenWithMetadata) : TParser<ExpressionNode> =
     fun tokens state ->
         match pIfCondition tokens state with
         | PError e -> PError e
@@ -140,20 +151,23 @@ and pIf : TParser<Expression> =
             match pExpr afterThen state' with
             | PError e -> PError e
             | POk (thenExpr, rest, state'') ->
-                let build elseBody = IfExpression { Condition = condition; Then = [ thenExpr ]; Else = elseBody }
+                let build (elseBody: ExpressionNode list) =
+                    let last = List.tryLast elseBody |> Option.defaultValue thenExpr
+                    nodeAt (span (tokenLocation keyword) last.Location)
+                        (IfExpression { Condition = condition; Then = [ thenExpr ]; Else = elseBody })
                 match rest with
                 | t :: afterElse when t.Token = ElseKeyword ->
                     match pExpr afterElse state'' with
                     | POk (elseExpr, rest', st) -> POk (build [ elseExpr ], rest', st)
                     | PError e -> PError e
                 | t :: afterElif when t.Token = ElifKeyword ->
-                    match pIf afterElif state'' with
+                    match pIf t afterElif state'' with
                     | POk (elifExpr, rest', st) -> POk (build [ elifExpr ], rest', st)
                     | PError e -> PError e
                 | _ -> POk (build [], rest, state'')
 
 /// `TypeName { field = expr; ... }` — fields separated by `;` (the lexer turns newlines inside braces into `;`)
-and pStructConstruct (typeName: string) : TParser<Expression> =
+and pStructConstruct (nameToken: TokenWithMetadata) (typeName: string) : TParser<ExpressionNode> =
     fun tokens state ->
         let errorAt (t: TokenWithMetadata) msg =
             PError { Message = msg; Line = t.Line; Column = t.Column; Length = t.Length }
@@ -172,7 +186,8 @@ and pStructConstruct (typeName: string) : TParser<Expression> =
             | [] -> errorAt openBrace $"Expected '}}' to close '{typeName}' construction"
             | t :: rest when t.Token = SemiColonTerminator -> fields acc rest st
             | t :: rest when t.Token = ClosedBrace ->
-                POk (StructConstructExpression { TypeName = typeName; Fields = List.rev acc }, rest, st)
+                let location = span (tokenLocation nameToken) (tokenLocation t)
+                POk (nodeAt location (StructConstructExpression { TypeName = typeName; Fields = List.rev acc }), rest, st)
             | t :: rest ->
                 match t.Token, rest with
                 | Name (Word fieldName), eq :: afterEq when eq.Token = Assignment ->
@@ -190,12 +205,12 @@ and pStructConstruct (typeName: string) : TParser<Expression> =
         fields [] (List.tail tokens) state
 
 /// Function application: atom followed by more atoms (tightest binding)
-and pApp : TParser<Expression> =
+and pApp : TParser<ExpressionNode> =
     fun tokens state ->
         match pAtom tokens state with
         | PError e -> PError e
         | POk (first, rest, state') ->
-            match first with
+            match first.Expr with
             | IdentifierExpression funcName ->
                 let rec collectArgs acc toks st =
                     match toks with
@@ -207,53 +222,56 @@ and pApp : TParser<Expression> =
                 match collectArgs [] rest state' with
                 | PError e -> PError e
                 | POk (args, toks, st) ->
+                    let location = span first.Location (List.tryLast args |> Option.defaultValue first).Location
                     match conversionCall tokens.Head funcName args with
-                    | Some result -> result |> ofResult toks st
+                    | Some result -> result |> Result.map (nodeAt location) |> ofResult toks st
                     | None ->
                         match args with
                         | [] -> POk (first, toks, st)
-                        | _ -> POk (FunctionCallExpression { FunctionName = funcName; Arguments = args }, toks, st)
+                        | _ -> POk (nodeAt location (FunctionCallExpression { FunctionName = funcName; Arguments = args }), toks, st)
             | _ -> POk (first, rest, state')
 
 /// Prefix operators: `-` (folded into literals), `not`, `~~~`
-and pUnary : TParser<Expression> =
+and pUnary : TParser<ExpressionNode> =
     fun tokens state ->
         let unary wrap rest =
             match pUnary rest state with
             | POk (inner, rest', state') -> wrap inner |> ofResult rest' state'
             | PError e -> PError e
+        let prefix (operator: TokenWithMetadata) (build: ExpressionNode -> Expression) (inner: ExpressionNode) =
+            Ok (nodeAt (span (tokenLocation operator) inner.Location) (build inner))
         match tokens with
         | t :: n :: rest when t.Token = Subtraction && (match n.Token with NumberLiteral _ -> true | _ -> false) ->
             match n.Token with
-            | NumberLiteral number -> numberLiteral n true number |> ofResult rest state
+            | NumberLiteral number -> numberLiteral (span (tokenLocation t) (tokenLocation n)) n true number |> ofResult rest state
             | _ -> PError (errorAt n "Expected number")
         | t :: rest when t.Token = Subtraction -> unary (negateLiteral t) rest
-        | t :: rest when t.Token = NotKeyword -> unary (fun inner -> Ok (UnaryExpression (Not, inner))) rest
-        | t :: rest when t.Token = TildeTildeTilde -> unary (fun inner -> Ok (UnaryExpression (BitwiseNot, inner))) rest
+        | t :: rest when t.Token = NotKeyword -> unary (prefix t (fun inner -> UnaryExpression (Not, inner))) rest
+        | t :: rest when t.Token = TildeTildeTilde -> unary (prefix t (fun inner -> UnaryExpression (BitwiseNot, inner))) rest
         | _ -> pApp tokens state
 
-and pMul : TParser<Expression> =
+and pMul : TParser<ExpressionNode> =
     fun tokens state ->
         binaryLevel pUnary [ Tokens.Multiply, Operator.Multiply; Slash, Divide; Percent, Remainder ] tokens state
 
-and pAdd : TParser<Expression> =
+and pAdd : TParser<ExpressionNode> =
     fun tokens state ->
         binaryLevel pMul [ Addition, Add; Subtraction, Subtract ] tokens state
 
-and pShift : TParser<Expression> =
+and pShift : TParser<ExpressionNode> =
     fun tokens state ->
         binaryLevel pAdd [ LessLessLess, ShiftLeft; GreaterGreaterGreater, ShiftRight ] tokens state
 
-and pBitAnd : TParser<Expression> =
+and pBitAnd : TParser<ExpressionNode> =
     fun tokens state ->
         binaryLevel pShift [ AmpAmpAmp, BitwiseAnd ] tokens state
 
-and pBitOr : TParser<Expression> =
+and pBitOr : TParser<ExpressionNode> =
     fun tokens state ->
         binaryLevel pBitAnd [ BarBarBar, BitwiseOr; HatHatHat, BitwiseXor ] tokens state
 
 /// `=` in expression position is equality; binding `=` is consumed by the let parser
-and pCompare : TParser<Expression> =
+and pCompare : TParser<ExpressionNode> =
     fun tokens state ->
         binaryLevel pBitOr [
             Assignment, Equal
@@ -264,23 +282,23 @@ and pCompare : TParser<Expression> =
             GreaterEqual, GreaterOrEqual
         ] tokens state
 
-and pAnd : TParser<Expression> =
+and pAnd : TParser<ExpressionNode> =
     fun tokens state ->
         binaryLevel pCompare [ AmpAmp, LogicalAnd ] tokens state
 
-and pOr : TParser<Expression> =
+and pOr : TParser<ExpressionNode> =
     fun tokens state ->
         binaryLevel pAnd [ BarBar, LogicalOr ] tokens state
 
 /// User-defined infix operators (lowest precedence, left-associative)
-and pUserOp : TParser<Expression> =
+and pUserOp : TParser<ExpressionNode> =
     fun tokens state -> chainl1 pOr userOperator tokens state
 
 /// Top-level expression parser
-and pExpr : TParser<Expression> = fun tokens state -> pUserOp tokens state
+and pExpr : TParser<ExpressionNode> = fun tokens state -> pUserOp tokens state
 
 /// Expression that must consume every token
-and pExprComplete : TParser<Expression> =
+and pExprComplete : TParser<ExpressionNode> =
     fun tokens state ->
         match pExpr tokens state with
         | POk (expr, [], state') -> POk (expr, [], state')

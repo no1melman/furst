@@ -5,9 +5,9 @@ open Types
 open Ast
 open TokenCombinators
 
-let rec private render (expr: Expression) : string =
-    let body (exprs: Expression list) = exprs |> List.map render |> String.concat "; "
-    match expr with
+let rec private render (expr: ExpressionNode) : string =
+    let body (exprs: ExpressionNode list) = exprs |> List.map render |> String.concat "; "
+    match expr.Expr with
     | IfExpression { Condition = c; Then = t; Else = [] } -> $"(if {render c} then {body t})"
     | IfExpression ifExpr -> $"(if {render ifExpr.Condition} then {body ifExpr.Then} else {body ifExpr.Else})"
     | OperatorExpression op -> $"({render op.Left} {TypeInference.operatorSymbol op.Operator} {render op.Right})"
@@ -24,7 +24,7 @@ let private parseNodes (source: string) =
     | Ok rows ->
         match RowParser.parseFile rows emptyState with
         | Error e -> Error e.Message
-        | Ok (nodes, _) -> Ok (nodes |> List.map _.Expr)
+        | Ok (nodes, _) -> Ok nodes
 
 let private functionsOf (source: string) =
     match parseNodes source with

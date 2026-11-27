@@ -59,7 +59,7 @@ mod Foo
             | ModuleDeclaration (parts, body) ->
                 Assert.Equal<string list>(["Foo"], parts)
                 Assert.Single(body) |> ignore
-                match body.Head with
+                match body.Head.Expr with
                 | LetBindingExpression lb -> Assert.Equal("x", lb.Name)
                 | _ -> Assert.Fail("Expected LetBindingExpression in body")
             | _ -> Assert.Fail("Expected ModuleDeclaration")
@@ -101,7 +101,7 @@ mod Math
             | ModuleDeclaration (parts, body) ->
                 Assert.Equal<string list>(["Math"], parts)
                 Assert.Single(body) |> ignore
-                match body.Head with
+                match body.Head.Expr with
                 | FunctionDefinitionExpression _ -> ()
                 | _ -> Assert.Fail("Expected FunctionDefinitionExpression in body")
             | _ -> Assert.Fail("Expected ModuleDeclaration")

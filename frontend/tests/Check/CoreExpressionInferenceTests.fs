@@ -66,7 +66,7 @@ let ``Conversion gives the target type`` () =
 let ``Mixed operand types are an error`` () =
     let e = typeError "let f (a: i32) (b: i64) =\n  a + b\n"
     Assert.Contains("operator '+' needs both operands of the same type, got i32 and i64", e)
-    Assert.Contains("at line 1", e)
+    Assert.Contains("at line 2, column 3", e)
 
 [<Fact>]
 let ``Comparison needs same type on both sides`` () =
@@ -120,7 +120,7 @@ let private mainBody (defs: TopLevelDef list) = (functionNamed "main" defs).Body
 let ``User definition in the same file shadows a conversion`` () =
     match compile "let double x =\n  x + x\n\nlet main args =\n  double 21\n" with
     | Ok defs ->
-        match mainBody defs with
+        match (mainBody defs).Expr with
         | Ast.FunctionCallExpression call -> Assert.EndsWith("double", call.FunctionName)
         | other -> Assert.Fail($"expected call, got {other}")
     | Error e -> Assert.Fail(e)
@@ -133,7 +133,7 @@ let ``User definition in an opened module shadows a conversion`` () =
             "main.fu", "open Math\n\nlet main args =\n  double 21\n" ]
     match result with
     | Ok defs ->
-        match mainBody defs with
+        match (mainBody defs).Expr with
         | Ast.FunctionCallExpression call -> Assert.Equal("Math.double", call.FunctionName)
         | other -> Assert.Fail($"expected call, got {other}")
     | Error e -> Assert.Fail(e)
@@ -146,7 +146,7 @@ let ``Definition in a module that is not opened leaves the conversion alone`` ()
             "main.fu", "let main args =\n  i32 (double 21)\n" ]
     match result with
     | Ok defs ->
-        match mainBody defs with
-        | Ast.ConversionExpression (I32, Ast.ConversionExpression (Double, _)) -> ()
+        match (mainBody defs).Expr with
+        | Ast.ConversionExpression (I32, { Expr = Ast.ConversionExpression (Double, _) }) -> ()
         | other -> Assert.Fail($"expected nested conversions, got {other}")
     | Error e -> Assert.Fail(e)

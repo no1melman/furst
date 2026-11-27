@@ -71,7 +71,20 @@ let main args =
 """
     Assert.Equal(101, result.ExitCode)
     Assert.Contains("panic: division by zero", result.Stdout + result.Stderr)
-    Assert.Contains("main.fu:2:", result.Stdout + result.Stderr)
+    Assert.Contains("main.fu:3:3", result.Stdout + result.Stderr)
+
+[<Fact>]
+let ``Division by zero panic points at the division expression`` () =
+    let result = run """
+let divide a b =
+  let offset = 1
+  offset + a / b
+
+let main args =
+  divide 7 0
+"""
+    Assert.Equal(101, result.ExitCode)
+    Assert.Contains("main.fu:4:12", result.Stdout + result.Stderr)
 
 [<Fact>]
 let ``Signed division of minimum by minus one wraps`` () =

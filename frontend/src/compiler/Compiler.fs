@@ -99,8 +99,7 @@ let lowerFileNodes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<L
                     | Error e -> error <- Some e
                     currentGroup <- []
                 if error.IsNone then
-                    let bodyNodes = body |> List.map (fun expr -> { Expr = expr; Location = node.Location })
-                    match Pipeline.lowerWith (loweredStructs ()) { currentCtx with ModulePath = ModulePath parts } bodyNodes with
+                    match Pipeline.lowerWith (loweredStructs ()) { currentCtx with ModulePath = ModulePath parts } body with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
             | OpenDeclaration _ ->
@@ -148,7 +147,7 @@ let private declaredNames (ModulePath defaultParts) (nodes: ExpressionNode list)
     |> List.fold (fun (current, acc) node ->
         match node.Expr with
         | ModuleDeclaration (parts, []) -> parts, acc
-        | ModuleDeclaration (parts, body) -> current, (body |> List.choose nameOf |> List.map (fun name -> parts, name)) @ acc
+        | ModuleDeclaration (parts, body) -> current, (body |> List.choose (fun bodyNode -> nameOf bodyNode.Expr) |> List.map (fun name -> parts, name)) @ acc
         | expr -> current, (nameOf expr |> Option.map (fun name -> current, name) |> Option.toList) @ acc
     ) (defaultParts, [])
     |> snd
@@ -157,7 +156,7 @@ let private openedModules (nodes: ExpressionNode list) : string list list =
     nodes |> List.collect (fun node ->
         match node.Expr with
         | OpenDeclaration parts -> [ parts ]
-        | ModuleDeclaration (_, body) -> body |> List.choose (function OpenDeclaration parts -> Some parts | _ -> None)
+        | ModuleDeclaration (_, body) -> body |> List.choose (fun bodyNode -> match bodyNode.Expr with OpenDeclaration parts -> Some parts | _ -> None)
         | _ -> [])
 
 /// Conversion names shadowed by a definition in the file itself or in a module it opens

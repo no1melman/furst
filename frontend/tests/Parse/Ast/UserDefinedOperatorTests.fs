@@ -74,14 +74,14 @@ let x = 2 |> sum
         Assert.Equal(2, nodes.Length)
         match nodes.[1].Expr with
         | LetBindingExpression binding ->
-            match binding.Value with
+            match binding.Value.Expr with
             | FunctionCallExpression call ->
                 Assert.Equal("op_pipe_gt", call.FunctionName)
                 Assert.Equal(2, call.Arguments.Length)
-                match call.Arguments.[0] with
+                match call.Arguments.[0].Expr with
                 | LiteralExpression (IntLiteral 2) -> ()
                 | other -> Assert.Fail($"Expected literal 2, got {other}")
-                match call.Arguments.[1] with
+                match call.Arguments.[1].Expr with
                 | IdentifierExpression "sum" -> ()
                 | other -> Assert.Fail($"Expected identifier sum, got {other}")
             | other -> Assert.Fail($"Expected FunctionCallExpression, got {other}")
@@ -101,10 +101,10 @@ let x = 1 + 2 |> f
     | Ok (nodes, _) ->
         match nodes.[1].Expr with
         | LetBindingExpression binding ->
-            match binding.Value with
+            match binding.Value.Expr with
             | FunctionCallExpression call ->
                 Assert.Equal("op_pipe_gt", call.FunctionName)
-                match call.Arguments.[0] with
+                match call.Arguments.[0].Expr with
                 | OperatorExpression op ->
                     Assert.Equal(Operator.Add, op.Operator)
                 | other -> Assert.Fail($"Expected OperatorExpression as left, got {other}")
@@ -125,13 +125,13 @@ let x = a |> f |> g
     | Ok (nodes, _) ->
         match nodes.[1].Expr with
         | LetBindingExpression binding ->
-            match binding.Value with
+            match binding.Value.Expr with
             | FunctionCallExpression outerCall ->
                 Assert.Equal("op_pipe_gt", outerCall.FunctionName)
-                match outerCall.Arguments.[1] with
+                match outerCall.Arguments.[1].Expr with
                 | IdentifierExpression "g" -> ()
                 | other -> Assert.Fail($"Expected g, got {other}")
-                match outerCall.Arguments.[0] with
+                match outerCall.Arguments.[0].Expr with
                 | FunctionCallExpression innerCall ->
                     Assert.Equal("op_pipe_gt", innerCall.FunctionName)
                 | other -> Assert.Fail($"Expected inner FunctionCallExpression, got {other}")
@@ -157,14 +157,14 @@ let y = f >> g
         // x = a |> f
         match nodes.[2].Expr with
         | LetBindingExpression binding ->
-            match binding.Value with
+            match binding.Value.Expr with
             | FunctionCallExpression call -> Assert.Equal("op_pipe_gt", call.FunctionName)
             | other -> Assert.Fail($"Expected (|>) call, got {other}")
         | other -> Assert.Fail($"Expected LetBindingExpression, got {other}")
         // y = f >> g
         match nodes.[3].Expr with
         | LetBindingExpression binding ->
-            match binding.Value with
+            match binding.Value.Expr with
             | FunctionCallExpression call -> Assert.Equal("op_gt_gt", call.FunctionName)
             | other -> Assert.Fail($"Expected (>>) call, got {other}")
         | other -> Assert.Fail($"Expected LetBindingExpression, got {other}")
@@ -183,10 +183,10 @@ let x = sum 10 |> f
     | Ok (nodes, _) ->
         match nodes.[1].Expr with
         | LetBindingExpression binding ->
-            match binding.Value with
+            match binding.Value.Expr with
             | FunctionCallExpression call ->
                 Assert.Equal("op_pipe_gt", call.FunctionName)
-                match call.Arguments.[0] with
+                match call.Arguments.[0].Expr with
                 | FunctionCallExpression innerCall ->
                     Assert.Equal("sum", innerCall.FunctionName)
                     Assert.Equal(1, innerCall.Arguments.Length)

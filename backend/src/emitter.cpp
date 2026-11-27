@@ -384,6 +384,8 @@ static llvm::Value* emit_operation(llvm::IRBuilder<>& builder, llvm::Module& mod
 
     auto* lhs = emit_expression(builder, mod, names, dbg, name_map, structs, op.left, err);
     auto* rhs = emit_expression(builder, mod, names, dbg, name_map, structs, op.right, err);
+    // operands moved the debug location onto themselves
+    set_debug_loc(builder, dbg, loc);
 
     if (lhs == nullptr || rhs == nullptr) {
         return nullptr;
@@ -764,6 +766,7 @@ static llvm::CallInst* emit_call(llvm::IRBuilder<>& builder, llvm::Module& mod, 
         return nullptr;
     }
     auto args = emit_arguments(builder, mod, names, dbg, name_map, structs, call, callee, loc, err);
+    set_debug_loc(builder, dbg, loc);
     if (!args.has_value()) {
         return nullptr;
     }

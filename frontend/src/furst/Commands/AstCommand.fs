@@ -6,9 +6,9 @@ open RowParser
 open TokenCombinators
 open Spectre.Console
 
-let rec printExpr (indent: int) (expr: Expression) =
+let rec printExpr (indent: int) (node: ExpressionNode) =
     let pad = String(' ', indent)
-    match expr with
+    match node.Expr with
     | LetBindingExpression letBinding ->
         printfn "%sLetBinding \"%s\" : %A" pad letBinding.Name letBinding.Type
         printExpr (indent + 2) letBinding.Value
@@ -95,5 +95,5 @@ let run (file: string) =
                 1
             | Ok (nodes, _) ->
                 for node in nodes do
-                    printExpr 0 node.Expr
+                    printExpr 0 node
                 0

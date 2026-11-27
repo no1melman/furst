@@ -12,8 +12,8 @@ let private symbol (operator: Operator) =
     | LogicalAnd -> "&&" | LogicalOr -> "||"
     | BitwiseAnd -> "&&&" | BitwiseOr -> "|||" | BitwiseXor -> "^^^" | ShiftLeft -> "<<<" | ShiftRight -> ">>>"
 
-let rec private render (expr: Expression) : string =
-    match expr with
+let rec private render (expr: ExpressionNode) : string =
+    match expr.Expr with
     | OperatorExpression op -> $"({render op.Left} {symbol op.Operator} {render op.Right})"
     | FunctionCallExpression { FunctionName = "op_pipe_gt"; Arguments = [ l; r ] } -> $"({render l} |> {render r})"
     | FunctionCallExpression call -> "(" + System.String.Join(" ", call.FunctionName :: (call.Arguments |> List.map render)) + ")"
@@ -33,7 +33,7 @@ let private parseNodes (source: string) =
         | Error e -> Error $"{e.Message} at {e.Line} {e.Column}"
         | Ok (nodes, _) -> Ok nodes
 
-let private parseValue (source: string) : Result<Expression, string> =
+let private parseValue (source: string) : Result<ExpressionNode, string> =
     parseNodes source
     |> Result.bind (fun nodes ->
         match (List.last nodes).Expr with
@@ -141,7 +141,7 @@ let ``Trailing tokens are an error`` () =
 
 let private literalOf (expr: string) =
     match parseExpr expr with
-    | Ok (LiteralExpression lit) -> lit
+    | Ok { Expr = LiteralExpression lit } -> lit
     | other -> failwith $"expected literal, got {other}"
 
 [<Fact>]

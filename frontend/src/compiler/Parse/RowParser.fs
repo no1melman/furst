@@ -8,35 +8,11 @@ open StatementParser
 
 // --- Helpers ---
 
-let private tokenLocation (token: TokenWithMetadata) : SourceLocation =
-    let (Column startCol) = token.Column
-    let (TokenLength len) = token.Length
-    { StartLine = token.Line; StartCol = token.Column
-      EndLine = token.Line; EndCol = Column (startCol + int64 len) }
-
-let private tokensLocation (tokens: TokenWithMetadata list) : SourceLocation =
-    match tokens with
-    | [] -> { StartLine = Line 0L; StartCol = Column 0L; EndLine = Line 0L; EndCol = Column 0L }
-    | _ ->
-        let first = tokens.Head
-        let last = tokens |> List.last
-        let (Column lastCol) = last.Column
-        let (TokenLength lastLen) = last.Length
-        { StartLine = first.Line; StartCol = first.Column
-          EndLine = last.Line; EndCol = Column (lastCol + int64 lastLen) }
-
 let rec private rowLocation (row: Row) : SourceLocation =
-    match row.Body with
-    | [] -> tokensLocation row.Expressions
-    | bodyRows ->
-        let firstToken = row.Expressions |> List.tryHead
-        let lastBodyRow = bodyRows |> List.last
-        let endLoc = rowLocation lastBodyRow
-        match firstToken with
-        | Some first ->
-            { StartLine = first.Line; StartCol = first.Column
-              EndLine = endLoc.EndLine; EndCol = endLoc.EndCol }
-        | None -> endLoc
+    match row.Body, row.Expressions with
+    | [], tokens -> tokensLocation tokens
+    | bodyRows, first :: _ -> span (tokenLocation first) (rowLocation (List.last bodyRows))
+    | bodyRows, [] -> rowLocation (List.last bodyRows)
 
 /// Run a TParser against a row's token list
 let runOnRow (parser: TParser<'a>) (row: Row) (state: ParseState) : ParseResult<'a> =
@@ -50,13 +26,13 @@ let rec parseRow (row: Row) (state: ParseState) : Result<ExpressionNode * ParseS
     match tokens with
     | Lib :: _ ->
         match runOnRow pLibDecl row state with
-        | POk (parts, _, state') -> Ok ({ Expr = LibDeclaration parts; Location = loc }, state')
+        | POk (parts, _, state') -> Ok (nodeAt loc (LibDeclaration parts), state')
         | PError e -> Error e
     | Mod :: _ ->
         parseMod row state
     | Open :: _ ->
         match runOnRow pOpenDecl row state with
-        | POk (parts, _, state') -> Ok ({ Expr = OpenDeclaration parts; Location = loc }, state')
+        | POk (parts, _, state') -> Ok (nodeAt loc (OpenDeclaration parts), state')
         | PError e -> Error e
     | Tokens.Private :: Let :: _ ->
         parseLetOrFunc row state Visibility.Private
@@ -65,9 +41,8 @@ let rec parseRow (row: Row) (state: ParseState) : Result<ExpressionNode * ParseS
     | Struct :: _ ->
         parseStructChain row state
     | _ ->
-        // expression row
         match runOnRow pExprComplete row state with
-        | POk (expr, _, state') -> Ok ({ Expr = expr; Location = loc }, state')
+        | POk (expr, _, state') -> Ok (expr, state')
         | PError e -> Error e
 
 and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Result<ExpressionNode * ParseState, CompileError> =
@@ -191,14 +166,14 @@ and parseMod (row: Row) (state: ParseState) : Result<ExpressionNode * ParseState
     | PError e -> Error e
     | POk (parts, _, state') ->
         match row.Body with
-        | [] -> Ok ({ Expr = ModuleDeclaration (parts, []); Location = loc }, state')
+        | [] -> Ok (nodeAt loc (ModuleDeclaration (parts, [])), state')
         | body ->
             match parseModBody body state' with
             | Error e -> Error e
             | Ok (bodyExprs, state'') ->
-                Ok ({ Expr = ModuleDeclaration (parts, bodyExprs); Location = loc }, state'')
+                Ok (nodeAt loc (ModuleDeclaration (parts, bodyExprs)), state'')
 
-and parseModBody (bodyRows: Row list) (state: ParseState) : Result<Expression list * ParseState, CompileError> =
+and parseModBody (bodyRows: Row list) (state: ParseState) : Result<ExpressionNode list * ParseState, CompileError> =
     match parseRows bodyRows state with
     | Error e -> Error e
     | Ok (nodes, st) ->
@@ -211,12 +186,10 @@ and parseModBody (bodyRows: Row list) (state: ParseState) : Result<Expression li
         match misplaced with
         | Some (message, node) ->
             Error { Message = message; Line = node.Location.StartLine; Column = node.Location.StartCol; Length = TokenLength 0 }
-        | None -> Ok (nodes |> List.map _.Expr, st)
+        | None -> Ok (nodes, st)
 
 and parseStructChain (row: Row) (state: ParseState) : Result<ExpressionNode * ParseState, CompileError> =
     let loc = rowLocation row
-    // parse: struct Name { fields }
-    let tokens = row.Expressions
     match runOnRow (expect Struct >>. expectName) row state with
     | PError e -> Error e
     | POk (name, afterName, state') ->
@@ -228,10 +201,10 @@ and parseStructChain (row: Row) (state: ParseState) : Result<ExpressionNode * Pa
         match pStructBody afterName state' with
         | PError e -> Error e
         | POk (fields, _, state'') ->
-            Ok ({ Expr = StructExpression { Name = name; Fields = fields }; Location = loc }, state'')
+            Ok (nodeAt loc (StructExpression { Name = name; Fields = fields }), state'')
 
-and parseBody (bodyRows: Row list) (state: ParseState) : Result<Expression list * ParseState, CompileError> =
-    parseRows bodyRows state |> Result.map (fun (nodes, st) -> nodes |> List.map _.Expr, st)
+and parseBody (bodyRows: Row list) (state: ParseState) : Result<ExpressionNode list * ParseState, CompileError> =
+    parseRows bodyRows state
 
 /// Sibling rows: groups `if` rows with their `elif`/`else` rows and `let rec` rows with their `and` rows
 and parseRows (rows: Row list) (state: ParseState) : Result<ExpressionNode list * ParseState, CompileError> =
@@ -245,9 +218,7 @@ and parseRows (rows: Row list) (state: ParseState) : Result<ExpressionNode list 
                 | Ok (node, rest', st') -> loop (node :: acc) rest' st'
             match r.Expressions with
             | t :: afterIf when t.Token = IfKeyword ->
-                parseIfChain r afterIf rest st
-                |> Result.map (fun (expr, rest', st') -> { Expr = expr; Location = rowLocation r }, rest', st')
-                |> next
+                parseIfChain r t afterIf rest st |> next
             | t :: _ when t.Token = ElseKeyword || t.Token = ElifKeyword ->
                 Error (rowError t (if t.Token = ElseKeyword then "'else' without a matching 'if'" else "'elif' without a matching 'if'"))
             | t :: _ when t.Token = AndKeyword ->
@@ -262,22 +233,23 @@ and private rowError (token: TokenWithMetadata) (message: string) : CompileError
     { Message = message; Line = token.Line; Column = token.Column; Length = token.Length }
 
 /// `if`/`elif` row (tokens after the keyword) plus any following `elif`/`else` rows
-and private parseIfChain (row: Row) (afterKeyword: TokenWithMetadata list) (following: Row list) (state: ParseState)
-    : Result<Expression * Row list * ParseState, CompileError> =
-    let rec attach (elseBody: Expression list) (expr: Expression) : Expression option =
-        match expr with
-        | IfExpression ({ Else = [] } as ifExpr) -> Some (IfExpression { ifExpr with Else = elseBody })
+and private parseIfChain (row: Row) (keyword: TokenWithMetadata) (afterKeyword: TokenWithMetadata list) (following: Row list) (state: ParseState)
+    : Result<ExpressionNode * Row list * ParseState, CompileError> =
+    let rec attach (elseBody: ExpressionNode list) (node: ExpressionNode) : ExpressionNode option =
+        let extended = span node.Location (List.last elseBody).Location
+        match node.Expr with
+        | IfExpression ({ Else = [] } as ifExpr) -> Some (nodeAt extended (IfExpression { ifExpr with Else = elseBody }))
         | IfExpression ({ Else = [ inner ] } as ifExpr) ->
-            attach elseBody inner |> Option.map (fun attached -> IfExpression { ifExpr with Else = [ attached ] })
+            attach elseBody inner |> Option.map (fun attached -> nodeAt extended (IfExpression { ifExpr with Else = [ attached ] }))
         | _ -> None
-    let withElse (keyword: TokenWithMetadata) (expr: Expression) (elseBody: Expression list, rest: Row list, st: ParseState) =
-        match attach elseBody expr with
+    let withElse (keyword: TokenWithMetadata) (node: ExpressionNode) (elseBody: ExpressionNode list, rest: Row list, st: ParseState) =
+        match attach elseBody node with
         | Some attached -> Ok (attached, rest, st)
         | None -> Error (rowError keyword "this 'if' already has an 'else' branch")
     let header =
         match row.Body with
         | [] ->
-            match pIf afterKeyword state with
+            match pIf keyword afterKeyword state with
             | POk (expr, [], st) -> Ok (expr, st)
             | POk (_, t :: _, _) -> Error (rowError t $"Unexpected {t.Token} in expression")
             | PError e -> Error e
@@ -288,7 +260,8 @@ and private parseIfChain (row: Row) (afterKeyword: TokenWithMetadata list) (foll
                 Error (rowError t "a 'then' branch is either on the same line or an indented block, not both")
             | POk (condition, [], st) ->
                 parseBody body st
-                |> Result.map (fun (thenBody, st') -> IfExpression { Condition = condition; Then = thenBody; Else = [] }, st')
+                |> Result.map (fun (thenBody, st') ->
+                    nodeAt (rowLocation row) (IfExpression { Condition = condition; Then = thenBody; Else = [] }), st')
     match header with
     | Error e -> Error e
     | Ok (expr, st) ->
@@ -296,10 +269,10 @@ and private parseIfChain (row: Row) (afterKeyword: TokenWithMetadata list) (foll
         | r :: rest ->
             match r.Expressions with
             | t :: afterElif when t.Token = ElifKeyword ->
-                parseIfChain r afterElif rest st
+                parseIfChain r t afterElif rest st
                 |> Result.bind (fun (elifExpr, rest', st') -> withElse t expr ([ elifExpr ], rest', st'))
             | t :: i :: afterIf when t.Token = ElseKeyword && i.Token = IfKeyword ->
-                parseIfChain r afterIf rest st
+                parseIfChain r i afterIf rest st
                 |> Result.bind (fun (elifExpr, rest', st') -> withElse t expr ([ elifExpr ], rest', st'))
             | [ t ] when t.Token = ElseKeyword ->
                 match r.Body with

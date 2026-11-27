@@ -49,10 +49,10 @@ struct Point {
 [<Fact>]
 let ``Construction with semicolons parses to StructConstructExpression`` () =
     match parse "let p = Point { x = 1; y = 2 + 3 }" with
-    | Ok [ { Expr = LetBindingExpression { Value = StructConstructExpression construct } } ] ->
+    | Ok [ { Expr = LetBindingExpression { Value = { Expr = StructConstructExpression construct } } } ] ->
         Assert.Equal("Point", construct.TypeName)
         Assert.Equal<string list>([ "x"; "y" ], construct.Fields |> List.map fst)
-        match construct.Fields.[1] |> snd with
+        match (snd construct.Fields.[1]).Expr with
         | OperatorExpression _ -> ()
         | other -> Assert.Fail($"Expected operator value, got {other}")
     | other -> Assert.Fail($"Unexpected parse: {other}")
@@ -66,16 +66,16 @@ let p = Point {
 }
 """
     match parse source with
-    | Ok [ { Expr = LetBindingExpression { Value = StructConstructExpression construct } } ] ->
+    | Ok [ { Expr = LetBindingExpression { Value = { Expr = StructConstructExpression construct } } } ] ->
         Assert.Equal<string list>([ "x"; "y" ], construct.Fields |> List.map fst)
     | other -> Assert.Fail($"Unexpected parse: {other}")
 
 [<Fact>]
 let ``Nested construction parses`` () =
     match parse "let s = Segment { start = Point { x = 1; y = 2 }; finish = Point { x = 3; y = 4 } }" with
-    | Ok [ { Expr = LetBindingExpression { Value = StructConstructExpression construct } } ] ->
+    | Ok [ { Expr = LetBindingExpression { Value = { Expr = StructConstructExpression construct } } } ] ->
         match construct.Fields with
-        | [ ("start", StructConstructExpression inner); ("finish", StructConstructExpression _) ] ->
+        | [ ("start", { Expr = StructConstructExpression inner }); ("finish", { Expr = StructConstructExpression _ }) ] ->
             Assert.Equal("Point", inner.TypeName)
         | other -> Assert.Fail($"Unexpected fields: {other}")
     | other -> Assert.Fail($"Unexpected parse: {other}")
@@ -213,7 +213,7 @@ let make n =
 let ``Dotted name on a parameter becomes field access`` () =
     let fn = lowerOk (pointDecl + "let getY (p: Point) =\n  p.y\n") |> findFunction "getY"
     match fn.Body with
-    | [ FieldAccessExpression { Target = IdentifierExpression "p"; FieldName = "y" } ] -> ()
+    | [ { Expr = FieldAccessExpression { Target = { Expr = IdentifierExpression "p" }; FieldName = "y" } } ] -> ()
     | other -> Assert.Fail($"Unexpected body: {other}")
 
 [<Fact>]
@@ -239,7 +239,7 @@ let get (o: Outer) =
     let fn = lowerOk source |> findFunction "get"
     Assert.Equal(Double, fn.ReturnType)
     match fn.Body with
-    | [ FieldAccessExpression { Target = FieldAccessExpression { Target = IdentifierExpression "o"; FieldName = "inner" }; FieldName = "value" } ] -> ()
+    | [ { Expr = FieldAccessExpression { Target = { Expr = FieldAccessExpression { Target = { Expr = IdentifierExpression "o" }; FieldName = "inner" } }; FieldName = "value" } } ] -> ()
     | other -> Assert.Fail($"Unexpected body: {other}")
 
 [<Fact>]
@@ -275,10 +275,10 @@ let main args =
     | Error e -> Assert.Fail(e)
     | Ok defs ->
         let main = findFunction "main" defs
-        match main.Body |> List.last with
+        match (List.last main.Body).Expr with
         | FunctionCallExpression call ->
             Assert.Equal("Math.add", call.FunctionName)
-            match call.Arguments with
+            match call.Arguments |> List.map _.Expr with
             | [ FieldAccessExpression _; FieldAccessExpression _ ] -> ()
             | other -> Assert.Fail($"Unexpected args: {other}")
         | other -> Assert.Fail($"Unexpected body: {other}")

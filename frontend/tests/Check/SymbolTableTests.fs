@@ -50,7 +50,7 @@ let private mkFn name modPath paramNames bodyExprs : TopLevelDef =
         Name = name
         ReturnType = Inferred
         Parameters = paramNames |> List.map (fun n -> { Name = n; Type = I32 })
-        Body = bodyExprs
+        Body = bodyExprs |> List.map (nodeAt dummyLoc)
         Location = dummyLoc
         ModulePath = ModulePath modPath
         Visibility = Public
@@ -83,7 +83,7 @@ let ``Valid declaration order succeeds`` () =
 let ``Function can reference its own parameters`` () =
     let defs = [
         mkFn "add" ["Test"] ["x"; "y"] [
-            OperatorExpression { Left = IdentifierExpression "x"; Operator = Add; Right = IdentifierExpression "y" }
+            OperatorExpression { Left = nodeAt dummyLoc (IdentifierExpression "x"); Operator = Add; Right = nodeAt dummyLoc (IdentifierExpression "y") }
         ]
     ]
     match Pipeline.checkForwardReferences SymbolTable.empty defs with

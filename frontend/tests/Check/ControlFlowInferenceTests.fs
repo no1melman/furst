@@ -121,7 +121,7 @@ let f (n: i64) =
 """
     let fn = compileOk source |> functionNamed "f"
     match fn.Body with
-    | [ IfExpression { Then = [ LetBindingExpression binding; _ ] } ] -> Assert.Equal(I64, binding.Type)
+    | [ { Expr = IfExpression { Then = [ { Expr = LetBindingExpression binding }; _ ] } } ] -> Assert.Equal(I64, binding.Type)
     | other -> Assert.Fail($"unexpected body {other}")
 
 // -- let rec --
@@ -195,9 +195,9 @@ let outer (limit: u8) =
     Assert.Equal<string list>([ "limit"; "acc"; "n" ], go.Parameters |> List.map _.Name)
     Assert.Equal<TypeDefinitions list>([ U8; U8; U8 ], go.Parameters |> List.map _.Type)
     match go.Body with
-    | [ IfExpression { Else = [ FunctionCallExpression call ] } ] ->
+    | [ { Expr = IfExpression { Else = [ { Expr = FunctionCallExpression call } ] } } ] ->
         Assert.Equal("outer$go", call.FunctionName)
-        Assert.Equal(IdentifierExpression "limit", call.Arguments.Head)
+        Assert.Equal(IdentifierExpression "limit", call.Arguments.Head.Expr)
     | other -> Assert.Fail($"unexpected body {other}")
 
 [<Fact>]

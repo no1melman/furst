@@ -95,12 +95,12 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (nodes: 
         match acc with
         | Error _ -> acc
         | Ok (fnInfos, globalSubst, env) ->
-            let members = group |> List.choose (fun node -> functionDetailsOf node.Expr |> Option.map (fun details -> node, details))
+            let members = group |> List.choose (fun node -> functionDetailsOf node |> Option.map (fun details -> node, details))
             // apply global substitution to env so call sites see solved types
             let env' = env |> Map.map (fun _ t -> TypeInference.applySubst globalSubst t)
-            match TypeInference.inferGroup structs env' (members |> List.map (fun (_, details) -> details.Identifier, details)) with
+            match TypeInference.inferGroup structs env' (members |> List.map (fun (_, details) -> details.Identifier, details)) |> TypeInference.withLocation group.Head.Location with
             | Result.Error e ->
-                Error (TypeInference.formatTypeError { e with Location = Some group.Head.Location })
+                Error (TypeInference.formatTypeError e)
             | Ok (inferred, groupSubst) ->
                 let nested = TypeInference.takeNestedFunctions () |> List.map nestedInfo
                 List.zip members inferred
@@ -137,7 +137,7 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (nodes: 
                 match node.Expr with
                 | LetBindingExpression letBinding ->
                     let env' = env |> Map.map (fun _ t -> TypeInference.applySubst globalSubst t)
-                    match TypeInference.infer structs env' node.Expr with
+                    match TypeInference.infer structs env' node with
                     | Ok (inferredType, subst) ->
                         let globalSubst' = TypeInference.composeSubst subst globalSubst
                         let env'' = Map.add letBinding.Name inferredType env
@@ -149,31 +149,28 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (nodes: 
                             OuterNames = Set.empty
                         }
                         Ok ((letBinding.Name, info) :: fnInfos, globalSubst', env'')
-                    | Result.Error e ->
-                        let e' = { e with TypeInference.TypeError.Location = Some node.Location }
-                        Error (TypeInference.formatTypeError e')
+                    | Result.Error e -> Error (TypeInference.formatTypeError e)
                 | _ -> Ok (fnInfos, globalSubst, env)
 
-    let deferredChecks = ResizeArray<TypeInference.DeferredConstraint * SourceLocation>()
+    let deferredChecks = ResizeArray<TypeInference.DeferredConstraint>()
     let phase1 =
         nodes
-        |> groupRecursive (fun (node: ExpressionNode) -> functionDetailsOf node.Expr)
+        |> groupRecursive functionDetailsOf
         |> List.fold (fun acc group ->
             let result =
                 match group with
-                | [ node ] when (functionDetailsOf node.Expr).IsNone -> inferNode acc node
+                | [ node ] when (functionDetailsOf node).IsNone -> inferNode acc node
                 | _ -> inferFunctions acc group
-            for deferred in TypeInference.takeDeferred () do
-                deferredChecks.Add((deferred, group.Head.Location))
+            deferredChecks.AddRange(TypeInference.takeDeferred ())
             result
         ) (Ok ([], TypeInference.emptySubst, Map.empty))
 
     let deferredError (globalSubst: TypeInference.Substitution) =
         deferredChecks
-        |> Seq.tryPick (fun (deferred, location) ->
+        |> Seq.tryPick (fun deferred ->
             match TypeInference.checkDeferred globalSubst deferred with
             | Ok () -> None
-            | Error e -> Some (TypeInference.formatTypeError { e with Location = Some location }))
+            | Error e -> Some (TypeInference.formatTypeError e))
 
     match phase1 with
     | Error e -> Error e
@@ -212,23 +209,14 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (nodes: 
         ) (Ok { TypeMap = Map.empty; BodyTypes = Map.empty })
 
 /// Update let binding types in expression bodies using body type map
-let rec private applyBodyTypes (bodyTypes: Map<string, TypeDefinitions>) (expr: Expression) : Expression =
-    match expr with
-    | LetBindingExpression lb ->
-        let newType = Map.tryFind lb.Name bodyTypes |> Option.defaultValue lb.Type
-        LetBindingExpression { lb with Type = newType; Value = applyBodyTypes bodyTypes lb.Value }
-    | OperatorExpression op ->
-        OperatorExpression { op with Left = applyBodyTypes bodyTypes op.Left; Right = applyBodyTypes bodyTypes op.Right }
-    | FunctionCallExpression call ->
-        FunctionCallExpression { call with Arguments = call.Arguments |> List.map (applyBodyTypes bodyTypes) }
-    | NegateExpression inner -> NegateExpression (applyBodyTypes bodyTypes inner)
-    | UnaryExpression (operator, inner) -> UnaryExpression (operator, applyBodyTypes bodyTypes inner)
-    | ConversionExpression (target, inner) -> ConversionExpression (target, applyBodyTypes bodyTypes inner)
-    | IfExpression ifExpr ->
-        IfExpression { Condition = applyBodyTypes bodyTypes ifExpr.Condition
-                       Then = ifExpr.Then |> List.map (applyBodyTypes bodyTypes)
-                       Else = ifExpr.Else |> List.map (applyBodyTypes bodyTypes) }
-    | _ -> expr
+let rec private applyBodyTypes (bodyTypes: Map<string, TypeDefinitions>) (node: ExpressionNode) : ExpressionNode =
+    let expr =
+        match node.Expr with
+        | LetBindingExpression lb ->
+            let newType = Map.tryFind lb.Name bodyTypes |> Option.defaultValue lb.Type
+            LetBindingExpression { lb with Type = newType; Value = applyBodyTypes bodyTypes lb.Value }
+        | other -> mapChildren (applyBodyTypes bodyTypes) other
+    { node with Expr = expr }
 
 /// Apply inferred types to a list of lowered definitions.
 /// Replaces Inferred parameter and return types with concrete types from the type map.
@@ -305,33 +293,29 @@ let buildSymbolTable (defs: TopLevelDef list) : Result<SymbolTable.SymbolTable, 
     ) (Ok SymbolTable.empty)
 
 /// Collect all let-bound names from a function body
-let private collectLetBindings (exprs: Expression list) : Set<string> =
-    exprs |> List.choose (fun expr ->
-        match expr with
+let private collectLetBindings (body: ExpressionNode list) : Set<string> =
+    body |> List.choose (fun node ->
+        match node.Expr with
         | LetBindingExpression lb -> Some lb.Name
         | _ -> None)
     |> Set.ofList
 
-/// Collect all referenced identifiers from an expression tree
-let rec private collectRefs (expr: Expression) : Set<string> =
-    match expr with
-    | IdentifierExpression name -> Set.singleton name
-    | FunctionCallExpression call ->
-        let argRefs = call.Arguments |> List.map collectRefs |> Set.unionMany
-        Set.add call.FunctionName argRefs
-    | OperatorExpression op ->
-        Set.union (collectRefs op.Left) (collectRefs op.Right)
-    | LetBindingExpression lb ->
-        collectRefs lb.Value
-    | NegateExpression inner | UnaryExpression (_, inner) | ConversionExpression (_, inner) ->
-        collectRefs inner
-    | StructConstructExpression construct ->
-        construct.Fields |> List.map (snd >> collectRefs) |> Set.unionMany
-    | FieldAccessExpression access -> collectRefs access.Target
+/// Referenced identifiers and function names in an expression tree, with where they're used
+let rec private collectRefs (node: ExpressionNode) : (string * SourceLocation) list =
+    match node.Expr with
+    | IdentifierExpression name -> [ name, node.Location ]
+    | FunctionCallExpression call -> (call.FunctionName, node.Location) :: List.collect collectRefs call.Arguments
     | IfExpression ifExpr ->
-        let branchRefs (body: Expression list) = (body |> List.map collectRefs |> Set.unionMany) - collectLetBindings body
-        Set.unionMany [ collectRefs ifExpr.Condition; branchRefs ifExpr.Then; branchRefs ifExpr.Else ]
-    | _ -> Set.empty
+        let branchRefs (body: ExpressionNode list) =
+            let locals = collectLetBindings body
+            body |> List.collect collectRefs |> List.filter (fun (name, _) -> not (Set.contains name locals))
+        collectRefs ifExpr.Condition @ branchRefs ifExpr.Then @ branchRefs ifExpr.Else
+    | expr -> children expr |> List.collect collectRefs
+
+let private formatLocation (location: SourceLocation) =
+    let (Line line) = location.StartLine
+    let (Column col) = location.StartCol
+    $"line {line}, column {col}"
 
 /// Check for forward references: each def's body can only reference symbols declared before it.
 /// Accepts an initial symbol table (e.g. pre-seeded with dependency symbols).
@@ -341,31 +325,27 @@ let checkForwardReferences (initialTable: SymbolTable.SymbolTable) (defs: TopLev
         match state with
         | Result.Error _ -> state
         | Ok table ->
-            // check body refs against current table (only prior defs)
             match def with
             | TopFunction fn ->
                 let paramNames = fn.Parameters |> List.map (fun p -> p.Name) |> Set.ofList
-                let letBindings = collectLetBindings fn.Body
-                let bodyRefs = fn.Body |> List.map collectRefs |> Set.unionMany
-                // exclude self-params, let-bound locals and the members of its `let rec` group
-                let externalRefs = bodyRefs - paramNames - letBindings - Set.ofList fn.RecursiveGroup
+                let locals = Set.unionMany [ paramNames; collectLetBindings fn.Body; Set.ofList fn.RecursiveGroup ]
                 let (ModulePath parts) = fn.ModulePath
                 // same-module symbols are reachable by short name
                 let tableWithModScope = SymbolTable.addOpen parts table
-                let isBuiltin name =
-                    name = IgnoreFunction && SymbolTable.resolveSymbolFrom parts name tableWithModScope |> Option.isNone
+                let resolves name = SymbolTable.resolveSymbolFrom parts name tableWithModScope |> Option.isSome
+                let isBuiltin name = name = IgnoreFunction && not (resolves name)
                 let forwardRef =
-                    externalRefs |> Set.toList |> List.tryFind (fun name ->
-                        not (isBuiltin name) && SymbolTable.resolveSymbolFrom parts name tableWithModScope |> Option.isNone)
+                    fn.Body
+                    |> List.collect collectRefs
+                    |> List.tryFind (fun (name, _) -> not (Set.contains name locals || isBuiltin name || resolves name))
                 match forwardRef with
-                | Some name ->
-                    let (Line line) = fn.Location.StartLine
-                    let (Column col) = fn.Location.StartCol
+                | Some (name, location) ->
                     let ownName = fn.Name.Split('$') |> Array.last
-                    if name = ownName then
-                        Result.Error $"undeclared symbol '{name}' in '{fn.Name}' at line {line}, column {col}: a function can only refer to itself when defined with 'let rec'"
-                    else
-                        Result.Error $"forward reference to undeclared symbol '{name}' in '{fn.Name}' at line {line}, column {col}"
+                    match name = ownName with
+                    | true ->
+                        Result.Error $"undeclared symbol '{name}' in '{fn.Name}' at {formatLocation location}: a function can only refer to itself when defined with 'let rec'"
+                    | false ->
+                        Result.Error $"forward reference to undeclared symbol '{name}' in '{fn.Name}' at {formatLocation location}"
                 | None ->
                     let fullPath = parts @ [fn.Name]
                     SymbolTable.addSymbol fullPath fn.Visibility fn.Parameters.Length table
@@ -379,67 +359,43 @@ let checkForwardReferences (initialTable: SymbolTable.SymbolTable) (defs: TopLev
 
 /// Resolve qualified names in lowered function bodies using symbol table + opens
 let resolveNames (symTable: SymbolTable.SymbolTable) (defs: TopLevelDef list) : TopLevelDef list =
-    let resolveExprFrom (callerMod: string list) =
-        let rec resolveExpr (expr: Expression) : Expression =
-            match expr with
-            | FunctionCallExpression call ->
-                let resolvedName =
-                    match SymbolTable.resolveSymbolFrom callerMod call.FunctionName symTable with
-                    | Some info -> SymbolTable.qualifiedKey info.FullPath
-                    | None -> call.FunctionName
-                FunctionCallExpression { call with FunctionName = resolvedName; Arguments = call.Arguments |> List.map resolveExpr }
-            | IdentifierExpression name ->
-                match SymbolTable.resolveSymbolFrom callerMod name symTable with
-                | Some info -> IdentifierExpression (SymbolTable.qualifiedKey info.FullPath)
-                | None -> expr
-            | OperatorExpression op ->
-                OperatorExpression { op with Left = resolveExpr op.Left; Right = resolveExpr op.Right }
-            | LetBindingExpression lb ->
-                LetBindingExpression { lb with Value = resolveExpr lb.Value }
-            | NegateExpression inner -> NegateExpression (resolveExpr inner)
-            | UnaryExpression (operator, inner) -> UnaryExpression (operator, resolveExpr inner)
-            | ConversionExpression (target, inner) -> ConversionExpression (target, resolveExpr inner)
-            | StructConstructExpression construct ->
-                StructConstructExpression { construct with Fields = construct.Fields |> List.map (fun (name, value) -> name, resolveExpr value) }
-            | IfExpression ifExpr ->
-                IfExpression { Condition = resolveExpr ifExpr.Condition
-                               Then = List.map resolveExpr ifExpr.Then
-                               Else = List.map resolveExpr ifExpr.Else }
-            | _ -> expr
-        resolveExpr
+    let resolveFrom (callerMod: string list) =
+        let qualified name =
+            SymbolTable.resolveSymbolFrom callerMod name symTable
+            |> Option.map (fun info -> SymbolTable.qualifiedKey info.FullPath)
+        let rec resolve (node: ExpressionNode) : ExpressionNode =
+            let expr =
+                match node.Expr with
+                | FunctionCallExpression call ->
+                    FunctionCallExpression {
+                        FunctionName = qualified call.FunctionName |> Option.defaultValue call.FunctionName
+                        Arguments = List.map resolve call.Arguments }
+                | IdentifierExpression name ->
+                    qualified name |> Option.map IdentifierExpression |> Option.defaultValue node.Expr
+                | other -> mapChildren resolve other
+            { node with Expr = expr }
+        resolve
 
     defs |> List.map (fun def ->
         match def with
         | TopFunction fn ->
             let (ModulePath parts) = fn.ModulePath
-            TopFunction { fn with Body = fn.Body |> List.map (resolveExprFrom parts) }
+            TopFunction { fn with Body = fn.Body |> List.map (resolveFrom parts) }
         | other -> other
     )
 
-let rec private unshadowExpr (shadowed: Set<string>) (expr: Expression) : Expression =
-    let recurse = unshadowExpr shadowed
-    match expr with
-    | ConversionExpression (target, arg) when Set.contains (typeName target) shadowed ->
-        FunctionCallExpression { FunctionName = typeName target; Arguments = [ recurse arg ] }
-    | ConversionExpression (target, arg) -> ConversionExpression (target, recurse arg)
-    | LetBindingExpression lb -> LetBindingExpression { lb with Value = recurse lb.Value }
-    | FunctionDefinitionExpression (FunctionDefinition details) ->
-        let (BodyExpression body) = details.Body
-        FunctionDefinitionExpression (FunctionDefinition { details with Body = BodyExpression (List.map recurse body) })
-    | FunctionCallExpression call -> FunctionCallExpression { call with Arguments = List.map recurse call.Arguments }
-    | OperatorExpression op -> OperatorExpression { op with Left = recurse op.Left; Right = recurse op.Right }
-    | NegateExpression inner -> NegateExpression (recurse inner)
-    | IfExpression ifExpr ->
-        IfExpression { Condition = recurse ifExpr.Condition; Then = List.map recurse ifExpr.Then; Else = List.map recurse ifExpr.Else }
-    | UnaryExpression (operator, inner) -> UnaryExpression (operator, recurse inner)
-    | StructConstructExpression construct ->
-        StructConstructExpression { construct with Fields = construct.Fields |> List.map (fun (name, value) -> name, recurse value) }
-    | FieldAccessExpression access -> FieldAccessExpression { access with Target = recurse access.Target }
-    | ModuleDeclaration (parts, body) -> ModuleDeclaration (parts, List.map recurse body)
-    | IdentifierExpression _ | LiteralExpression _ | StructExpression _ | LibDeclaration _ | OpenDeclaration _ -> expr
+let rec private unshadowNode (shadowed: Set<string>) (node: ExpressionNode) : ExpressionNode =
+    let recurse = unshadowNode shadowed
+    let expr =
+        match node.Expr with
+        | ConversionExpression (target, arg) when Set.contains (typeName target) shadowed ->
+            FunctionCallExpression { FunctionName = typeName target; Arguments = [ recurse arg ] }
+        | other -> mapChildren recurse other
+    { node with Expr = expr }
 
 /// A user definition named like a primitive type (e.g. `let double x = ...`) shadows the
 /// built-in conversion, as in F#. Turns the parser's conversion back into a call for those names.
 let unshadowConversions (shadowed: Set<string>) (nodes: ExpressionNode list) : ExpressionNode list =
-    if shadowed.IsEmpty then nodes
-    else nodes |> List.map (fun node -> { node with Expr = unshadowExpr shadowed node.Expr })
+    match shadowed.IsEmpty with
+    | true -> nodes
+    | false -> nodes |> List.map (unshadowNode shadowed)

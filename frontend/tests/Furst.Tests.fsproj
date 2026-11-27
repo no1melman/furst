@@ -25,6 +25,7 @@
     <Compile Include="Compile/DependencyTests.fs" />
     <Compile Include="Check/CoreExpressionInferenceTests.fs" />
     <Compile Include="Check/ControlFlowInferenceTests.fs" />
+    <Compile Include="Check/ExpressionLocationTests.fs" />
     <Compile Include="Core/AstWalkerTests.fs" />
     <Compile Include="Parse/Ast/LetBindingTests.fs" />
     <Compile Include="Parse/Ast/FunctionDefinitionTests.fs" />

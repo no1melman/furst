@@ -123,10 +123,12 @@ type TypeError = {
     Location: SourceLocation option
 }
 
+/// Attach a location to an error that has none yet, so the innermost expression wins
 let withLocation (loc: SourceLocation) (result: Result<'a, TypeError>) =
     match result with
     | Ok x -> Ok x
-    | Error e -> Error { e with Location = Some loc }
+    | Error e when e.Location.IsNone -> Error { e with Location = Some loc }
+    | Error e -> Error e
 
 let formatTypeError (error: TypeError) : string =
     let locStr =
@@ -204,6 +206,7 @@ type DeferredConstraint = {
     Class: TypeClass
     Context: string
     Type: InferType
+    Location: SourceLocation
 }
 
 let private deferred = new System.Threading.ThreadLocal<DeferredConstraint list>(fun () -> [])
@@ -275,7 +278,7 @@ let unifyAnnotation (context: string) (annotation: TypeDefinitions) (actual: Inf
         | Result.Error _ ->
             typeError $"{context} is annotated as {formatType expected} but has type {formatType actual}" expected actual
 
-let private inferStructConstruct (inferValue: TypeEnv -> Expression -> Result<InferType * Substitution, TypeError>)
+let private inferStructConstruct (inferValue: TypeEnv -> ExpressionNode -> Result<InferType * Substitution, TypeError>)
                                  (structs: StructEnv) (env: TypeEnv) (construct: StructConstruct) =
     match structs |> List.tryFind (fun s -> s.Name = construct.TypeName) with
     | None -> typeError $"unknown struct type '{construct.TypeName}'" (freshVar ()) (freshVar ())
@@ -308,7 +311,7 @@ let private inferStructConstruct (inferValue: TypeEnv -> Expression -> Result<In
                         match unify expected actual with
                         | Ok unifySubst -> Result.Ok (composeSubst unifySubst subst')
                         | Result.Error _ ->
-                            typeError $"field '{name}' of '{info.Name}' expects {formatType expected}, got {formatType actual}" expected actual
+                            typeError $"field '{name}' of '{info.Name}' expects {formatType expected}, got {formatType actual}" expected actual |> withLocation value.Location
             ) (Result.Ok emptySubst)
             |> Result.map (fun subst -> structType, subst)
 
@@ -366,10 +369,10 @@ let private classError (cls: TypeClass) (context: string) (t: InferType) : TypeE
     { Message = message; Expected = t; Actual = t; Location = None }
 
 /// Check a requirement now, or defer it if the type is still unknown
-let private requireClass (cls: TypeClass) (context: string) (t: InferType) : Result<unit, TypeError> =
+let private requireClass (location: SourceLocation) (cls: TypeClass) (context: string) (t: InferType) : Result<unit, TypeError> =
     match t with
     | TVar _ ->
-        deferred.Value <- { Class = cls; Context = context; Type = t } :: deferred.Value
+        deferred.Value <- { Class = cls; Context = context; Type = t; Location = location } :: deferred.Value
         Ok ()
     | _ when satisfies cls t -> Ok ()
     | _ -> Error (classError cls context t)
@@ -380,7 +383,7 @@ let checkDeferred (subst: Substitution) (constraint': DeferredConstraint) : Resu
     match applySubst subst constraint'.Type with
     | TVar _ -> Ok ()
     | resolved when satisfies constraint'.Class resolved -> Ok ()
-    | resolved -> Error (classError constraint'.Class constraint'.Context resolved)
+    | resolved -> Error { classError constraint'.Class constraint'.Context resolved with Location = Some constraint'.Location }
 
 let operatorSymbol (operator: Operator) : string =
     match operator with
@@ -416,6 +419,20 @@ let private requireType (expected: InferType) (context: string) (actual: InferTy
         { Message = $"{context} needs {inferTypeName expected}, got {inferTypeName actual}"
           Expected = expected; Actual = actual; Location = None })
 
+/// The first argument whose type can't match the corresponding parameter, if arities agree
+let private mismatchedArgument (fnType: InferType) (argTypes: InferType list) (arguments: ExpressionNode list) : ExpressionNode option =
+    let rec firstMismatch subst pairs =
+        match pairs with
+        | [] -> None
+        | ((paramType, argType), argument) :: rest ->
+            match unify (applySubst subst paramType) (applySubst subst argType) with
+            | Ok next -> firstMismatch (composeSubst next subst) rest
+            | Result.Error _ -> Some argument
+    match fnType with
+    | TFun (paramTypes, _) when paramTypes.Length = argTypes.Length ->
+        firstMismatch emptySubst (List.zip (List.zip paramTypes argTypes) arguments)
+    | _ -> None
+
 // -- Algorithm W: infer the type of an expression --
 // Given a type environment and an expression, returns:
 //   - The inferred type of the expression
@@ -424,8 +441,11 @@ let private requireType (expected: InferType) (context: string) (actual: InferTy
 // The substitution accumulates as we walk the tree — each sub-expression
 // might solve variables that constrain later sub-expressions.
 
-let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<InferType * Substitution, TypeError> =
-    match expr with
+let rec infer (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode) : Result<InferType * Substitution, TypeError> =
+    inferNode structs env node |> withLocation node.Location
+
+and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode) : Result<InferType * Substitution, TypeError> =
+    match node.Expr with
     // Literals have known types — no inference needed
     | LiteralExpression lit ->
         let inferredType =
@@ -482,7 +502,7 @@ let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<In
                         let operandType = applySubst finalSubst leftType'
                         let check =
                             match operandClass operation.Operator with
-                            | Some cls -> requireClass cls context operandType
+                            | Some cls -> requireClass node.Location cls context operandType
                             | None -> Ok ()
                         match check, operandClass operation.Operator with
                         | Result.Error err, _ -> Result.Error err
@@ -520,7 +540,10 @@ let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<In
                 let expectedType = TFun (argTypes, returnTypeVar)
                 let fnType' = applySubst argSubst fnType
                 match unify fnType' expectedType with
-                | Result.Error err -> Result.Error err
+                | Result.Error err ->
+                    match mismatchedArgument fnType' argTypes functionCall.Arguments with
+                    | Some argument -> Result.Error err |> withLocation argument.Location
+                    | None -> Result.Error err
                 | Ok unifySubst ->
                     let finalSubst = composeSubst unifySubst argSubst
                     // the return type is whatever returnTypeVar solved to
@@ -545,7 +568,7 @@ let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<In
         match infer structs env inner with
         | Result.Error err -> Result.Error err
         | Ok (innerType, subst) ->
-            requireClass SignedNumeric "unary '-'" innerType
+            requireClass node.Location SignedNumeric "unary '-'" innerType
             |> Result.map (fun () -> (innerType, subst))
 
     | UnaryExpression (Not, inner) ->
@@ -559,7 +582,7 @@ let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<In
         match infer structs env inner with
         | Result.Error err -> Result.Error err
         | Ok (innerType, subst) ->
-            requireClass Integer "operator '~~~'" innerType
+            requireClass node.Location Integer "operator '~~~'" innerType
             |> Result.map (fun () -> (innerType, subst))
 
     | ConversionExpression (target, inner) ->
@@ -567,7 +590,7 @@ let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<In
         | Result.Error err, _ -> Result.Error err
         | _, None -> Result.Error { Message = $"cannot convert to {typeName target}"; Expected = TInt; Actual = TInt; Location = None }
         | Ok (innerType, subst), Some targetType ->
-            requireClass (ConvertibleTo target) $"conversion to {typeName target}" innerType
+            requireClass node.Location (ConvertibleTo target) $"conversion to {typeName target}" innerType
             |> Result.map (fun () -> (targetType, subst))
 
     | StructConstructExpression construct ->
@@ -582,10 +605,10 @@ let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<In
         match infer structs env ifExpr.Condition with
         | Result.Error err -> Result.Error err
         | Ok (conditionType, conditionSubst) ->
-            match requireType TBool "'if' condition" conditionType with
+            match requireType TBool "'if' condition" conditionType |> withLocation ifExpr.Condition.Location with
             | Result.Error err -> Result.Error err
             | Ok boolSubst ->
-                let inferBranch (body: Expression list) (subst: Substitution) =
+                let inferBranch (body: ExpressionNode list) (subst: Substitution) =
                     match body with
                     | [] -> Result.Ok (TUnit, subst)
                     | _ ->
@@ -617,16 +640,16 @@ let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<In
 
 /// Infer a sequence of expressions; the last one gives the type. Earlier ones must be unit,
 /// let bindings extend the environment, and nested functions are inferred and recorded.
-and inferBody (structs: StructEnv) (env: TypeEnv) (body: Expression list) : Result<InferType * Substitution * TypeEnv, TypeError> =
-    let rec loop (exprs: Expression list) (lastType: InferType) (subst: Substitution) (currentEnv: TypeEnv) =
+and inferBody (structs: StructEnv) (env: TypeEnv) (body: ExpressionNode list) : Result<InferType * Substitution * TypeEnv, TypeError> =
+    let rec loop (exprs: ExpressionNode list) (lastType: InferType) (subst: Substitution) (currentEnv: TypeEnv) =
         let env' = currentEnv |> Map.map (fun _ t -> applySubst subst t)
         match exprs with
         | [] -> Result.Ok (applySubst subst lastType, subst, env')
-        | FunctionDefinitionExpression _ :: _ ->
+        | ({ Expr = FunctionDefinitionExpression _ } as first) :: _ ->
             let group, rest = takeRecursiveGroup functionDetailsOf exprs
             let owner = enclosingFunction.Value
             let members = group |> List.choose functionDetailsOf |> List.map (fun details -> $"{owner}${details.Identifier}", details)
-            match inferGroup structs env' members with
+            match inferGroup structs env' members |> withLocation first.Location with
             | Result.Error err -> Result.Error err
             | Ok (inferred, groupSubst) ->
                 let subst' = composeSubst groupSubst subst
@@ -644,7 +667,7 @@ and inferBody (structs: StructEnv) (env: TypeEnv) (body: Expression list) : Resu
                         | _ -> ()
                         Map.add details.Identifier fnType acc) env'
                 loop rest (freshVar ()) subst' envWithFunctions
-        | (LetBindingExpression letBinding as expr) :: rest ->
+        | ({ Expr = LetBindingExpression letBinding } as expr) :: rest ->
             match infer structs env' expr with
             | Result.Error err -> Result.Error err
             | Ok (valueType, valueSubst) ->
@@ -664,7 +687,7 @@ and inferBody (structs: StructEnv) (env: TypeEnv) (body: Expression list) : Resu
                     match unify exprType' TUnit with
                     | Ok unitSubst -> loop rest TUnit (composeSubst unitSubst subst') env'
                     | Result.Error _ ->
-                        typeError $"value is discarded; use `ignore` (expression has type {formatType exprType'})" TUnit exprType'
+                        typeError $"value is discarded; use `ignore` (expression has type {formatType exprType'})" TUnit exprType' |> withLocation expr.Location
     loop body TInt emptySubst env
 
 /// Infer a function, or a `let rec ... and ...` group whose members see each other (monomorphically).
