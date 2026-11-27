@@ -113,3 +113,70 @@ let compute a =
     Assert.Contains("compute$step2", names)
     Assert.Contains("compute", names)
     Assert.Equal(3, defs.Length)
+
+let private functionNamed (name: string) (defs: TopLevelDef list) =
+    defs |> List.pick (function TopFunction functionDef when functionDef.Name = name -> Some functionDef | _ -> None)
+
+let private paramsOf (functionDef: LoweredFunctionDef) =
+    functionDef.Parameters |> List.map (fun param -> param.Name, param.Type)
+
+let rec private callsTo (name: string) (node: ExpressionNode) : ExpressionNode list list =
+    match node.Expr with
+    | FunctionCallExpression call when call.FunctionName = name -> [ call.Arguments ] @ List.collect (callsTo name) call.Arguments
+    | expr -> children expr |> List.collect (callsTo name)
+
+[<Fact>]
+let ``Nested function captures an enclosing let`` () =
+    let defs = lower """
+let outer (x: i64) =
+  let k = x * 2L
+  let inner y =
+    y + k
+  inner 5L
+"""
+    Assert.Equal<(string * TypeDefinitions) list>([ "k", I64; "y", I64 ], paramsOf (functionNamed "outer$inner" defs))
+    match (functionNamed "outer" defs).Body |> List.collect (callsTo "outer$inner") with
+    | [ [ { Expr = IdentifierExpression "k" }; _ ] ] -> ()
+    | other -> Assert.Fail($"unexpected call {other}")
+
+[<Fact>]
+let ``Captured lets pass through recursive calls and calls between nested functions`` () =
+    let defs = lower """
+let outer (n: i64) =
+  let step = 3u
+  let rec go acc i =
+    if i > n then acc else go (acc + step) (i + 1L)
+  let twice v =
+    go v 0L + go 0u 0L
+  twice 1u
+"""
+    Assert.Equal<(string * TypeDefinitions) list>([ "n", I64; "step", U32; "acc", U32; "i", I64 ], paramsOf (functionNamed "outer$go" defs))
+    Assert.Equal<(string * TypeDefinitions) list>([ "n", I64; "step", U32; "v", U32 ], paramsOf (functionNamed "outer$twice" defs))
+    let go = functionNamed "outer$go" defs
+    for args in go.Body |> List.collect (callsTo "outer$go") do
+        Assert.Equal<Expression list>([ IdentifierExpression "n"; IdentifierExpression "step" ], args |> List.take 2 |> List.map _.Expr)
+
+[<Fact>]
+let ``Nested function captures a let bound in the same branch`` () =
+    let defs = lower """
+let outer (c: bool) =
+  if c then
+    let base = 10
+    let add y =
+      y + base
+    add 1
+  else
+    0
+"""
+    Assert.Equal<(string * TypeDefinitions) list>([ "base", I32; "y", I32 ], paramsOf (functionNamed "outer$add" defs))
+
+[<Fact>]
+let ``Let defined after a nested function is not captured`` () =
+    let defs = lower """
+let outer x =
+  let inner y =
+    y + 1
+  let later = 2
+  inner later
+"""
+    Assert.Equal<string list>([ "y" ], (functionNamed "outer$inner" defs).Parameters |> List.map _.Name)

@@ -40,6 +40,10 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
             let group, rest = takeRecursiveGroup functionDetailsOf body
             let lifted = liftGroup parentName scope group
             lifted @ liftBody parentName scope rest
+        | ({ Expr = LetBindingExpression letBinding } as node) :: rest ->
+            let bound = { Name = letBinding.Name; Type = letBinding.Type }
+            let scope' = (scope |> List.filter (fun param -> param.Name <> letBinding.Name)) @ [ bound ]
+            liftNode parentName scope node :: liftBody parentName scope' rest
         | node :: rest -> liftNode parentName scope node :: liftBody parentName scope rest
 
     /// Hoist a nested function, or a `let rec ... and ...` group. Group members share one set of

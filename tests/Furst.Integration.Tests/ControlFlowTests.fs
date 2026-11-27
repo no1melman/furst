@@ -223,3 +223,23 @@ let main args =
 """
     // 5 + 7
     Assert.Equal(12, result.ExitCode)
+
+[<Fact>]
+let ``Nested functions capture enclosing let values`` () =
+    let result = run """
+let outer (n: i64) =
+  let step = 3
+  let rec go acc i =
+    if i > n then acc else go (acc + step) (i + 1L)
+  let twice v =
+    go v 0L + go 0 0L
+  twice 1
+
+let main args =
+  let k = 2
+  let scale x =
+    x * k
+  scale (outer 4L)
+"""
+    // go sums step five times: (1 + 15) + 15 = 31, doubled
+    Assert.Equal(62, result.ExitCode)
