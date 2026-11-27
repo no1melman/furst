@@ -36,35 +36,22 @@
   - [x] 6.7 Backend type ICEs with source locations — binary op, call arity, call arg type, return type
   - [x] 6.8 End-to-end type system tests — typed/inferred/mixed params, let bindings, double arithmetic, entry point i32 constraint
 
-## Next
-- [ ] Epic 7: Type Contracts & Polymorphic Operators (trait/protocol system)
-  - Needed before Epic 8 (Drop trait) and Epic 9 (Copyable trait)
-- [ ] Epic 8: Memory Ownership & Refcounting (ADR-0004)
-  - [ ] 8.1 `Ptr<T>` type in type system — explicit pointer type with auto-deref
-  - [ ] 8.2 Refcount infrastructure — refcount field on heap values, increment/decrement, free at zero
-  - [ ] 8.3 Move semantics — `let b = a` on `Ptr<T>` shares via refcount, compiler tracks liveness
-  - [ ] 8.4 Ownership analysis pass — infer borrow vs move for function args from body analysis
-  - [ ] 8.5 `copy` keyword — explicit deep clone, auto-derived for structs with all-copyable fields
-  - [ ] 8.6 Stack-to-heap promotion — small buffer optimisation for unknown-size values
-  - [ ] 8.7 Reuse analysis — detect refcount==1 at transformation sites, mutate in place
-- [ ] Epic 9: Resource Management (ADR-0005)
-  - [ ] 9.1 `Drop` trait — user-defined cleanup logic, compiler auto-generates for structs
-  - [ ] 9.2 `use` binding — deterministic cleanup at scope exit
-  - [ ] 9.3 Standalone `use x` — attach deferred cleanup to existing binding
-  - [ ] 9.4 Loan pattern standard library APIs (`File.withReader`, etc.)
-- [ ] Epic 10: String & Collection Types (ADR-0007)
-  - [ ] 10.1 `String` type — UTF-8, SSO (≤23 bytes inline), refcounted for large
-  - [ ] 10.2 String interpolation — `"Hello ${name}"` with `${expr:formatter}` syntax
-  - [ ] 10.3 Fixed-size arrays — `i32[N]`, stack-allocated, value semantics
-  - [ ] 10.4 `List<T>` — dynamic, refcounted, growable buffer
-  - [ ] 10.5 `Slice<T>` — view type, refcounts parent, slice-of-slice tightens on original
-  - [ ] 10.6 `Align` attribute — `Packed | SIMD | Preserve` for struct layout control
-- [ ] Epic 11: Green Thread Ownership (ADR-0003 + ADR-0004 + ADR-0006)
-  - [ ] 11.1 `green fn arg` syntax — ownership boundary, everything moved in/out
-  - [ ] 11.2 Non-atomic refcounting — thread-local refcount ops only
-  - [ ] 11.3 Channels — `Channel.create<T>`, send/receive as moves
-  - [ ] 11.4 `[<Allocator(Arena)>]` attribute — ambient allocator, thread-local swap
-  - [ ] 11.5 Arena allocator implementation — bump pointer, bulk free
+## Next — road to BCL MVP
+
+Full breakdown in `EPICS.md` (Epics 7–16), dependency graph in `docs/roadmap-mvp.md`.
+
+- [ ] Epic 6 rest: structs — 6.8 type registration, 6.9 construction, 6.10 field access, 6.11 backend codegen, 6.12 tests
+- [ ] Epic 7: Core expressions & control flow (ADR-0012) — bool, comparisons, if/elif/else, division, u8…u64, bitwise, conversions, `let rec`, guaranteed self tail calls
+- [ ] Epic 8: Generics (ADR-0010 §1–4) — curried types, let-polymorphism, generic structs, monomorphisation, cross-library generics
+- [ ] Epic 9: Sum types & pattern matching (ADR-0002) — Option/Result, match, exhaustiveness
+- [ ] Epic 10: Traits (ADR-0010 §5–7) — trait/impl, constraints, operator traits, derive
+- [ ] Epic 11: Heap & refcounting (ADR-0004/0006 MVP cut) — Ptr<T>, recursive types, retain/release
+- [ ] Epic 12: FFI & runtime (ADR-0011) — extern, RawPtr, furst_rt (panic, startup, alloc)
+- [ ] Epic 13: First-class functions & closures (ADR-0013)
+- [ ] Epic 14: Drop + use (ADR-0005)
+- [ ] Epic 15: Strings & collections (ADR-0007 MVP cut)
+- [ ] Epic 16: BCL MVP — Utf8, Console, File, Tcp, Json, Http
+- Post-MVP: Epic 17 HKT, Epic 18 memory optimisations, Epic 19 green threads
 - [ ] Scoped partial record construction (design idea logged in memory)
 
 ## Known Issues
@@ -73,4 +60,5 @@
 - [ ] Workspace builds dependencies redundantly (needs build caching)
 - [ ] Parser doesn't accept `_` as parameter name (wildcard pattern)
 - [ ] Forward-ref checker doesn't check let binding values (visibility test skipped)
-- [ ] 2 pre-existing test failures (AstWalkerTests, GeneratorTests)
+- [ ] Newer backend `.fso` fixtures are gitignored (`*.fso`) — fresh checkout fails 11 backend tests until `./dev.sh gen-fixtures`; `cycle` doesn't regenerate
+- [ ] EPICS.md 6.7 (backend type ICEs) done per last handoff but unchecked — awaiting confirmation

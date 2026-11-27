@@ -8,14 +8,18 @@
 | ADR | Title | Status | Covered by | % Done |
 |-----|-------|--------|-----------|--------|
 | 0001 | Symbol tracking | Proposed | 5b.7, 5b.8, 5b.10 | 100% |
-| 0002 | Type system & inference | Proposed | 6.1–6.3, 6.11–6.13, 11.1 | 50% |
-| 0003 | Async/green threads | Proposed | 12.1 | 0% |
-| 0004 | Memory ownership | Proposed | 8.1 | 0% |
-| 0005 | Resource management | Proposed | 9.1 | 0% |
-| 0006 | Allocation strategy | Proposed | 8.1 | 0% |
-| 0007 | String/collection types | Proposed | 10.1 | 0% |
+| 0002 | Type system & inference | Proposed | 6.1–6.3, 6.8–6.12, 9.1–9.10 | 30% |
+| 0003 | Async/green threads | Proposed | 19.1 | 0% |
+| 0004 | Memory ownership | Proposed | 11.1–11.8, 18.1 | 0% |
+| 0005 | Resource management | Proposed | 14.1–14.4 | 0% |
+| 0006 | Allocation strategy | Proposed | 11.1, 18.1 | 0% |
+| 0007 | String/collection types | Proposed | 15.1–15.9, 18.1 | 0% |
 | 0008 | Module system | Accepted | 5b.1–5b.16 | 94% |
 | 0009 | Monadic AST parsing | Accepted | 5c.1–5c.10 | 100% |
+| 0010 | Generics & traits | Proposed | 8.1–8.11, 10.1–10.10, 17.1–17.4 | 0% |
+| 0011 | FFI & runtime | Proposed | 12.1–12.9 | 0% |
+| 0012 | Core expressions & control flow | Proposed | 7.1–7.15 | 0% |
+| 0013 | First-class functions & closures | Proposed | 13.1–13.7 | 0% |
 
 ## Epic 1: Build Infrastructure
 
@@ -136,78 +140,192 @@ Unresolved questions:
 - user-declarable precedence (`infixl 6 +`) or fixed table?
 - what operator symbols allowed? just math, or custom like `<|>`, `>>=`?
 
-## Epic 7: Type Contracts & Polymorphic Operators
+> **Roadmap:** Epics 7–16 are ordered toward the BCL MVP. See [docs/roadmap-mvp.md](docs/roadmap-mvp.md) for the dependency graph, MVP cuts and definition of done.
+> Each feature task is a vertical slice: proto change (if any) → frontend → backend → tests at every layer it touches.
 
-- [ ] 7.1 Design syntax for type contracts (not "class" — explore: trait, protocol, contract, shape)
-- [ ] 7.2 Design syntax for implementing contracts on types (explore: impl, extend, for, instance)
-- [ ] 7.3 Standard contracts — Functor (<$>/map), Applicative (<*>), Monad (>>=)
-- [ ] 7.4 Compiler resolves contract implementations at compile time (zero runtime cost)
-- [ ] 7.5 Allow adding contracts to existing/third-party types after the fact
-- [ ] 7.6 Operator symbols — any combination of symbols allowed, standard set predefined
-- [ ] 7.7 Tests — contract resolution, operator dispatch, type errors
+## Epic 7: Core Expressions & Control Flow
 
-Unresolved questions:
-- keyword for defining a contract? (trait, protocol, contract, shape, ...)
-- keyword for implementing? (impl, extend, for, ...)
-- should contracts support default implementations?
-- associated types?
-
-## Epic 8: Memory Model & Allocation
-
-> ADR: [ADR-0004](docs/adr/ADR-0004-memory-ownership.md), [ADR-0006](docs/adr/ADR-0006-allocation-strategy.md)
+> ADR: [ADR-0012](docs/adr/ADR-0012-core-expressions.md)
 >
-> ADR-0004 defines immutable-first ownership, refcounting, reuse analysis, Ptr<T>, Slice<T>.
-> ADR-0006 defines stack-first placement, heap promotion, arena allocators, struct layout.
-> Both depend on a working type system (Epic 6) — the compiler needs concrete types to decide placement.
-> Epic 6.14 (struct codegen) deliberately stops at stack alloca; this epic picks up from there.
+> No dependencies. Unblocks byte-level code, branching and loops-by-recursion.
 
-- [ ] 8.1 Refine tasks from ADR-0004 and ADR-0006 — break down ownership semantics, allocation strategy, reuse analysis, Ptr<T>/Slice<T> into implementable tasks
+- [ ] 7.1 `bool` type — `true`/`false` literals, `TBool` in inference, proto `BOOL`, LLVM `i1`
+- [ ] 7.2 Comparison operators — `= <> < > <= >=`, same-type operands, `bool` result, signed/unsigned/float `icmp`/`fcmp`
+- [ ] 7.3 Logical operators — `&&`, `||` (short-circuit via basic blocks), `not`
+- [ ] 7.4 Division & remainder — `/`, `%`, zero check before `sdiv`/`udiv`/`srem`/`urem`/`fdiv` (traps until Epic 12 runtime)
+- [ ] 7.5 Integer widths — `i8 i16 u8 u16 u32 u64` through lexer, inference, proto, emitter; unsigned picks `udiv`/`lshr`/`icmp u*`
+- [ ] 7.6 Literal suffixes, hex & binary — `42uy 42L 42UL 3.14f 0xFF 0b1010 1_000`, range-checked at compile time
+- [ ] 7.7 Bitwise operators — `&&& ||| ^^^ ~~~ <<< >>>`, shift amount masked to width
+- [ ] 7.8 Precedence table — full ADR-0012 §3 table in `ExpressionParser`, tests for every level pair
+- [ ] 7.9 Conversions — `i8 … u64 float double char` as conversion functions, trunc/ext/`fptosi.sat`
+- [ ] 7.10 `char` type — `'a'`, escapes, `'\u{…}'`, LLVM `i32`
+- [ ] 7.11 `unit` type — `()` literal, `ignore`, non-final body expressions must be `unit`
+- [ ] 7.12 `if`/`elif`/`else` expression — single-line and indented forms, branch types unify, `if` without `else` is `unit`, emitted as blocks + `phi`
+- [ ] 7.13 `let rec` & `and` — self-reference only with `rec`, mutual recursion groups, symbol table + inference support
+- [ ] 7.14 Guaranteed self tail calls — tail-position detection, self tail call → jump to entry block (holds at `-O0`); other tail calls marked `tail`
+- [ ] 7.15 Tests — inference, emitted IR, integration programs (fib, gcd, UTF-8 byte-mask examples, deep recursion that would overflow without 7.14)
 
-## Epic 9: Resource Management
+## Epic 8: Generics
 
-> ADR: [ADR-0005](docs/adr/ADR-0005-resource-management.md)
+> ADR: [ADR-0010](docs/adr/ADR-0010-generics-and-traits.md) §1–4, §8
 >
-> ADR-0005 defines Drop trait, `use` binding, auto-generated drop for structs, loan pattern.
-> Depends on Epic 8 (memory model) — Drop triggers on refcount zero, needs ownership semantics in place.
-> Depends on Epic 7 (type contracts) — Drop is itself a contract/trait.
+> Depends on Epic 7 (needs `bool`/`if` for meaningful generic tests). Structs (6.8–6.11) should land first so generic structs can be built.
 
-- [ ] 9.1 Refine tasks from ADR-0005 — break down Drop trait, `use` binding, auto-drop generation, loan pattern into implementable tasks
+- [ ] 8.1 Curried type representation — replace `InferType` cases with `TCon`/`TApp`/`TFun`/`TVar`, primitives as `TCon`, all existing tests pass unchanged
+- [ ] 8.2 Constructor arity table — type environment records arity per constructor, "`List` expects 1 type argument" errors
+- [ ] 8.3 Type schemes — environment maps names to `∀vars. type`, `generalize`, `instantiate`
+- [ ] 8.4 Let-polymorphism — generalise top-level and local function lets, value restriction for non-functions, `let rec` monomorphic in own body
+- [ ] 8.5 Generic syntax in type position — `<A, B>` in annotations, struct declarations and after function names; implicit params from uppercase unknown names
+- [ ] 8.6 HKT guard — parser accepts `f<a>` on type variables and bare constructors in `impl`; checker rejects with "higher-kinded types are not supported yet"
+- [ ] 8.7 Generic structs — `struct Pair<A, B>`, construction and field access instantiate type args
+- [ ] 8.8 Monomorphisation pass — reachability walk from entry/public roots, specialise each generic function per concrete type args, mangle `name$T1$T2`, `.fso` contains only concrete defs
+- [ ] 8.9 Polymorphic recursion check — detect unbounded instantiation, compile error
+- [ ] 8.10 Generics across libraries — `.fsi` `GenericDefs` section (typed AST), consumer instantiates, `linkonce_odr` linkage in backend
+- [ ] 8.11 Tests — identity/compose at several types, generic structs, mangling, cross-library instantiation, error messages
 
-## Epic 10: Strings & Collection Types
+## Epic 9: Sum Types & Pattern Matching
 
-> ADR: [ADR-0007](docs/adr/ADR-0007-string-collection-types.md)
+> ADR: [ADR-0002](docs/adr/ADR-0002-type-system.md) §5–7 (replaces old Epic 11)
 >
-> ADR-0007 defines String (UTF-8, SSO), fixed arrays, List<T>, Slice<T>, no implicit coercion.
-> Depends on Epic 8 (memory model) — SSO and growable buffers need allocation strategy.
-> Depends on Epic 6 (type system) — generic types like List<T> need type parameters.
+> Depends on Epic 8. Non-recursive sum types live on the stack; recursive ones need Epic 11.
 
-- [ ] 10.1 Refine tasks from ADR-0007 — break down String type, SSO, fixed arrays, List<T>, Slice<T>, explicit conversions into implementable tasks
+- [ ] 9.1 Sum type declarations — `type Option<T> = | Some of T | None`, multi-field cases `| Pair of i32 * i32`, registered as constructors with arity
+- [ ] 9.2 Case constructors as expressions — `Some 5`, `None`, typed through inference
+- [ ] 9.3 Layout — tag (smallest int that fits) + payload sized to the largest case, aligned; proto `SumDef` + backend named types
+- [ ] 9.4 Tuples — `(a, b)` expressions and `A * B` types, as anonymous structs
+- [ ] 9.5 `match` expression — literal, wildcard `_`, variable, case and tuple patterns, nested patterns, `when` guards
+- [ ] 9.6 Match compilation — decision tree → LLVM `switch` on tag + field loads
+- [ ] 9.7 Exhaustiveness & redundancy checking — missing-case errors list the uncovered patterns, unreachable arms are errors
+- [ ] 9.8 `match` in tail position keeps the 7.14 tail-call guarantee
+- [ ] 9.9 Standard `Option<T>`, `Result<E, T>`, `Ordering` in a prelude available to every file
+- [ ] 9.10 Tests — construction, matching, nested patterns, exhaustiveness errors, layout sizes
 
-## Epic 11: Algebraic Types & Pattern Matching
+## Epic 10: Traits
 
-> ADR: [ADR-0002](docs/adr/ADR-0002-type-system.md) (phases 5–7: sum types, discriminated unions, pattern matching)
+> ADR: [ADR-0010](docs/adr/ADR-0010-generics-and-traits.md) §5–7 (replaces old Epic 7)
 >
-> ADR-0002 phases 5–7 cover sum types (`type Option<T> = Some T | None`), tuples, and pattern matching.
-> Deferred from Epic 6 because sum types need the memory model (Epic 8) to decide tag+payload layout,
-> and pattern matching benefits from having strings and collections (Epic 10) to match against.
+> Depends on Epic 8. HKT (Functor/Applicative/Monad) deferred to post-MVP Epic 17.
 
-- [ ] 11.1 Refine tasks from ADR-0002 phases 5–7 — break down sum types, tuples, discriminated unions, pattern matching, exhaustiveness checking into implementable tasks
+- [ ] 10.1 `trait` declarations — methods with `(self)`, `own self`, `Self`, default method bodies, `requires` superclasses
+- [ ] 10.2 `impl Trait for Type` — method set checked against trait, default methods filled in, generic impls with `where`
+- [ ] 10.3 Coherence — orphan rule, one impl per (trait, type), overlapping generic impls rejected
+- [ ] 10.4 Constraints in schemes — `where T : Trait` syntax, inferred constraints when no signature, superclass entailment
+- [ ] 10.5 Resolution — after monomorphisation each trait call resolves to one impl, direct call; missing impl error at the instantiating call site
+- [ ] 10.6 Operator traits — `Add Sub Mul Div Rem Neg Eq Ord Bits`, built-in impls for primitives (still emitted as raw instructions), user impls dispatch as calls
+- [ ] 10.7 Method naming — trait methods callable unqualified or `Trait.method`, ambiguity error when two traits clash
+- [ ] 10.8 `[<Derive(Eq, Ord, Hash, Show)>]` for structs and sum types
+- [ ] 10.9 Reserve `>>=` `<$>` `<*>` for standard library use (ADR-0010 §8.6)
+- [ ] 10.10 Tests — resolution, defaults, superclasses, coherence errors, operators on user types, derive
 
-## Epic 12: Async Runtime & Green Threads
+## Epic 11: Heap & Refcounting
 
-> ADR: [ADR-0003](docs/adr/ADR-0003-async-task-scheduler.md)
+> ADR: [ADR-0004](docs/adr/ADR-0004-memory-ownership.md), [ADR-0006](docs/adr/ADR-0006-allocation-strategy.md) — MVP cut (replaces old Epic 8)
 >
-> ADR-0003 defines M:N green thread scheduler, spawn keyword, yield points, user-space stacks, I/O integration.
-> Most independent epic — no hard dependency on type system or memory model, but benefits from both.
-> Placed last because the language is usable without async; the runtime is a large standalone effort.
+> Depends on Epic 9 (recursive sum types) and Epic 12.4 (`furst_rt` alloc). MVP: plain refcounting over `malloc`. Reuse analysis, arenas, stack promotion are post-MVP (Epic 18).
 
-- [ ] 12.1 Refine tasks from ADR-0003 — break down runtime library, scheduler, spawn keyword, yield insertion, context switching, I/O integration into implementable tasks
+- [ ] 11.1 Heap block layout — `[refcount | alloc_id | data]` header, `furst_alloc`/`furst_retain`/`furst_release` in runtime
+- [ ] 11.2 `Ptr<T>` type — heap allocation of any value, auto-deref at use sites
+- [ ] 11.3 Recursive sum types — compiler boxes recursive fields in `Ptr` (decide: automatic vs explicit, see open questions)
+- [ ] 11.4 Retain/release insertion — retain on share, release at last use / scope exit, release on all exit paths of `if`/`match`
+- [ ] 11.5 Generated drop glue — per heap type, release each heap field then free; called at refcount zero
+- [ ] 11.6 Ownership of function arguments — borrow by default (no refcount traffic), move when stored/returned; inferred from body per ADR-0004
+- [ ] 11.7 `copy` keyword — deep copy for types whose fields are all copyable
+- [ ] 11.8 Leak & double-free tests — integration tests under ASan/LSan via backend `asan` configure mode
+
+## Epic 12: FFI & Runtime
+
+> ADR: [ADR-0011](docs/adr/ADR-0011-ffi-and-runtime.md)
+>
+> Depends on Epic 7 (integer types). The C runtime (12.4–12.6) is separate code and can be built alongside Epics 8–10.
+
+- [ ] 12.1 `extern` declarations — syntax, optional C symbol name, required annotations, boundary type check
+- [ ] 12.2 Backend extern emission — LLVM `declare` + direct `call`, C calling convention
+- [ ] 12.3 `RawPtr<T>` and `Furst.Unsafe.RawPtr` intrinsics — `null isNull offset read write cast sizeOf`
+- [ ] 12.4 `runtime/` C library — `furst_rt.h`, `libfurst_rt.a` built by CMake, installed to `build/`
+- [ ] 12.5 `furst_panic` — message + source location to stderr, exit 101; division-by-zero and bounds checks call it; `panic` builtin
+- [ ] 12.6 Startup — C `main` captures argc/argv, calls Furst entry point; backend links `libfurst_rt.a` into executables
+- [ ] 12.7 `[<Align(Preserve)>]` structs passed by `RawPtr` to C
+- [ ] 12.8 `unsafe: true` yaml flag gating `open Furst.Unsafe` (can be disabled during MVP)
+- [ ] 12.9 Tests — call `write` to stdout, `getpid`, `malloc`/`free` round trip, panic exit code and message
+
+## Epic 13: First-Class Functions & Closures
+
+> ADR: [ADR-0013](docs/adr/ADR-0013-closures.md)
+>
+> Depends on Epic 8 (generic higher-order functions) and Epic 11 (heap envs).
+
+- [ ] 13.1 Function types in annotations — `i32 -> i32`, curried, right-associative
+- [ ] 13.2 Named functions as values — null-env adapters, two-word function value layout
+- [ ] 13.3 Lambdas — `fun x -> body`, single and multi-line
+- [ ] 13.4 Closure conversion — escaping lambdas capture into refcounted env; non-escaping keep lambda lifting
+- [ ] 13.5 Partial application — fewer args than arity → closure; over-application split into call + call
+- [ ] 13.6 Indirect calls in backend — call through code pointer with env as hidden first arg
+- [ ] 13.7 Tests — higher-order generics (`map`, `fold`), returned closures, captured heap values freed correctly
+
+## Epic 14: Resource Management
+
+> ADR: [ADR-0005](docs/adr/ADR-0005-resource-management.md) (replaces old Epic 9)
+>
+> Depends on Epic 10 (Drop is a trait) and Epic 11 (drop on refcount zero).
+
+- [ ] 14.1 `Drop` trait — user impl runs before generated field drop glue
+- [ ] 14.2 `use` binding — drop at scope exit on every path, value can't escape the scope
+- [ ] 14.3 Standalone `use x` — attach scope-exit drop to an existing binding
+- [ ] 14.4 Tests — files closed on early return paths, nested `use`, drop order (reverse declaration)
+
+## Epic 15: Strings & Collections
+
+> ADR: [ADR-0007](docs/adr/ADR-0007-string-collection-types.md) — MVP cut (replaces old Epic 10)
+>
+> Depends on Epics 10, 11, 12. SSO and interpolation are post-MVP (Epic 18).
+
+- [ ] 15.1 String literals — UTF-8 bytes in static data, escapes, type `String`
+- [ ] 15.2 `String` representation — `{ptr, len}` over refcounted bytes; literals are static (never freed)
+- [ ] 15.3 `Array<T>` / `List<T>` — refcounted growable buffer, `[1, 2, 3]` literal, index with bounds check
+- [ ] 15.4 `Slice<T>` — view refcounting the parent, slice-of-slice tightens, `xs[1..3]` syntax
+- [ ] 15.5 `Bytes` — `List<u8>` alias with byte-level helpers, conversions to/from `String`
+- [ ] 15.6 Core functions in Furst — `String.length concat equals compare`, `List.map filter fold append get length`
+- [ ] 15.7 `Map<K, V>` — hash map using `Hash`/`Eq` traits
+- [ ] 15.8 `main` gets `args : List<String>`
+- [ ] 15.9 Tests — literal round trips, slicing, refcounts freed, bounds-check panic
+
+## Epic 16: BCL MVP
+
+> Roadmap: [docs/roadmap-mvp.md](docs/roadmap-mvp.md) — written in Furst, as a workspace of library projects under `bcl/`.
+
+- [ ] 16.1 `bcl/` workspace scaffold — library projects, `Furst.*` lib roots, linked by default into new projects
+- [ ] 16.2 `Furst.Text.Utf8` — decode/encode, validation, `Rune` iteration over `Slice<u8>`
+- [ ] 16.3 `Furst.IO.Console` — `print`, `printLine`, `readLine` over `write`/`read`
+- [ ] 16.4 `Furst.IO.File` — `File.readAll`, `File.writeAll`, `File.withReader`/`withWriter` loan pattern, `Result` errors
+- [ ] 16.5 `Furst.Net.Tcp` — listener, accept, read, write, close, `Drop` on sockets
+- [ ] 16.6 `Furst.Json` — `Json` value type, parser, serialiser, error positions
+- [ ] 16.7 `Furst.Http` — HTTP/1.1 request parser, response writer, blocking single-thread server loop, `Request -> Response` handler
+- [ ] 16.8 MVP demo — the six-step program from the roadmap's definition of done, as an integration test
+
+## Epic 17: Higher-Kinded Types (post-MVP)
+
+> ADR: [ADR-0010](docs/adr/ADR-0010-generics-and-traits.md) §8 — behind `experimental: [hkt]`
+
+- [ ] 17.1 Kind inference — `Star | KArrow | KVar`, unify, default to `*`
+- [ ] 17.2 Remove the 8.6 guard behind the flag
+- [ ] 17.3 `Functor`, `Applicative`, `Monad` traits with `<$>` `<*>` `>>=`, forwarding to existing concrete functions
+- [ ] 17.4 Tests — generic code over `Option`, `Result<E>`, `List`
+
+## Epic 18: Memory Optimisations (post-MVP)
+
+> ADR: [ADR-0004](docs/adr/ADR-0004-memory-ownership.md), [ADR-0006](docs/adr/ADR-0006-allocation-strategy.md), [ADR-0007](docs/adr/ADR-0007-string-collection-types.md)
+
+- [ ] 18.1 Refine tasks — reuse analysis, stack-to-heap promotion, arena allocator + `[<Allocator(Arena)>]`, mimalloc, SSO, string interpolation, `Align(Packed)`
+
+## Epic 19: Async Runtime & Green Threads (post-MVP)
+
+> ADR: [ADR-0003](docs/adr/ADR-0003-async-task-scheduler.md) (old Epic 12)
+
+- [ ] 19.1 Refine tasks from ADR-0003 — runtime library, scheduler, `green fn arg`, yield insertion, context switching, I/O integration, channels, non-atomic refcount boundary
 
 ## Future Features (to discuss)
 
 - **User-defined infix operators** — `let (|>) = pipeForward` pattern, pipe-forward as stdlib not syntax
-- **Match expressions** — pattern matching on values, destructuring
-- **String literals** — parsing, type inference, emit
 
 ## Project Structure Convention
 
