@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ast_types.h"
+#include "backend.h"
 #include "errors.h"
 #include "result.h"
 
@@ -26,10 +27,9 @@ struct EmittedModule {
     std::unique_ptr<llvm::Module> module;
 };
 
-enum class OptLevel : int;
-
 Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& ast_module,
-                                                const std::vector<std::string>& manifests = {});
+                                                const std::vector<std::string>& manifests = {},
+                                                OutputKind output_kind = OutputKind::Executable);
 
 void optimize_module(llvm::Module& module, OptLevel level);
 

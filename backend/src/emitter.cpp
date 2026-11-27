@@ -1231,8 +1231,25 @@ declare_structs(llvm::LLVMContext& ctx, const ast::FurstModule& module, StructRe
     return std::nullopt;
 }
 
+static bool is_entry(const ast::FunctionDef& fn, OutputKind output_kind) {
+    return output_kind == OutputKind::Executable && fn.name == entry_name;
+}
+
+// Lambda lifting names nested functions `outer$inner`; they are never visible outside the module.
+static llvm::GlobalValue::LinkageTypes linkage_of(const ast::FunctionDef& fn,
+                                                  OutputKind output_kind) {
+    if (is_entry(fn, output_kind)) {
+        return llvm::Function::ExternalLinkage;
+    }
+    if (fn.is_private || fn.name.contains('$')) {
+        return llvm::Function::InternalLinkage;
+    }
+    return llvm::Function::ExternalLinkage;
+}
+
 Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
-                                                const std::vector<std::string>& manifests) {
+                                                const std::vector<std::string>& manifests,
+                                                OutputKind output_kind) {
     auto ctx = std::make_unique<llvm::LLVMContext>();
     auto llvm_mod = std::make_unique<llvm::Module>(module.source_file, *ctx);
 
@@ -1254,13 +1271,14 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
     }
 
     // Build name map: original name -> mangled name
-    auto name_map = NameMap{{entry_name, entry_symbol}};
+    auto name_map =
+        output_kind == OutputKind::Executable ? NameMap{{entry_name, entry_symbol}} : NameMap{};
     for (const auto& def : module.definitions) {
         if (!std::holds_alternative<ast::FunctionDef>(def)) {
             continue;
         }
         const auto& fn = std::get<ast::FunctionDef>(def);
-        if (fn.name != entry_name && !fn.module_path.empty()) {
+        if (!is_entry(fn, output_kind) && !fn.module_path.empty()) {
             auto mangled = std::string{};
             auto dotted = std::string{};
             for (const auto& part : fn.module_path) {
@@ -1288,9 +1306,9 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         }
         const auto& fn = std::get<ast::FunctionDef>(def);
 
-        // Mangle name with module path (e.g. Math__add); the entry point becomes furst_main
-        auto mangled_name = fn.name == entry_name ? std::string(entry_symbol) : fn.name;
-        if (fn.name != entry_name && !fn.module_path.empty()) {
+        // Mangle name with module path (e.g. Math__add); an executable's main becomes furst_main
+        auto mangled_name = is_entry(fn, output_kind) ? std::string(entry_symbol) : fn.name;
+        if (!is_entry(fn, output_kind) && !fn.module_path.empty()) {
             mangled_name = "";
             for (const auto& part : fn.module_path) {
                 mangled_name += part + "__";
@@ -1317,9 +1335,8 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
             return unknown_type_error(fn.name + " return", fn.return_type, fn.location);
         }
         auto* fn_type = llvm::FunctionType::get(ret_type, param_types, false);
-        auto linkage =
-            fn.is_private ? llvm::Function::InternalLinkage : llvm::Function::ExternalLinkage;
-        auto* llvm_fn = llvm::Function::Create(fn_type, linkage, mangled_name, *llvm_mod);
+        auto* llvm_fn =
+            llvm::Function::Create(fn_type, linkage_of(fn, output_kind), mangled_name, *llvm_mod);
         for (size_t i = 0; i < params.size(); ++i) {
             llvm_fn->getArg(static_cast<unsigned>(i))->setName(params[i]->name);
         }

@@ -213,6 +213,36 @@ TEST(Emitter, PublicFunctionHasExternalLinkage) {
         << result.ir;
 }
 
+TEST(Emitter, LiftedNestedFunctionHasInternalLinkage) {
+    auto result = furst::compile("tests/fixtures/nested_function.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("define internal i32 @\"outer$inner\"") != std::string::npos)
+        << result.ir;
+    EXPECT_TRUE(result.ir.find("define i32 @outer") != std::string::npos) << result.ir;
+}
+
+// -- Entry point --
+
+TEST(Emitter, LibraryMainKeepsModuleQualifiedName) {
+    auto result = furst::compile("tests/fixtures/library_main.fso",
+                                 {.output_path = {},
+                                  .target_triple = {},
+                                  .output_kind = furst::OutputKind::Library,
+                                  .link_libs = {},
+                                  .manifests = {}});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("define i32 @Lib__main") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("call i32 @Lib__main") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("furst_main") == std::string::npos) << result.ir;
+}
+
+TEST(Emitter, ExecutableMainBecomesEntrySymbol) {
+    auto result = furst::compile("tests/fixtures/library_main.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("define i32 @furst_main") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("Lib__main") == std::string::npos) << result.ir;
+}
+
 // -- Float arithmetic --
 
 TEST(Emitter, FloatAddEmitsFAdd) {

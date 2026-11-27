@@ -5,37 +5,39 @@ open System.IO
 open Types
 open Spectre.Console
 
-let private invokeBackend (fsoPath: string) (outputPath: string) (targetTriple: string option) (linkLibs: string list) (manifests: string list) =
-    let targetArgs = match targetTriple with Some triple -> $" --target {triple}" | None -> ""
-    let linkArgs = linkLibs |> List.map (fun lib -> $" --link {lib}") |> String.concat ""
-    let manifestArgs = manifests |> List.map (fun manifest -> $" --manifest {manifest}") |> String.concat ""
-    let psi = Diagnostics.ProcessStartInfo("furstc", $"{fsoPath} {outputPath}{targetArgs}{linkArgs}{manifestArgs}")
+let private startProcess (fileName: string) (args: string list) =
+    let psi = Diagnostics.ProcessStartInfo(fileName)
+    for arg in args do psi.ArgumentList.Add arg
     psi.RedirectStandardError <- true
     psi.UseShellExecute <- false
+    let proc = Diagnostics.Process.Start(psi)
+    let error = proc.StandardError.ReadToEnd()
+    proc.WaitForExit()
+    proc.ExitCode, error
+
+let private invokeBackend (fsoPath: string) (outputPath: string) (isLibrary: bool) (targetTriple: string option) (linkLibs: string list) (manifests: string list) =
+    let args =
+        [ fsoPath; outputPath ]
+        @ (if isLibrary then [ "--library" ] else [])
+        @ (targetTriple |> Option.map (fun triple -> [ "--target"; triple ]) |> Option.defaultValue [])
+        @ (linkLibs |> List.collect (fun lib -> [ "--link"; lib ]))
+        @ (manifests |> List.collect (fun manifest -> [ "--manifest"; manifest ]))
     try
-        let proc = Diagnostics.Process.Start(psi)
-        proc.WaitForExit()
-        if proc.ExitCode <> 0 then
-            let error = proc.StandardError.ReadToEnd()
-            Result.Error $"backend error: {error}"
-        else
-            Result.Ok outputPath
+        match startProcess "furstc" args with
+        | 0, _ -> Result.Ok outputPath
+        | _, error -> Result.Error $"backend error: {error}"
     with
     | :? ComponentModel.Win32Exception ->
         Result.Error "furstc not found in PATH"
 
 let private invokeAr (objPaths: string list) (archivePath: string) =
-    let args = objPaths |> String.concat " "
-    let psi = Diagnostics.ProcessStartInfo("ar", $"rcs {archivePath} {args}")
-    psi.RedirectStandardError <- true
-    psi.UseShellExecute <- false
-    let proc = Diagnostics.Process.Start(psi)
-    proc.WaitForExit()
-    if proc.ExitCode <> 0 then
-        let error = proc.StandardError.ReadToEnd()
-        Result.Error $"ar error: {error}"
-    else
-        Result.Ok archivePath
+    try
+        match startProcess "ar" ("rcs" :: archivePath :: objPaths) with
+        | 0, _ -> Result.Ok archivePath
+        | _, error -> Result.Error $"ar error: {error}"
+    with
+    | :? ComponentModel.Win32Exception ->
+        Result.Error "ar not found in PATH"
 
 let run (files: string list) (projectName: string) (targetTriple: string option) (projectType: string option) (libRoot: string option) (depPaths: (string * string) list) =
     let isProject = File.Exists "furst.yaml"
@@ -60,7 +62,7 @@ let run (files: string list) (projectName: string) (targetTriple: string option)
 
         if isLibrary then
             let objPath = Path.Combine(buildDir, projectName + ".o")
-            match invokeBackend fsoPath objPath targetTriple [] [] with
+            match invokeBackend fsoPath objPath true targetTriple [] [] with
             | Result.Error error -> AnsiConsole.MarkupLine $"[red]{Markup.Escape error}[/]"; 1
             | Ok _ ->
                 let archivePath = Path.Combine(binDir, $"lib{projectName}.a")
@@ -88,7 +90,7 @@ let run (files: string list) (projectName: string) (targetTriple: string option)
         else
             let exePath = Path.Combine(binDir, projectName)
             let linkLibs = depPaths |> List.map fst
-            match invokeBackend fsoPath exePath targetTriple linkLibs manifestPaths with
+            match invokeBackend fsoPath exePath false targetTriple linkLibs manifestPaths with
             | Result.Error error -> AnsiConsole.MarkupLine $"[red]{Markup.Escape error}[/]"; 1
             | Ok path -> AnsiConsole.MarkupLine $"[green]compiled {Markup.Escape path}[/]"; 0
 

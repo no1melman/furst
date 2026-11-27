@@ -62,7 +62,7 @@
               }
 
               build() { cmake --build build "$@"; }
-              test()  { ctest --test-dir build --output-on-failure "$@"; }
+              test()  { "$(git rev-parse --show-toplevel)/dev.sh" ensure-fixtures && ctest --test-dir build --output-on-failure "$@"; }
               fmt()   { cmake --build build --target format; }
               lint()  { cmake --build build --target lint; }
               clean() { rm -rf build; }
@@ -83,7 +83,7 @@
               echo "    configure release      -DCMAKE_BUILD_TYPE=Release"
               echo "    configure asan         Debug + AddressSanitizer + UBSan"
               echo "  build [args]       build all targets       (build --target furst_backend)"
-              echo "  test [args]        run tests               (test -R Smoke)"
+              echo "  test [args]        run tests, regenerating missing/stale fixtures (test -R Smoke)"
               echo "  fmt                clang-format all src"
               echo "  lint               clang-tidy all src"
               echo "  clean              rm -rf build"

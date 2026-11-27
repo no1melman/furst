@@ -11,7 +11,7 @@ open Lowered
 let private fixtureDir =
     Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", "backend", "tests", "fixtures")
 
-let private lowerWithPath (modPath: string list) (source: string) =
+let private lowerInContext (ctx: Types.CompileContext) (source: string) =
     let fileName = "test.fu"
     match Lexer.tokenise fileName source with
     | Error e -> failwith $"Parse error: {e}"
@@ -20,10 +20,12 @@ let private lowerWithPath (modPath: string list) (source: string) =
             match RowParser.parseFile rows emptyState with
             | Error e -> failwith $"AST error: {e.Message}"
             | Ok (nodes, _) -> nodes
-        let ctx: Types.CompileContext = { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath modPath }
         match Pipeline.lower ctx nodes with
         | Ok defs -> defs
         | Error e -> failwith $"Type error: {e}"
+
+let private lowerWithPath (modPath: string list) (source: string) =
+    lowerInContext { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath modPath } source
 
 let private lower (source: string) = lowerWithPath [] source
 
@@ -443,3 +445,16 @@ let main args =
   ignore 5
   0
 """
+
+[<Fact>]
+let ``Generate fixture: library_main`` () =
+    Directory.CreateDirectory(fixtureDir) |> ignore
+    let ctx: Types.CompileContext = { ProjectType = Types.Library; EntryPoint = None; ModulePath = Types.ModulePath [ "Lib" ] }
+    let defs = lowerInContext ctx """
+let main (x: i32) =
+  x + 1
+
+let run (x: i32) =
+  main x
+"""
+    FsoWriter.writeFso (Path.Combine(fixtureDir, "library_main.fso")) "library_main.fu" defs
