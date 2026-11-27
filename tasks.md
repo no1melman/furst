@@ -70,3 +70,4 @@ Full breakdown in `EPICS.md` (Epics 7–16), dependency graph in `docs/roadmap-m
 - [ ] Missing-runtime link error reuses `UnsupportedExpression{linker}` — needs own error variant
 - [ ] Linker command doesn't quote paths (spaces break linking)
 - [ ] `furst_main` called as `i32(i32 argc)` — switch to fixed `i32()` when `args : unit` lands (7.11)
+- [ ] Expressions carry no source positions — type errors and panics point at the enclosing top-level function, not the expression

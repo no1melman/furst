@@ -152,7 +152,7 @@ Unresolved questions:
 - [ ] 7.1 `bool` type — `true`/`false` literals, `TBool` in inference, proto `BOOL`, LLVM `i1`
 - [ ] 7.2 Comparison operators — `= <> < > <= >=`, same-type operands, `bool` result, signed/unsigned/float `icmp`/`fcmp`
 - [ ] 7.3 Logical operators — `&&`, `||` (short-circuit via basic blocks), `not`
-- [ ] 7.4 Division & remainder — `/`, `%`, zero check before `sdiv`/`udiv`/`srem`/`urem`/`fdiv` (traps until Epic 12 runtime)
+- [ ] 7.4 Division & remainder — `/`, `%`, zero check before `sdiv`/`udiv`/`srem`/`urem` → `furst_panic`; float division follows IEEE (inf/NaN)
 - [ ] 7.5 Integer widths — `i8 i16 u8 u16 u32 u64` through lexer, inference, proto, emitter; unsigned picks `udiv`/`lshr`/`icmp u*`
 - [ ] 7.6 Literal suffixes, hex & binary — `42uy 42L 42UL 3.14f 0xFF 0b1010 1_000`, range-checked at compile time
 - [ ] 7.7 Bitwise operators — `&&& ||| ^^^ ~~~ <<< >>>`, shift amount masked to width
