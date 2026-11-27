@@ -78,6 +78,12 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
         | NegateExpression inner ->
             NegateExpression (liftExpr parentName outerParams inner)
 
+        | UnaryExpression (operator, inner) ->
+            UnaryExpression (operator, liftExpr parentName outerParams inner)
+
+        | ConversionExpression (target, inner) ->
+            ConversionExpression (target, liftExpr parentName outerParams inner)
+
         | other -> other
 
     and collectIdents (exprs: Expression list) : Set<string> =
@@ -95,7 +101,9 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                 let details = funcDetails funcDef
                 let (BodyExpression body) = details.Body
                 collectIdents body |> Set.union acc
-            | NegateExpression inner ->
+            | NegateExpression inner
+            | UnaryExpression (_, inner)
+            | ConversionExpression (_, inner) ->
                 collectIdents [ inner ] |> Set.union acc
             | LiteralExpression _ -> acc
             | StructExpression _ -> acc

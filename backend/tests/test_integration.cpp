@@ -36,3 +36,13 @@ TEST(Integration, AddAndReturnExitsWithCode42) {
     auto exit_code = compile_and_run("tests/fixtures/add_and_return.fso");
     EXPECT_EQ(exit_code, 42);
 }
+
+TEST(Integration, CoreExpressionsComputeExitCode) {
+    auto exit_code = compile_and_run("tests/fixtures/core_expr_run.fso");
+    EXPECT_EQ(exit_code, 184);
+}
+
+TEST(Integration, DivisionByZeroTraps) {
+    auto exit_code = compile_and_run("tests/fixtures/div_by_zero.fso");
+    EXPECT_NE(exit_code, 0);
+}

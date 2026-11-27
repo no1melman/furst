@@ -249,3 +249,126 @@ TEST(Emitter, FunctionBodyReturnsLastExpression) {
     EXPECT_TRUE(result.ir.find("load i32") != std::string::npos) << result.ir;
     EXPECT_TRUE(result.ir.find("ret i32 %y") != std::string::npos) << result.ir;
 }
+
+// -- Core expressions (ADR-0012) --
+
+static std::string compile_ir(const std::string& fixture) {
+    auto result = furst::compile(fixture, {});
+    EXPECT_TRUE(result.success) << result.error_message;
+    return result.ir;
+}
+
+static bool contains(const std::string& haystack, const std::string& needle) {
+    return haystack.find(needle) != std::string::npos;
+}
+
+TEST(Emitter, BoolLiteralsAreI1Constants) {
+    auto ir = compile_ir("tests/fixtures/bool_literal.fso");
+    EXPECT_TRUE(contains(ir, "define i1 @yes()")) << ir;
+    EXPECT_TRUE(contains(ir, "ret i1 true")) << ir;
+    EXPECT_TRUE(contains(ir, "ret i1 false")) << ir;
+}
+
+TEST(Emitter, ComparisonsPickPredicateBySignedness) {
+    auto ir = compile_ir("tests/fixtures/compare_ops.fso");
+    EXPECT_TRUE(contains(ir, "icmp slt i32 %a, %b")) << ir;
+    EXPECT_TRUE(contains(ir, "icmp ult i32 %a, %b")) << ir;
+    EXPECT_TRUE(contains(ir, "fcmp olt double %a, %b")) << ir;
+    EXPECT_TRUE(contains(ir, "icmp uge i8 %a, %b")) << ir;
+    EXPECT_TRUE(contains(ir, "icmp eq i64 %a, %b")) << ir;
+    EXPECT_TRUE(contains(ir, "icmp ne i32 %a, %b")) << ir;
+}
+
+TEST(Emitter, LogicalAndShortCircuitsWithPhi) {
+    auto ir = compile_ir("tests/fixtures/logical_ops.fso");
+    EXPECT_TRUE(contains(ir, "br i1 %a, label %and.rhs, label %and.end")) << ir;
+    EXPECT_TRUE(contains(ir, "phi i1 [ false, %entry ], [ %b, %and.rhs ]")) << ir;
+}
+
+TEST(Emitter, LogicalOrShortCircuitsWithPhi) {
+    auto ir = compile_ir("tests/fixtures/logical_ops.fso");
+    EXPECT_TRUE(contains(ir, "br i1 %a, label %or.end, label %or.rhs")) << ir;
+    EXPECT_TRUE(contains(ir, "phi i1 [ true, %entry ], [ %b, %or.rhs ]")) << ir;
+}
+
+TEST(Emitter, NotFlipsI1) {
+    auto ir = compile_ir("tests/fixtures/logical_ops.fso");
+    EXPECT_TRUE(contains(ir, "xor i1 %a, true")) << ir;
+}
+
+TEST(Emitter, IntegerDivisionChecksForZeroAndTraps) {
+    auto ir = compile_ir("tests/fixtures/div_ops.fso");
+    EXPECT_TRUE(contains(ir, "icmp eq i32 %b, 0")) << ir;
+    EXPECT_TRUE(contains(ir, "call void @llvm.trap()")) << ir;
+    EXPECT_TRUE(contains(ir, "sdiv i32 %a, %safedivisor")) << ir;
+    EXPECT_TRUE(contains(ir, "srem i64 %a, %safedivisor")) << ir;
+    EXPECT_TRUE(contains(ir, "udiv i16 %a, %b")) << ir;
+    EXPECT_TRUE(contains(ir, "urem i64 %a, %b")) << ir;
+}
+
+TEST(Emitter, SignedDivisionByMinusOneWraps) {
+    auto ir = compile_ir("tests/fixtures/div_ops.fso");
+    EXPECT_TRUE(contains(ir, "icmp eq i32 %b, -1")) << ir;
+    EXPECT_TRUE(contains(ir, "select i1 %divminusone, i32 1, i32 %b")) << ir;
+}
+
+TEST(Emitter, FloatDivisionHasNoZeroCheck) {
+    auto ir = compile_ir("tests/fixtures/div_ops.fso");
+    auto fn = ir.substr(ir.find("define double @divFloat"));
+    EXPECT_TRUE(contains(fn, "fdiv double %a, %b")) << fn;
+    EXPECT_FALSE(contains(fn.substr(0, fn.find('}')), "llvm.trap")) << fn;
+}
+
+TEST(Emitter, SizedLiteralsUseTheirWidth) {
+    auto ir = compile_ir("tests/fixtures/int_widths.fso");
+    EXPECT_TRUE(contains(ir, "define i8 @byte()")) << ir;
+    EXPECT_TRUE(contains(ir, "ret i8 -56")) << ir; // 200uy
+    EXPECT_TRUE(contains(ir, "ret i8 -128")) << ir;
+    EXPECT_TRUE(contains(ir, "ret i16 -300")) << ir;
+    EXPECT_TRUE(contains(ir, "ret i16 -1")) << ir;         // 65535us
+    EXPECT_TRUE(contains(ir, "ret i32 -294967296")) << ir; // 4000000000u
+    EXPECT_TRUE(contains(ir, "ret i64 9000000000")) << ir;
+    EXPECT_TRUE(contains(ir, "define i64 @ulong()")) << ir;
+    EXPECT_TRUE(contains(ir, "ret float 1.500000e+00")) << ir;
+    EXPECT_TRUE(contains(ir, "ret i8 -91")) << ir; // 0b1010_0101uy
+}
+
+TEST(Emitter, BitwiseOpsEmitAndOrXorNot) {
+    auto ir = compile_ir("tests/fixtures/bitwise_ops.fso");
+    EXPECT_TRUE(contains(ir, "and i8 %a, %b")) << ir;
+    EXPECT_TRUE(contains(ir, "or i32 %a, %b")) << ir;
+    EXPECT_TRUE(contains(ir, "xor i16 %a, %b")) << ir;
+    EXPECT_TRUE(contains(ir, "xor i32 %a, -1")) << ir;
+}
+
+TEST(Emitter, ShiftsMaskAmountAndPickShiftBySignedness) {
+    auto ir = compile_ir("tests/fixtures/bitwise_ops.fso");
+    EXPECT_TRUE(contains(ir, "and i8 %n, 7")) << ir;
+    EXPECT_TRUE(contains(ir, "shl i8 %a, %shiftamt")) << ir;
+    EXPECT_TRUE(contains(ir, "lshr i8 %a, %shiftamt")) << ir;
+    EXPECT_TRUE(contains(ir, "ashr i8 %a, %shiftamt")) << ir;
+}
+
+TEST(Emitter, IntegerConversionsTruncateOrExtendBySourceSignedness) {
+    auto ir = compile_ir("tests/fixtures/conversions.fso");
+    EXPECT_TRUE(contains(ir, "trunc i32 %a to i8")) << ir;
+    EXPECT_TRUE(contains(ir, "sext i8 %a to i64")) << ir;
+    EXPECT_TRUE(contains(ir, "zext i8 %a to i64")) << ir;
+    EXPECT_TRUE(contains(ir, "zext i1 %a to i32")) << ir;
+}
+
+TEST(Emitter, FloatConversionsUseSaturatingIntrinsics) {
+    auto ir = compile_ir("tests/fixtures/conversions.fso");
+    EXPECT_TRUE(contains(ir, "sitofp i32 %a to double")) << ir;
+    EXPECT_TRUE(contains(ir, "uitofp i32 %a to float")) << ir;
+    EXPECT_TRUE(contains(ir, "@llvm.fptosi.sat.i32.f64(double %a)")) << ir;
+    EXPECT_TRUE(contains(ir, "@llvm.fptoui.sat.i16.f64(double %a)")) << ir;
+    EXPECT_TRUE(contains(ir, "fpext float %a to double")) << ir;
+}
+
+TEST(Emitter, CharLiteralsAreI32ScalarValues) {
+    auto ir = compile_ir("tests/fixtures/char_literal.fso");
+    EXPECT_TRUE(contains(ir, "ret i32 97")) << ir;
+    EXPECT_TRUE(contains(ir, "ret i32 128512")) << ir;
+    EXPECT_TRUE(contains(ir, "ret i32 10")) << ir;
+}

@@ -37,6 +37,10 @@ let rec printExpr (indent: int) (expr: Expression) =
         | IntLiteral i -> printfn "%sIntLiteral %d" pad i
         | FloatLiteral f -> printfn "%sFloatLiteral %g" pad f
         | StringLiteral s -> printfn "%sStringLiteral \"%s\"" pad s
+        | BoolLiteral b -> printfn "%sBoolLiteral %b" pad b
+        | CharLiteral c -> printfn "%sCharLiteral U+%04X" pad c
+        | SizedIntLiteral (value, kind) -> printfn "%sIntLiteral %O : %s" pad value (Types.typeName kind)
+        | Float32Literal f -> printfn "%sFloatLiteral %g : float" pad f
     | StructExpression structDef ->
         printfn "%sStructDef \"%s\"" pad structDef.Name
         for (name, typ) in structDef.Fields do
@@ -49,6 +53,12 @@ let rec printExpr (indent: int) (expr: Expression) =
         printfn "%slib %s" pad (String.Join(".", parts))
     | NegateExpression inner ->
         printfn "%sNegate" pad
+        printExpr (indent + 2) inner
+    | UnaryExpression (operator, inner) ->
+        printfn "%sUnary %A" pad operator
+        printExpr (indent + 2) inner
+    | ConversionExpression (target, inner) ->
+        printfn "%sConvert to %s" pad (Types.typeName target)
         printExpr (indent + 2) inner
     | OpenDeclaration parts ->
         printfn "%sopen %s" pad (String.Join(".", parts))

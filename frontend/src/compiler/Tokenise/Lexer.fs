@@ -135,16 +135,30 @@ let tokenParser =
     enclosementOpenOperatorTokenParser
     enclosementClosedOperatorTokenParser
     attempt userOperatorTokenParser
+    barBarBarSymbolTokenParser
+    barBarSymbolTokenParser
     pipeSymbolTokenParser
+    ampAmpAmpSymbolTokenParser
+    ampAmpSymbolTokenParser
+    hatHatHatSymbolTokenParser
+    tildeTildeTildeSymbolTokenParser
+    lessLessLessSymbolTokenParser
+    greaterGreaterGreaterSymbolTokenParser
+    lessGreaterSymbolTokenParser
+    lessEqualSymbolTokenParser
+    greaterEqualSymbolTokenParser
     additionSymbolTokenParser
     subtractionSymbolTokenParser
     multiplySymbolTokenParser
+    slashSymbolTokenParser
+    percentSymbolTokenParser
     semiColonSymbolTokenParser
     greaterThanSymbolTokenParser
     lessThanSymbolTokenParser
     matchWordTokenParser
     typeWordTokenParser
     numberLiteralTokenParser
+    charLiteralTokenParser
     qualifiedNameParser
   ]
 
@@ -233,12 +247,28 @@ let rec printRow (row: Row) : unit =
        | Match
        | TypeIdentifier
        | Type as t -> sprintf "%s " (t.ToString().ToLowerInvariant()) |> append
-       | TypeDefinition t -> sprintf "%s " (t.ToString().ToLowerInvariant()) |> append
+       | Slash -> "/ " |> append
+       | Percent -> "% " |> append
+       | LessGreater -> "<> " |> append
+       | LessEqual -> "<= " |> append
+       | GreaterEqual -> ">= " |> append
+       | AmpAmp -> "&& " |> append
+       | BarBar -> "|| " |> append
+       | AmpAmpAmp -> "&&& " |> append
+       | BarBarBar -> "||| " |> append
+       | HatHatHat -> "^^^ " |> append
+       | TildeTildeTilde -> "~~~ " |> append
+       | LessLessLess -> "<<< " |> append
+       | GreaterGreaterGreater -> ">>> " |> append
+       | NotKeyword -> "not " |> append
+       | TypeDefinition t -> sprintf "%s " (typeName t) |> append
        | Parameter p -> sprintf "(Parameter %s) " p |> append
        | Name (Word w) -> sprintf "%s " w |> append
        | QualifiedName parts -> sprintf "%s " (System.String.Join(".", parts)) |> append
-       | NumberLiteral (IntValue i)   -> sprintf "%d " i |> append
-       | NumberLiteral (FloatValue f) -> sprintf "%g " f |> append
+       | NumberLiteral (IntValue (i, kind)) -> sprintf "%O%s " i (typeName kind) |> append
+       | NumberLiteral (FloatValue (f, kind)) -> sprintf "%g%s " f (typeName kind) |> append
+       | BooleanLiteral b -> sprintf "%b " b |> append
+       | CharacterLiteral c -> sprintf "'%s' " (System.Char.ConvertFromUtf32 c) |> append
        | OperatorName n -> sprintf "%s " n |> append
        | OperatorUse n -> sprintf "%s " n |> append
        | NoToken -> ()

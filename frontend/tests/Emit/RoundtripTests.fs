@@ -250,3 +250,35 @@ let add x y =
         Assert.Equal("Utils", fn.ModulePath.[1])
     finally
         if File.Exists(tmp) then File.Delete(tmp)
+
+let private bodyOf (name: string) (m: Furst.FurstModule) =
+    let fn = m.Definitions |> Seq.find (fun d -> d.Function.Name = name)
+    fn.Function.Body.[fn.Function.Body.Count - 1]
+
+[<Fact>]
+let ``Roundtrip comparison has bool resolved type and op code`` () =
+    let m = roundtrip "let f (a: u8) (b: u8) =\n  a < b\n"
+    let body = bodyOf "f" m
+    Assert.Equal(Furst.Operator.OpLt, body.Operation.Op)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.Bool, body.ResolvedType.Builtin.Kind)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.U8, body.Operation.Left.ResolvedType.Builtin.Kind)
+
+[<Fact>]
+let ``Roundtrip sized literals use int64 and uint64 fields`` () =
+    let m = roundtrip "let a =\n  -5y\n\nlet b =\n  250uy\n\nlet c =\n  'x'\n\nlet d =\n  false\n"
+    Assert.Equal(-5L, (bodyOf "a" m).Literal.Int64Literal)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.I8, (bodyOf "a" m).ResolvedType.Builtin.Kind)
+    Assert.Equal(250UL, (bodyOf "b" m).Literal.Uint64Literal)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.U8, (bodyOf "b" m).ResolvedType.Builtin.Kind)
+    Assert.Equal(uint32 'x', (bodyOf "c" m).Literal.CharLiteral)
+    Assert.Equal(Furst.LiteralValue.KindOneofCase.BoolLiteral, (bodyOf "d" m).Literal.KindCase)
+
+[<Fact>]
+let ``Roundtrip conversion and unary operations`` () =
+    let m = roundtrip "let f (a: i32) =\n  u8 a\n\nlet g (b: bool) =\n  not b\n\nlet h (c: i64) =\n  -c\n"
+    let conversion = (bodyOf "f" m).Conversion
+    Assert.Equal(Furst.BuiltinType.Types.Kind.U8, conversion.Target.Builtin.Kind)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.I32, conversion.Operand.ResolvedType.Builtin.Kind)
+    Assert.Equal(Furst.UnaryOperation.Types.Kind.Not, (bodyOf "g" m).Unary.Op)
+    Assert.Equal(Furst.UnaryOperation.Types.Kind.Negate, (bodyOf "h" m).Unary.Op)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.I64, (bodyOf "h" m).ResolvedType.Builtin.Kind)

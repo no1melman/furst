@@ -50,8 +50,7 @@ let inferTypes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<Infer
     TypeInference.resetVars ()
 
     // Phase 1: infer all function types, accumulating a global substitution
-    let phase1 =
-        nodes |> List.fold (fun acc node ->
+    let inferNode acc (node: ExpressionNode) =
             match acc with
             | Error _ -> acc
             | Ok (fnInfos, globalSubst, env) ->
@@ -131,11 +130,29 @@ let inferTypes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<Infer
                         let e' = { e with TypeInference.TypeError.Location = Some node.Location }
                         Error (TypeInference.formatTypeError e')
                 | _ -> Ok (fnInfos, globalSubst, env)
+
+    let deferredChecks = ResizeArray<TypeInference.DeferredConstraint * SourceLocation>()
+    let phase1 =
+        nodes |> List.fold (fun acc node ->
+            let result = inferNode acc node
+            for deferred in TypeInference.takeDeferred () do
+                deferredChecks.Add((deferred, node.Location))
+            result
         ) (Ok ([], TypeInference.emptySubst, Map.empty))
+
+    let deferredError (globalSubst: TypeInference.Substitution) =
+        deferredChecks
+        |> Seq.tryPick (fun (deferred, location) ->
+            match TypeInference.checkDeferred globalSubst deferred with
+            | Ok () -> None
+            | Error e -> Some (TypeInference.formatTypeError { e with Location = Some location }))
 
     match phase1 with
     | Error e -> Error e
     | Ok (fnInfos, globalSubst, _) ->
+        match deferredError globalSubst with
+        | Some e -> Error e
+        | None ->
         // Phase 2: apply global substitution and convert to TypeDefinitions
         let fnInfos = List.rev fnInfos
         fnInfos |> List.fold (fun acc (name, info) ->
@@ -177,6 +194,8 @@ let rec private applyBodyTypes (bodyTypes: Map<string, TypeDefinitions>) (expr: 
     | FunctionCallExpression call ->
         FunctionCallExpression { call with Arguments = call.Arguments |> List.map (applyBodyTypes bodyTypes) }
     | NegateExpression inner -> NegateExpression (applyBodyTypes bodyTypes inner)
+    | UnaryExpression (operator, inner) -> UnaryExpression (operator, applyBodyTypes bodyTypes inner)
+    | ConversionExpression (target, inner) -> ConversionExpression (target, applyBodyTypes bodyTypes inner)
     | _ -> expr
 
 /// Apply inferred types to a list of lowered definitions.
@@ -240,6 +259,8 @@ let rec private collectRefs (expr: Expression) : Set<string> =
         Set.union (collectRefs op.Left) (collectRefs op.Right)
     | LetBindingExpression lb ->
         collectRefs lb.Value
+    | NegateExpression inner | UnaryExpression (_, inner) | ConversionExpression (_, inner) ->
+        collectRefs inner
     | _ -> Set.empty
 
 /// Collect all let-bound names from a function body
@@ -307,6 +328,9 @@ let resolveNames (symTable: SymbolTable.SymbolTable) (defs: TopLevelDef list) : 
                 OperatorExpression { op with Left = resolveExpr op.Left; Right = resolveExpr op.Right }
             | LetBindingExpression lb ->
                 LetBindingExpression { lb with Value = resolveExpr lb.Value }
+            | NegateExpression inner -> NegateExpression (resolveExpr inner)
+            | UnaryExpression (operator, inner) -> UnaryExpression (operator, resolveExpr inner)
+            | ConversionExpression (target, inner) -> ConversionExpression (target, resolveExpr inner)
             | _ -> expr
         resolveExpr
 

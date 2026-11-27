@@ -13,6 +13,7 @@
     <Compile Include="ModuleTests.fs" />
     <Compile Include="ModuleErrorTests.fs" />
     <Compile Include="LibraryTests.fs" />
+    <Compile Include="CoreExpressionTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 

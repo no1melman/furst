@@ -41,13 +41,46 @@ static void set_debug_loc(llvm::IRBuilder<>& builder, const DebugCtx& dbg,
                               static_cast<unsigned>(loc.start_col), dbg.scope));
 }
 
+static std::optional<ast::BuiltinKind> builtin_of(const ast::TypeRef& type_ref) {
+    if (std::holds_alternative<ast::BuiltinKind>(type_ref)) {
+        return std::get<ast::BuiltinKind>(type_ref);
+    }
+    return std::nullopt;
+}
+
+// Unsigned types pick udiv/urem/lshr/icmp u*/zext/uitofp; bool and char order as unsigned.
+static bool is_unsigned(const ast::TypeRef& type_ref) {
+    switch (builtin_of(type_ref).value_or(ast::BuiltinKind::I32)) {
+    case ast::BuiltinKind::U8:
+    case ast::BuiltinKind::U16:
+    case ast::BuiltinKind::U32:
+    case ast::BuiltinKind::U64:
+    case ast::BuiltinKind::Char:
+    case ast::BuiltinKind::Bool:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static llvm::Type* resolve_type(llvm::LLVMContext& ctx, const ast::TypeRef& type_ref) {
     if (std::holds_alternative<ast::BuiltinKind>(type_ref)) {
         switch (std::get<ast::BuiltinKind>(type_ref)) {
         case ast::BuiltinKind::I32:
+        case ast::BuiltinKind::U32:
+        case ast::BuiltinKind::Char:
             return llvm::Type::getInt32Ty(ctx);
         case ast::BuiltinKind::I64:
+        case ast::BuiltinKind::U64:
             return llvm::Type::getInt64Ty(ctx);
+        case ast::BuiltinKind::I8:
+        case ast::BuiltinKind::U8:
+            return llvm::Type::getInt8Ty(ctx);
+        case ast::BuiltinKind::I16:
+        case ast::BuiltinKind::U16:
+            return llvm::Type::getInt16Ty(ctx);
+        case ast::BuiltinKind::Bool:
+            return llvm::Type::getInt1Ty(ctx);
         case ast::BuiltinKind::Float:
             return llvm::Type::getFloatTy(ctx);
         case ast::BuiltinKind::Double:
@@ -63,11 +96,11 @@ static llvm::Type* resolve_type(llvm::LLVMContext& ctx, const ast::TypeRef& type
 }
 
 static std::string llvm_type_name(const llvm::Type* type) {
-    if (type->isIntegerTy(32)) {
-        return "i32";
+    if (type->isIntegerTy(1)) {
+        return "bool";
     }
-    if (type->isIntegerTy(64)) {
-        return "i64";
+    if (type->isIntegerTy()) {
+        return "i" + std::to_string(type->getIntegerBitWidth());
     }
     if (type->isFloatTy()) {
         return "float";
@@ -99,9 +132,196 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
                                     const NameMap& name_map, const ast::Expression& expr,
                                     std::optional<CompileError>* err);
 
+static llvm::Value* emit_literal(llvm::IRBuilder<>& builder, const ast::LiteralValue& lit,
+                                 const ast::TypeRef& resolved_type) {
+    auto* type = resolve_type(builder.getContext(), resolved_type);
+    return std::visit(
+        [&](const auto& value) -> llvm::Value* {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, std::string>) {
+                return nullptr;
+            } else if constexpr (std::is_same_v<T, bool>) {
+                return builder.getInt1(value);
+            } else if constexpr (std::is_same_v<T, char32_t>) {
+                return builder.getInt32(static_cast<uint32_t>(value));
+            } else if constexpr (std::is_same_v<T, double>) {
+                auto* fp_type = type->isFloatingPointTy() ? type : builder.getDoubleTy();
+                return llvm::ConstantFP::get(fp_type, value);
+            } else if constexpr (std::is_same_v<T, uint64_t>) {
+                auto* int_type = type->isIntegerTy() ? type : builder.getInt64Ty();
+                return llvm::ConstantInt::get(int_type, value, false);
+            } else {
+                auto* int_type = type->isIntegerTy() ? type : builder.getInt64Ty();
+                if constexpr (std::is_same_v<T, int32_t>) {
+                    if (type->isFloatingPointTy()) {
+                        return llvm::ConstantFP::get(type, static_cast<double>(value));
+                    }
+                    int_type = type->isIntegerTy() ? type : builder.getInt32Ty();
+                }
+                return llvm::ConstantInt::getSigned(int_type, static_cast<int64_t>(value));
+            }
+        },
+        lit);
+}
+
+// Division by zero traps until the runtime exists; Epic 12 swaps this for furst_panic.
+static void emit_division_by_zero_check(llvm::IRBuilder<>& builder, llvm::Value* divisor) {
+    auto& ctx = builder.getContext();
+    auto* fn = builder.GetInsertBlock()->getParent();
+    auto* is_zero =
+        builder.CreateICmpEQ(divisor, llvm::ConstantInt::get(divisor->getType(), 0), "divzero");
+    auto* trap_bb = llvm::BasicBlock::Create(ctx, "div.zero", fn);
+    auto* ok_bb = llvm::BasicBlock::Create(ctx, "div.ok", fn);
+    builder.CreateCondBr(is_zero, trap_bb, ok_bb);
+
+    builder.SetInsertPoint(trap_bb);
+    builder.CreateIntrinsic(llvm::Intrinsic::trap, {}, {});
+    builder.CreateUnreachable();
+
+    builder.SetInsertPoint(ok_bb);
+}
+
+static llvm::Value* emit_division(llvm::IRBuilder<>& builder, llvm::Value* lhs, llvm::Value* rhs,
+                                  bool is_fp, bool is_unsigned_type, bool is_remainder) {
+    if (is_fp) {
+        return is_remainder ? builder.CreateFRem(lhs, rhs, "fremtmp")
+                            : builder.CreateFDiv(lhs, rhs, "fdivtmp");
+    }
+
+    emit_division_by_zero_check(builder, rhs);
+
+    if (is_unsigned_type) {
+        return is_remainder ? builder.CreateURem(lhs, rhs, "remtmp")
+                            : builder.CreateUDiv(lhs, rhs, "divtmp");
+    }
+
+    // MIN / -1 overflows (UB in LLVM, SIGFPE on x86); wrap instead: MIN / -1 = MIN, MIN % -1 = 0
+    auto* type = rhs->getType();
+    auto* is_minus_one =
+        builder.CreateICmpEQ(rhs, llvm::ConstantInt::getSigned(type, -1), "divminusone");
+    auto* safe_rhs =
+        builder.CreateSelect(is_minus_one, llvm::ConstantInt::get(type, 1), rhs, "safedivisor");
+    if (is_remainder) {
+        auto* rem = builder.CreateSRem(lhs, safe_rhs, "remtmp");
+        return builder.CreateSelect(is_minus_one, llvm::ConstantInt::get(type, 0), rem, "remres");
+    }
+    auto* quotient = builder.CreateSDiv(lhs, safe_rhs, "divtmp");
+    return builder.CreateSelect(is_minus_one, builder.CreateNeg(lhs, "negtmp"), quotient, "divres");
+}
+
+static llvm::Value* emit_comparison(llvm::IRBuilder<>& builder, ast::Operator op, llvm::Value* lhs,
+                                    llvm::Value* rhs, bool is_fp, bool is_unsigned_type) {
+    using P = llvm::CmpInst::Predicate;
+    auto pick = [&](P fp, P unsigned_pred, P signed_pred) {
+        if (is_fp) {
+            return fp;
+        }
+        return is_unsigned_type ? unsigned_pred : signed_pred;
+    };
+
+    auto predicate = P::ICMP_EQ;
+    switch (op) {
+    case ast::Operator::Eq:
+        predicate = pick(P::FCMP_OEQ, P::ICMP_EQ, P::ICMP_EQ);
+        break;
+    case ast::Operator::Ne:
+        predicate = pick(P::FCMP_UNE, P::ICMP_NE, P::ICMP_NE);
+        break;
+    case ast::Operator::Lt:
+        predicate = pick(P::FCMP_OLT, P::ICMP_ULT, P::ICMP_SLT);
+        break;
+    case ast::Operator::Gt:
+        predicate = pick(P::FCMP_OGT, P::ICMP_UGT, P::ICMP_SGT);
+        break;
+    case ast::Operator::Le:
+        predicate = pick(P::FCMP_OLE, P::ICMP_ULE, P::ICMP_SLE);
+        break;
+    case ast::Operator::Ge:
+        predicate = pick(P::FCMP_OGE, P::ICMP_UGE, P::ICMP_SGE);
+        break;
+    default:
+        break;
+    }
+
+    return is_fp ? builder.CreateFCmp(predicate, lhs, rhs, "fcmptmp")
+                 : builder.CreateICmp(predicate, lhs, rhs, "cmptmp");
+}
+
+static llvm::Value* emit_shift(llvm::IRBuilder<>& builder, ast::Operator op, llvm::Value* lhs,
+                               llvm::Value* rhs, bool is_unsigned_type) {
+    auto bits = lhs->getType()->getIntegerBitWidth();
+    auto* amount =
+        builder.CreateAnd(rhs, llvm::ConstantInt::get(rhs->getType(), bits - 1), "shiftamt");
+    if (op == ast::Operator::Shl) {
+        return builder.CreateShl(lhs, amount, "shltmp");
+    }
+    return is_unsigned_type ? builder.CreateLShr(lhs, amount, "lshrtmp")
+                            : builder.CreateAShr(lhs, amount, "ashrtmp");
+}
+
+static llvm::Value* emit_short_circuit(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                       NamedValues& names, const DebugCtx& dbg,
+                                       const NameMap& name_map, const ast::Operation& op,
+                                       std::optional<CompileError>* err) {
+    auto is_and = op.op == ast::Operator::And;
+    auto* lhs = emit_expression(builder, mod, names, dbg, name_map, op.left, err);
+    if (lhs == nullptr) {
+        return nullptr;
+    }
+    if (!lhs->getType()->isIntegerTy(1)) {
+        *err = TypeMismatch{
+            .context = is_and ? "&& operand" : "|| operand",
+            .expected = "bool",
+            .actual = llvm_type_name(lhs->getType()),
+            .line = op.left.location.start_line,
+            .col = op.left.location.start_col,
+        };
+        return nullptr;
+    }
+
+    auto& ctx = builder.getContext();
+    auto* fn = builder.GetInsertBlock()->getParent();
+    auto* lhs_end = builder.GetInsertBlock();
+    auto* rhs_bb = llvm::BasicBlock::Create(ctx, is_and ? "and.rhs" : "or.rhs", fn);
+    auto* merge_bb = llvm::BasicBlock::Create(ctx, is_and ? "and.end" : "or.end", fn);
+    if (is_and) {
+        builder.CreateCondBr(lhs, rhs_bb, merge_bb);
+    } else {
+        builder.CreateCondBr(lhs, merge_bb, rhs_bb);
+    }
+
+    builder.SetInsertPoint(rhs_bb);
+    auto* rhs = emit_expression(builder, mod, names, dbg, name_map, op.right, err);
+    if (rhs == nullptr) {
+        return nullptr;
+    }
+    if (rhs->getType() != lhs->getType()) {
+        *err = TypeMismatch{
+            .context = is_and ? "&& operand" : "|| operand",
+            .expected = "bool",
+            .actual = llvm_type_name(rhs->getType()),
+            .line = op.right.location.start_line,
+            .col = op.right.location.start_col,
+        };
+        return nullptr;
+    }
+    auto* rhs_end = builder.GetInsertBlock();
+    builder.CreateBr(merge_bb);
+
+    builder.SetInsertPoint(merge_bb);
+    auto* phi = builder.CreatePHI(builder.getInt1Ty(), 2, is_and ? "andtmp" : "ortmp");
+    phi->addIncoming(builder.getInt1(!is_and), lhs_end);
+    phi->addIncoming(rhs, rhs_end);
+    return phi;
+}
+
 static llvm::Value* emit_operation(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                    NamedValues& names, const DebugCtx& dbg, const NameMap& name_map,
                                    const ast::Operation& op, std::optional<CompileError>* err) {
+    if (op.op == ast::Operator::And || op.op == ast::Operator::Or) {
+        return emit_short_circuit(builder, mod, names, dbg, name_map, op, err);
+    }
+
     auto* lhs = emit_expression(builder, mod, names, dbg, name_map, op.left, err);
     auto* rhs = emit_expression(builder, mod, names, dbg, name_map, op.right, err);
 
@@ -122,6 +342,7 @@ static llvm::Value* emit_operation(llvm::IRBuilder<>& builder, llvm::Module& mod
     }
 
     auto is_fp = lhs->getType()->isFloatingPointTy();
+    auto unsigned_operands = is_unsigned(op.left.resolved_type);
 
     switch (op.op) {
     case ast::Operator::Add:
@@ -133,8 +354,91 @@ static llvm::Value* emit_operation(llvm::IRBuilder<>& builder, llvm::Module& mod
     case ast::Operator::Multiply:
         return is_fp ? builder.CreateFMul(lhs, rhs, "fmultmp")
                      : builder.CreateMul(lhs, rhs, "multmp");
+    case ast::Operator::Divide:
+    case ast::Operator::Remainder:
+        return emit_division(builder, lhs, rhs, is_fp, unsigned_operands,
+                             op.op == ast::Operator::Remainder);
+    case ast::Operator::Eq:
+    case ast::Operator::Ne:
+    case ast::Operator::Lt:
+    case ast::Operator::Gt:
+    case ast::Operator::Le:
+    case ast::Operator::Ge:
+        return emit_comparison(builder, op.op, lhs, rhs, is_fp, unsigned_operands);
+    case ast::Operator::BitAnd:
+        return builder.CreateAnd(lhs, rhs, "andtmp");
+    case ast::Operator::BitOr:
+        return builder.CreateOr(lhs, rhs, "ortmp");
+    case ast::Operator::BitXor:
+        return builder.CreateXor(lhs, rhs, "xortmp");
+    case ast::Operator::Shl:
+    case ast::Operator::Shr:
+        return emit_shift(builder, op.op, lhs, rhs, unsigned_operands);
+    case ast::Operator::And:
+    case ast::Operator::Or:
+        break;
     }
 
+    return nullptr;
+}
+
+static llvm::Value* emit_unary(llvm::IRBuilder<>& builder, llvm::Module& mod, NamedValues& names,
+                               const DebugCtx& dbg, const NameMap& name_map,
+                               const ast::UnaryOperation& unary, std::optional<CompileError>* err) {
+    auto* operand = emit_expression(builder, mod, names, dbg, name_map, unary.operand, err);
+    if (operand == nullptr) {
+        return nullptr;
+    }
+
+    switch (unary.op) {
+    case ast::UnaryOperator::Negate:
+        return operand->getType()->isFloatingPointTy() ? builder.CreateFNeg(operand, "fnegtmp")
+                                                       : builder.CreateNeg(operand, "negtmp");
+    case ast::UnaryOperator::Not:
+    case ast::UnaryOperator::BitwiseNot:
+        return builder.CreateNot(operand, "nottmp");
+    }
+
+    return nullptr;
+}
+
+// Integer casts extend by the source's signedness; float -> int saturates (fpto[su]i.sat).
+static llvm::Value* emit_conversion(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                    NamedValues& names, const DebugCtx& dbg,
+                                    const NameMap& name_map, const ast::Conversion& conversion,
+                                    std::optional<CompileError>* err) {
+    auto* value = emit_expression(builder, mod, names, dbg, name_map, conversion.operand, err);
+    if (value == nullptr) {
+        return nullptr;
+    }
+
+    auto* source = value->getType();
+    auto* target = resolve_type(builder.getContext(), conversion.target);
+    auto source_unsigned = is_unsigned(conversion.operand.resolved_type);
+    auto target_unsigned = is_unsigned(conversion.target);
+
+    if (source->isIntegerTy() && target->isIntegerTy()) {
+        return builder.CreateIntCast(value, target, !source_unsigned, "convtmp");
+    }
+    if (source->isIntegerTy() && target->isFloatingPointTy()) {
+        return source_unsigned ? builder.CreateUIToFP(value, target, "convtmp")
+                               : builder.CreateSIToFP(value, target, "convtmp");
+    }
+    if (source->isFloatingPointTy() && target->isIntegerTy()) {
+        auto id = target_unsigned ? llvm::Intrinsic::fptoui_sat : llvm::Intrinsic::fptosi_sat;
+        return builder.CreateIntrinsic(id, {target, source}, {value}, nullptr, "convtmp");
+    }
+    if (source->isFloatingPointTy() && target->isFloatingPointTy()) {
+        return builder.CreateFPCast(value, target, "convtmp");
+    }
+
+    *err = TypeMismatch{
+        .context = "conversion",
+        .expected = llvm_type_name(target),
+        .actual = llvm_type_name(source),
+        .line = conversion.operand.location.start_line,
+        .col = conversion.operand.location.start_col,
+    };
     return nullptr;
 }
 
@@ -147,7 +451,10 @@ static llvm::Value* emit_let_binding(llvm::IRBuilder<>& builder, llvm::Module& m
         return nullptr;
     }
 
-    auto* alloca = builder.CreateAlloca(val->getType(), nullptr, binding.name);
+    // allocas live in the entry block so mem2reg can promote them even after branches
+    auto& entry = builder.GetInsertBlock()->getParent()->getEntryBlock();
+    auto entry_builder = llvm::IRBuilder<>{&entry, entry.begin()};
+    auto* alloca = entry_builder.CreateAlloca(val->getType(), nullptr, binding.name);
     builder.CreateStore(val, alloca);
     names[binding.name] = alloca;
 
@@ -169,13 +476,17 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
 
     // Literal
     if (std::holds_alternative<ast::LiteralValue>(kind)) {
-        const auto& lit = std::get<ast::LiteralValue>(kind);
-        if (std::holds_alternative<int32_t>(lit)) {
-            return builder.getInt32(std::get<int32_t>(lit));
-        }
-        if (std::holds_alternative<double>(lit)) {
-            return llvm::ConstantFP::get(builder.getDoubleTy(), std::get<double>(lit));
-        }
+        return emit_literal(builder, std::get<ast::LiteralValue>(kind), expr.resolved_type);
+    }
+
+    if (std::holds_alternative<ast::UnaryOperation>(kind)) {
+        return emit_unary(builder, mod, names, dbg, name_map, std::get<ast::UnaryOperation>(kind),
+                          err);
+    }
+
+    if (std::holds_alternative<ast::Conversion>(kind)) {
+        return emit_conversion(builder, mod, names, dbg, name_map, std::get<ast::Conversion>(kind),
+                               err);
     }
 
     // Identifier — look up in named values
@@ -260,19 +571,17 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
 // -- Public API --
 
 static llvm::Type* type_from_string(llvm::LLVMContext& ctx, const std::string& s) {
-    if (s == "i64") {
-        return llvm::Type::getInt64Ty(ctx);
-    }
-    if (s == "float") {
-        return llvm::Type::getFloatTy(ctx);
-    }
-    if (s == "double") {
-        return llvm::Type::getDoubleTy(ctx);
-    }
-    if (s == "string") {
-        return llvm::PointerType::getUnqual(llvm::Type::getInt8Ty(ctx));
-    }
-    return llvm::Type::getInt32Ty(ctx); // default: i32
+    static const auto kinds = std::unordered_map<std::string, ast::BuiltinKind>{
+        {"i8", ast::BuiltinKind::I8},         {"i16", ast::BuiltinKind::I16},
+        {"i32", ast::BuiltinKind::I32},       {"i64", ast::BuiltinKind::I64},
+        {"u8", ast::BuiltinKind::U8},         {"u16", ast::BuiltinKind::U16},
+        {"u32", ast::BuiltinKind::U32},       {"u64", ast::BuiltinKind::U64},
+        {"float", ast::BuiltinKind::Float},   {"double", ast::BuiltinKind::Double},
+        {"bool", ast::BuiltinKind::Bool},     {"char", ast::BuiltinKind::Char},
+        {"string", ast::BuiltinKind::String},
+    };
+    auto it = kinds.find(s);
+    return resolve_type(ctx, it != kinds.end() ? it->second : ast::BuiltinKind::I32);
 }
 
 static void declare_externals(llvm::LLVMContext& ctx, llvm::Module& mod,
@@ -396,19 +705,32 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         // Create debug info for function
         auto line = static_cast<unsigned>(fn.location.start_line);
         auto* di_ret_type = [&]() -> llvm::DIType* {
-            if (std::holds_alternative<ast::BuiltinKind>(fn.return_type)) {
-                switch (std::get<ast::BuiltinKind>(fn.return_type)) {
-                case ast::BuiltinKind::I64:
-                    return dib.createBasicType("i64", 64, llvm::dwarf::DW_ATE_signed);
-                case ast::BuiltinKind::Float:
-                    return dib.createBasicType("float", 32, llvm::dwarf::DW_ATE_float);
-                case ast::BuiltinKind::Double:
-                    return dib.createBasicType("double", 64, llvm::dwarf::DW_ATE_float);
-                default:
-                    break;
-                }
+            switch (builtin_of(fn.return_type).value_or(ast::BuiltinKind::I32)) {
+            case ast::BuiltinKind::I64:
+                return dib.createBasicType("i64", 64, llvm::dwarf::DW_ATE_signed);
+            case ast::BuiltinKind::I8:
+                return dib.createBasicType("i8", 8, llvm::dwarf::DW_ATE_signed);
+            case ast::BuiltinKind::I16:
+                return dib.createBasicType("i16", 16, llvm::dwarf::DW_ATE_signed);
+            case ast::BuiltinKind::U8:
+                return dib.createBasicType("u8", 8, llvm::dwarf::DW_ATE_unsigned);
+            case ast::BuiltinKind::U16:
+                return dib.createBasicType("u16", 16, llvm::dwarf::DW_ATE_unsigned);
+            case ast::BuiltinKind::U32:
+                return dib.createBasicType("u32", 32, llvm::dwarf::DW_ATE_unsigned);
+            case ast::BuiltinKind::U64:
+                return dib.createBasicType("u64", 64, llvm::dwarf::DW_ATE_unsigned);
+            case ast::BuiltinKind::Bool:
+                return dib.createBasicType("bool", 8, llvm::dwarf::DW_ATE_boolean);
+            case ast::BuiltinKind::Char:
+                return dib.createBasicType("char", 32, llvm::dwarf::DW_ATE_UTF);
+            case ast::BuiltinKind::Float:
+                return dib.createBasicType("float", 32, llvm::dwarf::DW_ATE_float);
+            case ast::BuiltinKind::Double:
+                return dib.createBasicType("double", 64, llvm::dwarf::DW_ATE_float);
+            default:
+                return dib.createBasicType("i32", 32, llvm::dwarf::DW_ATE_signed);
             }
-            return dib.createBasicType("i32", 32, llvm::dwarf::DW_ATE_signed);
         }();
         auto* di_fn_type = dib.createSubroutineType(dib.getOrCreateTypeArray({di_ret_type}));
         auto* di_sp =

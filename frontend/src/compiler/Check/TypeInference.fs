@@ -36,6 +36,14 @@ type InferType =
     | TFloat                // float
     | TDouble               // double
     | TString               // string
+    | TBool
+    | TInt8
+    | TInt16
+    | TUInt8
+    | TUInt16
+    | TUInt32
+    | TUInt64
+    | TChar
     | TFun of parameters: InferType list * returns: InferType  // function: (param types) -> return type
 
 // -- Substitution --
@@ -86,6 +94,22 @@ let rec occursIn (typeVar: TypeVar) (inferType: InferType) : bool =
 //   unify(t0, i32) = {t0 -> i32} — t0 must be i32
 //   unify(t0, t1) = {t0 -> t1} — t0 and t1 are the same (we pick one)
 //   unify(i32, string) = Error — can never be equal
+
+let private primitivePairs : (TypeDefinitions * InferType) list =
+    [ I32, TInt; I64, TInt64; Float, TFloat; Double, TDouble; String, TString
+      Bool, TBool; I8, TInt8; I16, TInt16; U8, TUInt8; U16, TUInt16; U32, TUInt32; U64, TUInt64; Char, TChar ]
+
+let rec inferTypeName (inferType: InferType) : string =
+    match inferType with
+    | TVar (TypeVar n) -> $"'t{n}"
+    | TFun (parameters, returns) ->
+        let parts = parameters @ [ returns ] |> List.map inferTypeName
+        System.String.Join(" -> ", parts)
+    | primitive ->
+        primitivePairs
+        |> List.tryFind (fun (_, t) -> t = primitive)
+        |> Option.map (fst >> typeName)
+        |> Option.defaultValue "unknown"
 
 type TypeError = {
     Message: string
@@ -148,21 +172,46 @@ let rec unify (type1: InferType) (type2: InferType) : Result<Substitution, TypeE
 
     // two different concrete types — can never be equal
     | _ ->
-        Result.Error { Message = "type mismatch"; Expected = type1; Actual = type2; Location = None }
+        Result.Error { Message = $"type mismatch: expected {inferTypeName type1}, got {inferTypeName type2}"; Expected = type1; Actual = type2; Location = None }
 
 // -- Fresh type variable generator --
 // Each call to freshVar() returns a new unique type variable.
 // We reset between compilation units to keep variable numbers small.
 
-let mutable private nextVar = 0
+// thread-local: files are inferred in parallel (Compiler.compileFiles)
+let private nextVar = new System.Threading.ThreadLocal<int>(fun () -> 0)
 
 let freshVar () : InferType =
-    let current = nextVar
-    nextVar <- nextVar + 1
+    let current = nextVar.Value
+    nextVar.Value <- current + 1
     TVar (TypeVar current)
 
+/// Operand requirements that can only be checked once a type variable is solved,
+/// e.g. `let f x y = x + y` followed by `f true false`.
+type TypeClass =
+    | Numeric
+    | SignedNumeric
+    | Integer
+    | Comparable
+    | ConvertibleTo of TypeDefinitions
+
+type DeferredConstraint = {
+    Class: TypeClass
+    Context: string
+    Type: InferType
+}
+
+let private deferred = new System.Threading.ThreadLocal<DeferredConstraint list>(fun () -> [])
+
 let resetVars () =
-    nextVar <- 0
+    nextVar.Value <- 0
+    deferred.Value <- []
+
+/// Remove and return constraints recorded since the last call
+let takeDeferred () : DeferredConstraint list =
+    let pending = deferred.Value
+    deferred.Value <- []
+    List.rev pending
 
 // -- Type environment --
 // Maps variable/function names to their types.
@@ -175,14 +224,95 @@ type TypeEnv = Map<string, InferType>
 // -- Convert TypeDefinitions to InferType --
 
 let fromTypeDefinition (td: TypeDefinitions) : InferType option =
-    match td with
-    | I32 -> Some TInt
-    | I64 -> Some TInt64
-    | Float -> Some TFloat
-    | Double -> Some TDouble
-    | String -> Some TString
-    | Inferred -> None
-    | UserDefined _ -> None
+    primitivePairs |> List.tryFind (fun (t, _) -> t = td) |> Option.map snd
+
+let private isInteger (t: InferType) =
+    match t with
+    | TInt | TInt64 | TInt8 | TInt16 | TUInt8 | TUInt16 | TUInt32 | TUInt64 -> true
+    | _ -> false
+
+let private isFloatingPoint (t: InferType) =
+    match t with
+    | TFloat | TDouble -> true
+    | _ -> false
+
+let private isSigned (t: InferType) =
+    match t with
+    | TInt | TInt64 | TInt8 | TInt16 | TFloat | TDouble -> true
+    | _ -> false
+
+let private satisfies (cls: TypeClass) (t: InferType) : bool =
+    match cls with
+    | Numeric -> isInteger t || isFloatingPoint t
+    | SignedNumeric -> isSigned t
+    | Integer -> isInteger t
+    | Comparable -> isInteger t || isFloatingPoint t || t = TChar || t = TBool
+    | ConvertibleTo target ->
+        match fromTypeDefinition target with
+        | Some TBool | Some TString | None -> false
+        | Some targetType ->
+            isInteger t || isFloatingPoint t || t = TChar || (t = TBool && isInteger targetType)
+
+let private classError (cls: TypeClass) (context: string) (t: InferType) : TypeError =
+    let message =
+        match cls with
+        | Numeric -> $"{context} needs a numeric type, got {inferTypeName t}"
+        | SignedNumeric -> $"{context} needs a signed numeric type, got {inferTypeName t}"
+        | Integer -> $"{context} needs an integer type, got {inferTypeName t}"
+        | Comparable -> $"{context} needs a number, char or bool, got {inferTypeName t}"
+        | ConvertibleTo target -> $"cannot convert {inferTypeName t} to {typeName target}"
+    { Message = message; Expected = t; Actual = t; Location = None }
+
+/// Check a requirement now, or defer it if the type is still unknown
+let private requireClass (cls: TypeClass) (context: string) (t: InferType) : Result<unit, TypeError> =
+    match t with
+    | TVar _ ->
+        deferred.Value <- { Class = cls; Context = context; Type = t } :: deferred.Value
+        Ok ()
+    | _ when satisfies cls t -> Ok ()
+    | _ -> Error (classError cls context t)
+
+/// Re-check deferred constraints once all type variables are solved.
+/// Variables that stay unsolved default to i32, which satisfies every class.
+let checkDeferred (subst: Substitution) (constraint': DeferredConstraint) : Result<unit, TypeError> =
+    match applySubst subst constraint'.Type with
+    | TVar _ -> Ok ()
+    | resolved when satisfies constraint'.Class resolved -> Ok ()
+    | resolved -> Error (classError constraint'.Class constraint'.Context resolved)
+
+let operatorSymbol (operator: Operator) : string =
+    match operator with
+    | Add -> "+"
+    | Subtract -> "-"
+    | Multiply -> "*"
+    | Divide -> "/"
+    | Remainder -> "%"
+    | Equal -> "="
+    | NotEqual -> "<>"
+    | Less -> "<"
+    | Greater -> ">"
+    | LessOrEqual -> "<="
+    | GreaterOrEqual -> ">="
+    | LogicalAnd -> "&&"
+    | LogicalOr -> "||"
+    | BitwiseAnd -> "&&&"
+    | BitwiseOr -> "|||"
+    | BitwiseXor -> "^^^"
+    | ShiftLeft -> "<<<"
+    | ShiftRight -> ">>>"
+
+let private operandClass (operator: Operator) : TypeClass option =
+    match operator with
+    | Add | Subtract | Multiply | Divide | Remainder -> Some Numeric
+    | Equal | NotEqual | Less | Greater | LessOrEqual | GreaterOrEqual -> Some Comparable
+    | BitwiseAnd | BitwiseOr | BitwiseXor | ShiftLeft | ShiftRight -> Some Integer
+    | LogicalAnd | LogicalOr -> None
+
+let private requireType (expected: InferType) (context: string) (actual: InferType) : Result<Substitution, TypeError> =
+    unify expected actual
+    |> Result.mapError (fun _ ->
+        { Message = $"{context} needs {inferTypeName expected}, got {inferTypeName actual}"
+          Expected = expected; Actual = actual; Location = None })
 
 // -- Algorithm W: infer the type of an expression --
 // Given a type environment and an expression, returns:
@@ -201,6 +331,10 @@ let rec infer (env: TypeEnv) (expr: Expression) : Result<InferType * Substitutio
             | IntLiteral _ -> TInt
             | FloatLiteral _ -> TDouble
             | StringLiteral _ -> TString
+            | BoolLiteral _ -> TBool
+            | CharLiteral _ -> TChar
+            | Float32Literal _ -> TFloat
+            | SizedIntLiteral (_, kind) -> fromTypeDefinition kind |> Option.defaultValue TInt
         Result.Ok (inferredType, emptySubst)
 
     // Identifiers — look up the name in the environment
@@ -224,12 +358,33 @@ let rec infer (env: TypeEnv) (expr: Expression) : Result<InferType * Substitutio
                 let combinedSubst = composeSubst rightSubst leftSubst
                 let leftType' = applySubst combinedSubst leftType
                 let rightType' = applySubst combinedSubst rightType
-                // unify left and right — they must be the same type for arithmetic
-                match unify leftType' rightType' with
-                | Result.Error err -> Result.Error err
-                | Ok unifySubst ->
-                    let finalSubst = composeSubst unifySubst combinedSubst
-                    Result.Ok (applySubst finalSubst leftType', finalSubst)
+                let context = $"operator '{operatorSymbol operation.Operator}'"
+                match operation.Operator with
+                | LogicalAnd | LogicalOr ->
+                    match requireType TBool context leftType' with
+                    | Result.Error err -> Result.Error err
+                    | Ok leftBoolSubst ->
+                        match requireType TBool context (applySubst leftBoolSubst rightType') with
+                        | Result.Error err -> Result.Error err
+                        | Ok rightBoolSubst ->
+                            Result.Ok (TBool, composeSubst rightBoolSubst (composeSubst leftBoolSubst combinedSubst))
+                | _ ->
+                    match unify leftType' rightType' with
+                    | Result.Error _ ->
+                        Result.Error {
+                            Message = $"{context} needs both operands of the same type, got {inferTypeName leftType'} and {inferTypeName rightType'} (there are no implicit conversions; convert one side, e.g. i64 x)"
+                            Expected = leftType'; Actual = rightType'; Location = None }
+                    | Ok unifySubst ->
+                        let finalSubst = composeSubst unifySubst combinedSubst
+                        let operandType = applySubst finalSubst leftType'
+                        let check =
+                            match operandClass operation.Operator with
+                            | Some cls -> requireClass cls context operandType
+                            | None -> Ok ()
+                        match check, operandClass operation.Operator with
+                        | Result.Error err, _ -> Result.Error err
+                        | Ok (), Some Comparable -> Result.Ok (TBool, finalSubst)
+                        | Ok (), _ -> Result.Ok (operandType, finalSubst)
 
     // Function calls — infer arg types, then unify with the function's signature
     // e.g. `add 1 2` → infer args [i32, i32], look up add, unify
@@ -277,7 +432,33 @@ let rec infer (env: TypeEnv) (expr: Expression) : Result<InferType * Substitutio
 
     // Negation — infer inner, result is same type
     | NegateExpression inner ->
-        infer env inner
+        match infer env inner with
+        | Result.Error err -> Result.Error err
+        | Ok (innerType, subst) ->
+            requireClass SignedNumeric "unary '-'" innerType
+            |> Result.map (fun () -> (innerType, subst))
+
+    | UnaryExpression (Not, inner) ->
+        match infer env inner with
+        | Result.Error err -> Result.Error err
+        | Ok (innerType, subst) ->
+            requireType TBool "'not'" innerType
+            |> Result.map (fun boolSubst -> (TBool, composeSubst boolSubst subst))
+
+    | UnaryExpression (BitwiseNot, inner) ->
+        match infer env inner with
+        | Result.Error err -> Result.Error err
+        | Ok (innerType, subst) ->
+            requireClass Integer "operator '~~~'" innerType
+            |> Result.map (fun () -> (innerType, subst))
+
+    | ConversionExpression (target, inner) ->
+        match infer env inner, fromTypeDefinition target with
+        | Result.Error err, _ -> Result.Error err
+        | _, None -> Result.Error { Message = $"cannot convert to {typeName target}"; Expected = TInt; Actual = TInt; Location = None }
+        | Ok (innerType, subst), Some targetType ->
+            requireClass (ConvertibleTo target) $"conversion to {typeName target}" innerType
+            |> Result.map (fun () -> (targetType, subst))
 
     // Function definitions and structs are handled at top level, not here
     | FunctionDefinitionExpression _ -> Result.Ok (freshVar (), emptySubst)
@@ -356,11 +537,10 @@ let inferFunction (env: TypeEnv) (details: FunctionDetails) : Result<InferType *
 /// TFun with no params (zero-arg function) unwraps to the return type.
 let rec toTypeDefinition (inferType: InferType) : Result<TypeDefinitions, string> =
     match inferType with
-    | TInt -> Ok I32
-    | TInt64 -> Ok I64
-    | TFloat -> Ok Float
-    | TDouble -> Ok Double
-    | TString -> Ok String
     | TVar _ -> Ok I32  // unconstrained → default to i32 (no generics yet)
     | TFun ([], returnType) -> toTypeDefinition returnType
     | TFun _ -> Error "function type not representable as a value"
+    | primitive ->
+        match primitivePairs |> List.tryFind (fun (_, t) -> t = primitive) with
+        | Some (typeDef, _) -> Ok typeDef
+        | None -> Error $"unknown type {inferTypeName primitive}"

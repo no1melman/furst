@@ -66,7 +66,7 @@ let rec parseRow (row: Row) (state: ParseState) : Result<ExpressionNode * ParseS
         parseStructChain row state
     | _ ->
         // expression row
-        match runOnRow pExpr row state with
+        match runOnRow pExprComplete row state with
         | POk (expr, _, state') -> Ok ({ Expr = expr; Location = loc }, state')
         | PError e -> Error e
 
@@ -107,24 +107,22 @@ and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Res
                 else
                     // value is either inline tokens, body rows, or both
                     let inlineExpr =
-                        if valueTokens.IsEmpty then None
+                        if valueTokens.IsEmpty then Ok None
                         else
-                            match pExpr valueTokens state with
-                            | POk (expr, _, _) -> Some expr
-                            | PError _ -> None
+                            match pExprComplete valueTokens state with
+                            | POk (expr, _, _) -> Ok (Some expr)
+                            | PError e -> Error e
                     let bodyExpr =
-                        if row.Body.IsEmpty then None
-                        else
-                            match parseBody row.Body state with
-                            | Ok (exprs, _) -> exprs |> List.tryLast
-                            | Error _ -> None
+                        if row.Body.IsEmpty then Ok None
+                        else parseBody row.Body state |> Result.map (fst >> List.tryLast)
                     match inlineExpr, bodyExpr with
-                    | None, None ->
+                    | Error e, _ | _, Error e -> Error e
+                    | Ok None, Ok None ->
                         let assignTok = rest.Head
                         Error { Message = $"Expected value in let binding for '{funcName}'"
                                 Line = assignTok.Line; Column = assignTok.Column; Length = assignTok.Length }
-                    | _ ->
-                        let valExpr = match inlineExpr with Some e -> e | None -> bodyExpr.Value
+                    | Ok inlineValue, Ok bodyValue ->
+                        let valExpr = match inlineValue with Some e -> e | None -> bodyValue.Value
                         let state' =
                             match registerSymbol funcName 0 [] state with
                             | POk ((), _, s) -> s
