@@ -193,10 +193,10 @@ Unresolved questions:
 - [ ] 9.2 Case constructors as expressions — `Some 5`, `None`, typed through inference
 - [ ] 9.3 Layout — tag (smallest int that fits) + payload sized to the largest case, aligned; proto `SumDef` + backend named types
 - [ ] 9.4 Tuples — `(a, b)` expressions and `A * B` types, as anonymous structs
-- [ ] 9.5 `then` pattern arms — `x then | Some v -> v | None -> 0` (ADR-0012 §6), literal, wildcard `_`, variable, case and tuple patterns, nested patterns, `when` guards
+- [ ] 9.5 `match` expression — `match x with | Some v -> v | None -> 0`, literal, wildcard `_`, variable, case and tuple patterns, nested patterns, `when` guards
 - [ ] 9.6 Match compilation — decision tree → LLVM `switch` on tag + field loads
 - [ ] 9.7 Exhaustiveness & redundancy checking — missing-case errors list the uncovered patterns, unreachable arms are errors
-- [ ] 9.8 Pattern `then` in tail position keeps the 7.14 tail-call guarantee
+- [ ] 9.8 `match` in tail position keeps the 7.14 tail-call guarantee
 - [ ] 9.9 Standard `Option<T>`, `Result<E, T>`, `Ordering` in a prelude available to every file
 - [ ] 9.10 Tests — construction, matching, nested patterns, exhaustiveness errors, layout sizes
 
@@ -226,7 +226,7 @@ Unresolved questions:
 - [ ] 11.1 Heap block layout — `[refcount | alloc_id | data]` header, `furst_alloc`/`furst_retain`/`furst_release` in runtime
 - [ ] 11.2 `Ptr<T>` type — heap allocation of any value, auto-deref at use sites
 - [ ] 11.3 Recursive sum types — compiler boxes recursive fields in `Ptr` (decide: automatic vs explicit, see open questions)
-- [ ] 11.4 Retain/release insertion — retain on share, release at last use / scope exit, release on all exit paths of `then` branches
+- [ ] 11.4 Retain/release insertion — retain on share, release at last use / scope exit, release on all exit paths of `then` and `match` branches
 - [ ] 11.5 Generated drop glue — per heap type, release each heap field then free; called at refcount zero
 - [ ] 11.6 Ownership of function arguments — borrow by default (no refcount traffic), move when stored/returned; inferred from body per ADR-0004
 - [ ] 11.7 `copy` keyword — deep copy for types whose fields are all copyable
