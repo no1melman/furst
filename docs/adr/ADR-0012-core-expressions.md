@@ -2,7 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-11-27
-**Context:** Booleans, comparisons, branching, integer widths, bitwise operations, explicit conversions, recursion as the only loop
+**Context:** Booleans, comparisons, branching with `then`, integer widths, bitwise operations, explicit conversions, recursion as the only loop
 **Depends on:** ADR-0002 (type system), ADR-0007 (no implicit coercion)
 
 ---
@@ -49,6 +49,7 @@ Lowest to highest, all left-associative unless noted:
 
 | Level | Operators | Types |
 |---|---|---|
+| 0 | `then` … `|` | branching (§6) |
 | 1 | `\|\|` | `bool` (short-circuit) |
 | 2 | `&&` | `bool` (short-circuit) |
 | 3 | `=` `<>` `<` `>` `<=` `>=` | same type both sides, gives `bool` |
@@ -86,25 +87,52 @@ let i = i32 'A'     // 65
 
 Integer-to-integer conversions truncate or extend (sign- or zero-extend by the source type). Float-to-integer conversions truncate toward zero and saturate at the type's limits instead of LLVM's undefined behaviour (`fptosi.sat`).
 
-### 6. `if` / `elif` / `else`
+### 6. Branching: `then`
 
-An expression, as in F#:
+Furst has one branching construct. There is no `if`/`elif`/`else` and no `match … with`. `expr then arms` matches `expr` against its arms.
+
+**Bool shorthand.** If no arm has `->`, the expression before `then` must be a `bool`. The first branch runs when it's true, and the branch after `|` runs when it's false:
 
 ```fsharp
-let abs x = if x < 0 then -x else x
+let isSomething = a < b then lessThan | moreThan
 
-let classify n =
-    if n < 0 then
-        -1
-    elif n = 0 then
-        0
-    else
-        1
+let abs x = x < 0 then -x | x
 ```
 
-- Both branches must have the same type.
-- `if` without `else` has type `unit`, and its `then` branch must be `unit`.
-- Compiled to LLVM basic blocks and a `phi`.
+**Chains.** The false branch takes everything to its right, so chains read top to bottom:
+
+```fsharp
+let sign n =
+    n < 0 then -1
+    | n = 0 then 0
+    | 1
+```
+
+That is `n < 0 then -1 | (n = 0 then 0 | 1)`.
+
+**Full arms.** As soon as an arm has `->`, every arm is a pattern (Epic 9), with `when` guards and exhaustiveness checking:
+
+```fsharp
+let name = user then
+    | Some u -> u.name
+    | None -> "anon"
+
+let describe n = n then
+    | 0 -> "zero"
+    | n when n < 0 -> "negative"
+    | _ -> "positive"
+```
+
+The first `|` is optional on a single line: `opt then Some v -> v | None -> 0`. Shorthand and pattern arms can't be mixed in one `then`.
+
+**Unit without a false branch.** `verbose then printLine "starting"` is allowed only when the branch has type `unit`. The whole expression is then `unit`.
+
+**Rules:**
+- `then` has the lowest precedence of any operator, so in `a + b < c then …` the condition is `a + b < c`.
+- All branches must have the same type.
+- A nested `then` inside an arm needs parentheses or its own indented block (the same rule F# has for nested `match`).
+- A bool `then` compiles to LLVM basic blocks and a `phi`. Pattern arms compile to a decision tree (Epic 9).
+- `with` is not a branching keyword. It is kept for record copy-and-update (`{ p with x = 1 }`) if that is added.
 
 ### 7. Recursion is the loop
 
@@ -112,17 +140,17 @@ Furst is immutable (ADR-0004), so there are no `for`/`while` loops that mutate c
 
 ```fsharp
 let rec sumTo acc n =
-    if n = 0 then acc
-    else sumTo (acc + n) (n - 1)       // tail call: compiled to a jump
+    n = 0 then acc
+    | sumTo (acc + n) (n - 1)          // tail call: compiled to a jump
 
-let rec isEven n = if n = 0 then true else isOdd (n - 1)
-and isOdd n = if n = 0 then false else isEven (n - 1)
+let rec isEven n = n = 0 then true | isOdd (n - 1)
+and isOdd n = n = 0 then false | isEven (n - 1)
 ```
 
 - **`let rec`** is required for a function to call itself, and **`and`** for mutual recursion (F#). Without `rec`, the name isn't in scope inside its own body, which matches the declaration-order rule from ADR-0008.
 - **Self tail calls are guaranteed.** A call to the function itself in tail position compiles to a jump back to the function's start. This doesn't depend on LLVM optimisation levels, so it holds at `-O0` too.
 - **Other tail calls** (mutual recursion, calls to other functions) are marked `tail` for LLVM. This is best effort in the MVP. Guaranteed mutual tail calls (`musttail`) can come later.
-- Tail position: the last expression of a body, both branches of a tail `if`, and every arm of a tail `match` (Epic 9).
+- Tail position: the last expression of a body, and every branch or arm of a `then` in tail position.
 
 `for`/`while` sugar over recursion can be added later if the BCL shows it's needed.
 
@@ -142,7 +170,7 @@ A non-final expression in a body must have type `unit`. Using a non-`unit` value
 **Positive:**
 - Enough to write byte-level code (UTF-8, binary protocols) and branching logic.
 - Loops can't overflow the stack in the common case, even in debug builds.
-- Familiar to F# users: same operators, suffixes and `if` rules.
+- Familiar to F# users: same operators and suffixes. One branching construct (`then`) instead of F#'s separate `if` and `match`.
 
 **Negative:**
 - F#'s triple-character bitwise operators (`&&&`) are verbose. That's the cost of staying with F#.

@@ -160,7 +160,7 @@ Unresolved questions:
 - [ ] 7.9 Conversions — `i8 … u64 float double char` as conversion functions, trunc/ext/`fptosi.sat`
 - [ ] 7.10 `char` type — `'a'`, escapes, `'\u{…}'`, LLVM `i32`
 - [ ] 7.11 `unit` type — `()` literal, `ignore`, non-final body expressions must be `unit`
-- [ ] 7.12 `if`/`elif`/`else` expression — single-line and indented forms, branch types unify, `if` without `else` is `unit`, emitted as blocks + `phi`
+- [ ] 7.12 `then` branching (bool shorthand) — `cond then a | b`, chains `a then x | b then y | z`, unit-only form without false branch, lowest precedence, emitted as blocks + `phi`; `if`/`elif`/`else` removed (ADR-0012 §6)
 - [ ] 7.13 `let rec` & `and` — self-reference only with `rec`, mutual recursion groups, symbol table + inference support
 - [ ] 7.14 Guaranteed self tail calls — tail-position detection, self tail call → jump to entry block (holds at `-O0`); other tail calls marked `tail`
 - [ ] 7.15 Tests — inference, emitted IR, integration programs (fib, gcd, UTF-8 byte-mask examples, deep recursion that would overflow without 7.14)
@@ -169,7 +169,7 @@ Unresolved questions:
 
 > ADR: [ADR-0010](docs/adr/ADR-0010-generics-and-traits.md) §1–4, §8
 >
-> Depends on Epic 7 (needs `bool`/`if` for meaningful generic tests). Structs (6.8–6.11) should land first so generic structs can be built.
+> Depends on Epic 7 (needs `bool` and `then` for meaningful generic tests). Structs (6.8–6.11) should land first so generic structs can be built.
 
 - [ ] 8.1 Curried type representation — replace `InferType` cases with `TCon`/`TApp`/`TFun`/`TVar`, primitives as `TCon`, all existing tests pass unchanged
 - [ ] 8.2 Constructor arity table — type environment records arity per constructor, "`List` expects 1 type argument" errors
@@ -193,10 +193,10 @@ Unresolved questions:
 - [ ] 9.2 Case constructors as expressions — `Some 5`, `None`, typed through inference
 - [ ] 9.3 Layout — tag (smallest int that fits) + payload sized to the largest case, aligned; proto `SumDef` + backend named types
 - [ ] 9.4 Tuples — `(a, b)` expressions and `A * B` types, as anonymous structs
-- [ ] 9.5 `match` expression — literal, wildcard `_`, variable, case and tuple patterns, nested patterns, `when` guards
+- [ ] 9.5 `then` pattern arms — `x then | Some v -> v | None -> 0` (ADR-0012 §6), literal, wildcard `_`, variable, case and tuple patterns, nested patterns, `when` guards
 - [ ] 9.6 Match compilation — decision tree → LLVM `switch` on tag + field loads
 - [ ] 9.7 Exhaustiveness & redundancy checking — missing-case errors list the uncovered patterns, unreachable arms are errors
-- [ ] 9.8 `match` in tail position keeps the 7.14 tail-call guarantee
+- [ ] 9.8 Pattern `then` in tail position keeps the 7.14 tail-call guarantee
 - [ ] 9.9 Standard `Option<T>`, `Result<E, T>`, `Ordering` in a prelude available to every file
 - [ ] 9.10 Tests — construction, matching, nested patterns, exhaustiveness errors, layout sizes
 
@@ -226,7 +226,7 @@ Unresolved questions:
 - [ ] 11.1 Heap block layout — `[refcount | alloc_id | data]` header, `furst_alloc`/`furst_retain`/`furst_release` in runtime
 - [ ] 11.2 `Ptr<T>` type — heap allocation of any value, auto-deref at use sites
 - [ ] 11.3 Recursive sum types — compiler boxes recursive fields in `Ptr` (decide: automatic vs explicit, see open questions)
-- [ ] 11.4 Retain/release insertion — retain on share, release at last use / scope exit, release on all exit paths of `if`/`match`
+- [ ] 11.4 Retain/release insertion — retain on share, release at last use / scope exit, release on all exit paths of `then` branches
 - [ ] 11.5 Generated drop glue — per heap type, release each heap field then free; called at refcount zero
 - [ ] 11.6 Ownership of function arguments — borrow by default (no refcount traffic), move when stored/returned; inferred from body per ADR-0004
 - [ ] 11.7 `copy` keyword — deep copy for types whose fields are all copyable

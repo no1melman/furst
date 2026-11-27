@@ -110,7 +110,7 @@ impl Eq for Point =
 
 ```fsharp
 let max (a: T) (b: T) : T where T : Ord =
-    if compare a b = Greater then a else b
+    compare a b = Greater then a | b
 
 let contains (x: T) (xs: List<T>) where T : Eq = ...
 ```
