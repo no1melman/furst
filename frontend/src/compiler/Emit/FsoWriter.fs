@@ -45,29 +45,41 @@ let private mapOperator (operator: Ast.Operator) : Furst.Operator =
     | Subtract -> Furst.Operator.OpSubtract
     | Multiply -> Furst.Operator.OpMultiply
 
+/// Fully qualified struct name -> fields in declaration order
+type private StructFields = Map<string, (string * TypeDefinitions) list>
+
 /// Resolve the TypeDefinitions of an expression from context
-let rec private resolveExprType (typeEnv: Map<string, TypeDefinitions>) (expr: Expression) : TypeDefinitions =
+let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (expr: Expression) : TypeDefinitions =
     match expr with
     | LiteralExpression (IntLiteral _) -> I32
     | LiteralExpression (FloatLiteral _) -> Double
     | LiteralExpression (StringLiteral _) -> String
     | IdentifierExpression name -> Map.tryFind name typeEnv |> Option.defaultValue I32
-    | OperatorExpression op -> resolveExprType typeEnv op.Left
-    | LetBindingExpression lb -> if lb.Type <> Inferred then lb.Type else resolveExprType typeEnv lb.Value
+    | OperatorExpression op -> resolveExprType structs typeEnv op.Left
+    | LetBindingExpression lb -> if lb.Type <> Inferred then lb.Type else resolveExprType structs typeEnv lb.Value
     | FunctionCallExpression call ->
         // look up return type: function name stored as "fnName" with return type in typeEnv
         Map.tryFind call.FunctionName typeEnv |> Option.defaultValue I32
-    | NegateExpression inner -> resolveExprType typeEnv inner
+    | NegateExpression inner -> resolveExprType structs typeEnv inner
+    | StructConstructExpression construct -> UserDefined construct.TypeName
+    | FieldAccessExpression access ->
+        match resolveExprType structs typeEnv access.Target with
+        | UserDefined name ->
+            Map.tryFind name structs
+            |> Option.bind (List.tryFind (fun (fieldName, _) -> fieldName = access.FieldName))
+            |> Option.map snd
+            |> Option.defaultValue I32
+        | _ -> I32
     | _ -> I32
 
-let rec private mapExpr (typeEnv: Map<string, TypeDefinitions>) (expr: Expression) : Furst.Expression =
+let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (expr: Expression) : Furst.Expression =
     let protoExpr = Furst.Expression()
     match expr with
     | LetBindingExpression letBinding ->
         let protoLetBinding = Furst.LetBinding()
         protoLetBinding.Name <- letBinding.Name
         protoLetBinding.Type <- mapType letBinding.Type
-        protoLetBinding.Value <- mapExpr typeEnv letBinding.Value
+        protoLetBinding.Value <- mapExpr structs typeEnv letBinding.Value
         protoExpr.LetBinding <- protoLetBinding
         protoExpr.ResolvedType <- mapType letBinding.Type
 
@@ -75,21 +87,21 @@ let rec private mapExpr (typeEnv: Map<string, TypeDefinitions>) (expr: Expressio
         let protoFunctionCall = Furst.FunctionCall()
         protoFunctionCall.Name <- functionCall.FunctionName
         for arg in functionCall.Arguments do
-            protoFunctionCall.Arguments.Add(mapExpr typeEnv arg)
+            protoFunctionCall.Arguments.Add(mapExpr structs typeEnv arg)
         protoExpr.FunctionCall <- protoFunctionCall
-        protoExpr.ResolvedType <- mapType (resolveExprType typeEnv expr)
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
 
     | OperatorExpression operation ->
         let protoOperation = Furst.Operation()
-        protoOperation.Left <- mapExpr typeEnv operation.Left
+        protoOperation.Left <- mapExpr structs typeEnv operation.Left
         protoOperation.Op <- mapOperator operation.Operator
-        protoOperation.Right <- mapExpr typeEnv operation.Right
+        protoOperation.Right <- mapExpr structs typeEnv operation.Right
         protoExpr.Operation <- protoOperation
-        protoExpr.ResolvedType <- mapType (resolveExprType typeEnv expr)
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
 
     | IdentifierExpression name ->
         protoExpr.Identifier <- name
-        protoExpr.ResolvedType <- mapType (resolveExprType typeEnv expr)
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
 
     | LiteralExpression lit ->
         let protoLiteral = Furst.LiteralValue()
@@ -107,7 +119,7 @@ let rec private mapExpr (typeEnv: Map<string, TypeDefinitions>) (expr: Expressio
 
     | NegateExpression inner ->
         // Emit as: 0 - inner
-        let innerType = resolveExprType typeEnv inner
+        let innerType = resolveExprType structs typeEnv inner
         let protoOperation = Furst.Operation()
         let zeroLit = Furst.LiteralValue()
         match innerType with
@@ -118,9 +130,27 @@ let rec private mapExpr (typeEnv: Map<string, TypeDefinitions>) (expr: Expressio
         zeroExpr.ResolvedType <- mapType innerType
         protoOperation.Left <- zeroExpr
         protoOperation.Op <- Furst.Operator.OpSubtract
-        protoOperation.Right <- mapExpr typeEnv inner
+        protoOperation.Right <- mapExpr structs typeEnv inner
         protoExpr.Operation <- protoOperation
         protoExpr.ResolvedType <- mapType innerType
+
+    | StructConstructExpression construct ->
+        let protoConstruct = Furst.StructConstruct()
+        protoConstruct.StructName <- construct.TypeName
+        for (name, value) in construct.Fields do
+            let protoField = Furst.StructFieldInit()
+            protoField.Name <- name
+            protoField.Value <- mapExpr structs typeEnv value
+            protoConstruct.Fields.Add(protoField)
+        protoExpr.StructConstruct <- protoConstruct
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
+
+    | FieldAccessExpression access ->
+        let protoAccess = Furst.FieldAccess()
+        protoAccess.Target <- mapExpr structs typeEnv access.Target
+        protoAccess.FieldName <- access.FieldName
+        protoExpr.FieldAccess <- protoAccess
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv expr)
 
     | FunctionDefinitionExpression _ ->
         protoExpr.Identifier <- "<error:unlowered-function>"
@@ -145,7 +175,7 @@ let rec private mapExpr (typeEnv: Map<string, TypeDefinitions>) (expr: Expressio
 
 // -- Top-level mapping --
 
-let private mapFunctionDef (globalTypes: Map<string, TypeDefinitions>) (functionDef: LoweredFunctionDef) : Furst.FunctionDef =
+let private mapFunctionDef (structs: StructFields) (globalTypes: Map<string, TypeDefinitions>) (functionDef: LoweredFunctionDef) : Furst.FunctionDef =
     // build local type env: global types + params + function's own return type
     let localTypes =
         functionDef.Parameters
@@ -162,7 +192,7 @@ let private mapFunctionDef (globalTypes: Map<string, TypeDefinitions>) (function
     // walk body, accumulating let binding types into env
     let mutable bodyEnv = localTypes
     for bodyExpr in functionDef.Body do
-        protoFuncDef.Body.Add(mapExpr bodyEnv bodyExpr)
+        protoFuncDef.Body.Add(mapExpr structs bodyEnv bodyExpr)
         match bodyExpr with
         | LetBindingExpression lb when lb.Type <> Inferred ->
             bodyEnv <- Map.add lb.Name lb.Type bodyEnv
@@ -199,7 +229,20 @@ let writeFso (outputPath: string) (sourceFile: string) (defs: TopLevelDef list) 
     let globalTypes =
         defs |> List.fold (fun m def ->
             match def with
-            | TopFunction fn -> Map.add fn.Name fn.ReturnType m
+            | TopFunction fn ->
+                let (ModulePath parts) = fn.ModulePath
+                m
+                |> Map.add fn.Name fn.ReturnType
+                |> Map.add (String.Join(".", parts @ [ fn.Name ])) fn.ReturnType
+            | _ -> m
+        ) Map.empty
+
+    let structs : StructFields =
+        defs |> List.fold (fun m def ->
+            match def with
+            | TopStruct s ->
+                let (ModulePath parts) = s.ModulePath
+                Map.add (String.Join(".", parts @ [ s.Name ])) s.Fields m
             | _ -> m
         ) Map.empty
 
@@ -212,7 +255,7 @@ let writeFso (outputPath: string) (sourceFile: string) (defs: TopLevelDef list) 
         | _ ->
             let topLevel = Furst.TopLevel()
             match def with
-            | TopFunction functionDef -> topLevel.Function <- mapFunctionDef globalTypes functionDef
+            | TopFunction functionDef -> topLevel.Function <- mapFunctionDef structs globalTypes functionDef
             | TopStruct structDef -> topLevel.StructDef <- mapStructDef structDef
             | TopOpen _ -> ()
             furstModule.Definitions.Add(topLevel)

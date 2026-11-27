@@ -78,6 +78,13 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
         | NegateExpression inner ->
             NegateExpression (liftExpr parentName outerParams inner)
 
+        | StructConstructExpression construct ->
+            let fields = construct.Fields |> List.map (fun (name, value) -> name, liftExpr parentName outerParams value)
+            StructConstructExpression { construct with Fields = fields }
+
+        | FieldAccessExpression access ->
+            FieldAccessExpression { access with Target = liftExpr parentName outerParams access.Target }
+
         | other -> other
 
     and collectIdents (exprs: Expression list) : Set<string> =
@@ -98,6 +105,10 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
             | NegateExpression inner ->
                 collectIdents [ inner ] |> Set.union acc
             | LiteralExpression _ -> acc
+            | StructConstructExpression construct ->
+                collectIdents (construct.Fields |> List.map snd) |> Set.union acc
+            | FieldAccessExpression access ->
+                collectIdents [ access.Target ] |> Set.union acc
             | StructExpression _ -> acc
             | ModuleDeclaration _ -> acc
             | LibDeclaration _ -> acc

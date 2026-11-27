@@ -60,6 +60,8 @@ message Expression {
     Operation operation = 3;
     string identifier = 4;
     LiteralValue literal = 5;
+    StructConstruct struct_construct = 12;
+    FieldAccess field_access = 13;
   }
   TypeRef resolved_type = 10;
   SourceLocation location = 11;
@@ -80,6 +82,22 @@ message Operation {
   Expression left = 1;
   Operator op = 2;
   Expression right = 3;
+}
+
+message StructFieldInit {
+  string name = 1;
+  Expression value = 2;
+}
+
+// Fields in source order; struct_name is fully qualified
+message StructConstruct {
+  string struct_name = 1;
+  repeated StructFieldInit fields = 2;
+}
+
+message FieldAccess {
+  Expression target = 1;
+  string field_name = 2;
 }
 
 // -- Top-level definitions (flat, no nesting) --
