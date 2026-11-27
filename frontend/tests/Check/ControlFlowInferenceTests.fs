@@ -124,6 +124,48 @@ let f (n: i64) =
     | [ { Expr = IfExpression { Then = [ { Expr = LetBindingExpression binding }; _ ] } } ] -> Assert.Equal(I64, binding.Type)
     | other -> Assert.Fail($"unexpected body {other}")
 
+[<Fact>]
+let ``Same let name in sibling branches keeps each branch's type`` () =
+    let source = """
+let f (c: bool) =
+  if c then
+    let v = 1.5
+    i32 v
+  else
+    let v = 2
+    v
+"""
+    let fn = compileOk source |> functionNamed "f"
+    match fn.Body with
+    | [ { Expr = IfExpression { Then = [ { Expr = LetBindingExpression thenLet }; _ ]; Else = [ { Expr = LetBindingExpression elseLet }; _ ] } } ] ->
+        Assert.Equal(Double, thenLet.Type)
+        Assert.Equal(I32, elseLet.Type)
+    | other -> Assert.Fail($"unexpected body {other}")
+
+[<Fact>]
+let ``Same let name in sibling nested branches keeps each type`` () =
+    let source = """
+let f (c: bool) (d: bool) =
+  if c then
+    if d then
+      let v = 1L
+      i32 v
+    else
+      let v = 2uy
+      i32 v
+  else
+    let v = true
+    if v then 3 else 4
+"""
+    let lets =
+        let rec collect (node: ExpressionNode) =
+            match node.Expr with
+            | LetBindingExpression binding -> [ binding.Type ]
+            | expr -> children expr |> List.collect collect
+        (compileOk source |> functionNamed "f").Body |> List.collect collect
+    Assert.Equal<TypeDefinitions list>([ I64; U8; Bool ], lets)
+
+
 // -- let rec --
 
 [<Fact>]

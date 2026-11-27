@@ -206,3 +206,20 @@ let main args =
 """
     // 12 + 9 + 9
     Assert.Equal(30, result.ExitCode)
+
+[<Fact>]
+let ``Same let name with different types in sibling branches`` () =
+    let result = run """
+let pick (c: bool) =
+  if c then
+    let v = 2.75
+    i32 (v * 2.0)
+  else
+    let v = 7
+    v
+
+let main args =
+  pick true + pick false
+"""
+    // 5 + 7
+    Assert.Equal(12, result.ExitCode)

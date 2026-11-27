@@ -11,10 +11,12 @@ let private convertType (context: string) (inferType: TypeInference.InferType) :
     | Error msg -> Error $"in '{context}': {msg}"
 
 /// Type map: function/binding name → (param types, return type)
-/// Body type map: function name → (local binding name → type)
+/// Body type map: function name → (name visible in its body → type), for captured variables
+/// Let types: each let binding's type, keyed by the binding's location
 type InferResult = {
     TypeMap: Map<string, TypeDefinitions list * TypeDefinitions>
     BodyTypes: Map<string, Map<string, TypeDefinitions>>
+    LetTypes: Map<SourceLocation, TypeDefinitions>
 }
 
 /// Convert local env to TypeDefinitions map, ignoring unconvertible entries
@@ -165,6 +167,17 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (nodes: 
             result
         ) (Ok ([], TypeInference.emptySubst, Map.empty))
 
+    let boundLets = TypeInference.takeLetTypes ()
+    let letTypes (globalSubst: TypeInference.Substitution) =
+        boundLets |> List.fold (fun acc (location, inferType) ->
+            match acc with
+            | Error _ -> acc
+            | Ok types ->
+                TypeInference.applySubst globalSubst inferType
+                |> convertType "let binding"
+                |> Result.map (fun typeDef -> Map.add location typeDef types)
+        ) (Ok Map.empty)
+
     let deferredError (globalSubst: TypeInference.Substitution) =
         deferredChecks
         |> Seq.tryPick (fun deferred ->
@@ -206,16 +219,16 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (nodes: 
                                     BodyTypes = Map.add name bodyTypes result.BodyTypes
                             }
                             Ok result'
-        ) (Ok { TypeMap = Map.empty; BodyTypes = Map.empty })
+        ) (letTypes globalSubst |> Result.map (fun lets -> { TypeMap = Map.empty; BodyTypes = Map.empty; LetTypes = lets }))
 
-/// Update let binding types in expression bodies using body type map
-let rec private applyBodyTypes (bodyTypes: Map<string, TypeDefinitions>) (node: ExpressionNode) : ExpressionNode =
+/// Set each let binding's type from its own inferred type
+let rec private applyLetTypes (letTypes: Map<SourceLocation, TypeDefinitions>) (node: ExpressionNode) : ExpressionNode =
     let expr =
         match node.Expr with
         | LetBindingExpression lb ->
-            let newType = Map.tryFind lb.Name bodyTypes |> Option.defaultValue lb.Type
-            LetBindingExpression { lb with Type = newType; Value = applyBodyTypes bodyTypes lb.Value }
-        | other -> mapChildren (applyBodyTypes bodyTypes) other
+            let newType = Map.tryFind node.Location letTypes |> Option.defaultValue lb.Type
+            LetBindingExpression { lb with Type = newType; Value = applyLetTypes letTypes lb.Value }
+        | other -> mapChildren (applyLetTypes letTypes) other
     { node with Expr = expr }
 
 /// Apply inferred types to a list of lowered definitions.
@@ -238,7 +251,7 @@ let private applyInferredTypes (result: InferResult) (defs: TopLevelDef list) : 
                             if index < capturedCount then
                                 { param with Type = Map.tryFind param.Name bodyTypes |> Option.defaultValue param.Type }
                             else { param with Type = paramTypes[index - capturedCount] })
-                let updatedBody = functionDef.Body |> List.map (applyBodyTypes bodyTypes)
+                let updatedBody = functionDef.Body |> List.map (applyLetTypes result.LetTypes)
                 TopFunction { functionDef with ReturnType = returnType; Parameters = updatedParams; Body = updatedBody }
             | None -> def
         | TopStruct _ | TopOpen _ -> def

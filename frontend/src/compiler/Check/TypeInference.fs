@@ -222,13 +222,20 @@ type NestedFunction = {
 
 let private nestedFunctions = new System.Threading.ThreadLocal<NestedFunction list>(fun () -> [])
 let private enclosingFunction = new System.Threading.ThreadLocal<string>(fun () -> "")
-let private boundLets = new System.Threading.ThreadLocal<(string * InferType) list>(fun () -> [])
+/// Type of each let binding, keyed by the binding's location (unique per binding)
+let private boundLets = new System.Threading.ThreadLocal<(SourceLocation * InferType) list>(fun () -> [])
 
 let resetVars () =
     nextVar.Value <- 0
     deferred.Value <- []
     nestedFunctions.Value <- []
     boundLets.Value <- []
+
+/// Remove and return the let binding types inferred since the last call
+let takeLetTypes () : (SourceLocation * InferType) list =
+    let found = boundLets.Value
+    boundLets.Value <- []
+    found
 
 /// Remove and return nested functions inferred since the last call
 let takeNestedFunctions () : NestedFunction list =
@@ -673,7 +680,7 @@ and inferBody (structs: StructEnv) (env: TypeEnv) (body: ExpressionNode list) : 
             | Ok (valueType, valueSubst) ->
                 let subst' = composeSubst valueSubst subst
                 let valueType' = applySubst subst' valueType
-                boundLets.Value <- (letBinding.Name, valueType') :: boundLets.Value
+                boundLets.Value <- (expr.Location, valueType') :: boundLets.Value
                 loop rest valueType' subst' (Map.add letBinding.Name valueType' env')
         | expr :: rest ->
             match infer structs env' expr with
@@ -740,14 +747,11 @@ and inferFunction (structs: StructEnv) (env: TypeEnv) (loweredName: string) (det
         List.zip paramNames paramTypes
         |> List.fold (fun acc (name, inferType) -> Map.add name inferType acc) env
 
-    let previousOwner, previousLets = enclosingFunction.Value, boundLets.Value
+    let previousOwner = enclosingFunction.Value
     enclosingFunction.Value <- loweredName
-    boundLets.Value <- []
     let (BodyExpression bodyExprs) = details.Body
     let bodyResult = inferBody structs localEnv bodyExprs
-    let lets = boundLets.Value
     enclosingFunction.Value <- previousOwner
-    boundLets.Value <- previousLets
 
     let annotatedResult =
         bodyResult
@@ -762,10 +766,7 @@ and inferFunction (structs: StructEnv) (env: TypeEnv) (loweredName: string) (det
     | Ok (returnType, subst, localEnv) ->
         let resolvedParams = paramTypes |> List.map (applySubst subst)
         let fnType = TFun (resolvedParams, returnType)
-        // lets inside `if` branches go out of scope, but lowering still needs their types
-        let withBranchLets =
-            lets |> List.fold (fun acc (name, t) -> if Map.containsKey name acc then acc else Map.add name t acc) localEnv
-        let resolvedEnv = withBranchLets |> Map.map (fun _ t -> applySubst subst t)
+        let resolvedEnv = localEnv |> Map.map (fun _ t -> applySubst subst t)
         Result.Ok (fnType, subst, resolvedEnv)
 
 // -- Convert between TypeDefinitions and InferType --
