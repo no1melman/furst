@@ -114,6 +114,7 @@
                 cd "''${root}/backend"
                 cmake -B build -G Ninja && cmake --build build
                 cp build/furstc "''${root}/build/furstc"
+                cp build/libfurst_rt.a "''${root}/build/libfurst_rt.a"
                 cd "''${root}"
 
                 echo "==> Publishing furstp..."

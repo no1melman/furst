@@ -64,10 +64,13 @@ let lessGreaterSymbolTokenParser : Parser<_> = withPosition (pstring "<>" >>% Le
 let lessEqualSymbolTokenParser : Parser<_> = withPosition (pstring "<=" >>% LessEqual)
 let greaterEqualSymbolTokenParser : Parser<_> = withPosition (pstring ">=" >>% GreaterEqual)
 let typeChoicesTokenParser : Parser<_> =
-    withPosition (wordParser |>> fun word ->
-        match tryPrimitiveType word with
-        | Some primitive -> TypeDefinition primitive
-        | None -> TypeDefinition (UserDefined word))
+    withPosition (sepBy1 wordParser (pchar '.') |>> fun parts ->
+        match parts with
+        | [ word ] ->
+            match tryPrimitiveType word with
+            | Some primitive -> TypeDefinition primitive
+            | None -> TypeDefinition (UserDefined word)
+        | _ -> TypeDefinition (UserDefined (String.concat "." parts)))
 let typeIdentifierTokenParser : Parser<_> = withPosition (pchar ':' >>% TypeIdentifier)
 
 let isOperatorSymbolChar c = c = '|' || c = '>' || c = '<' || c = '+' || c = '-' || c = '*'

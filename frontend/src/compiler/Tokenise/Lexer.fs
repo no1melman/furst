@@ -164,8 +164,29 @@ let tokenParser =
 
 let (<!>) (p: Parser<_,_>) _label : Parser<_,_> = p
 
+/// Newlines inside `{ }` separate fields, so they lex as `;`.
+let private braceLineBreakParser : Parser<TokenWithMetadata> =
+  withPosition (many1 (attempt (pManyWhitespace >>. newline)) >>. pManyWhitespace >>% SemiColonTerminator)
+
+let braceGroupParser, private braceGroupParserRef = createParserForwardedToRef<TokenWithMetadata list, BlockScopeParserState> ()
+
+braceGroupParserRef.Value <-
+  let item =
+    choice [
+      braceLineBreakParser |>> List.singleton
+      braceGroupParser .>> pManyWhitespace
+      notFollowedBy (pchar '}') >>. tokenParser .>> pManyWhitespace |>> List.singleton
+    ]
+  pipe3
+    (openBracesTokenParser .>> pManyWhitespace)
+    (many item)
+    (closedBracesTokenParser <?> "Expecting '}'")
+    (fun openB inner closeB -> [ openB; yield! List.collect id inner; closeB ])
+
 let pPotentialExpr =
-  (attempt letBlockParser <!> "let block") <|> (tokenParser |>> List.singleton <!> "Token parser")
+  (attempt letBlockParser <!> "let block")
+  <|> braceGroupParser
+  <|> (tokenParser |>> List.singleton <!> "Token parser")
 
 let alwaysSome _ : TokenWithMetadata list option =
   Some []

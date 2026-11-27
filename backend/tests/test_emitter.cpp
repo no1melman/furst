@@ -296,10 +296,11 @@ TEST(Emitter, NotFlipsI1) {
     EXPECT_TRUE(contains(ir, "xor i1 %a, true")) << ir;
 }
 
-TEST(Emitter, IntegerDivisionChecksForZeroAndTraps) {
+TEST(Emitter, IntegerDivisionChecksForZeroAndPanics) {
     auto ir = compile_ir("tests/fixtures/div_ops.fso");
     EXPECT_TRUE(contains(ir, "icmp eq i32 %b, 0")) << ir;
-    EXPECT_TRUE(contains(ir, "call void @llvm.trap()")) << ir;
+    EXPECT_TRUE(contains(ir, "call void @furst_panic(ptr @furst.panic.msg")) << ir;
+    EXPECT_TRUE(contains(ir, "c\"division by zero\\00\"")) << ir;
     EXPECT_TRUE(contains(ir, "sdiv i32 %a, %safedivisor")) << ir;
     EXPECT_TRUE(contains(ir, "srem i64 %a, %safedivisor")) << ir;
     EXPECT_TRUE(contains(ir, "udiv i16 %a, %b")) << ir;
@@ -316,7 +317,7 @@ TEST(Emitter, FloatDivisionHasNoZeroCheck) {
     auto ir = compile_ir("tests/fixtures/div_ops.fso");
     auto fn = ir.substr(ir.find("define double @divFloat"));
     EXPECT_TRUE(contains(fn, "fdiv double %a, %b")) << fn;
-    EXPECT_FALSE(contains(fn.substr(0, fn.find('}')), "llvm.trap")) << fn;
+    EXPECT_FALSE(contains(fn.substr(0, fn.find('}')), "furst_panic")) << fn;
 }
 
 TEST(Emitter, SizedLiteralsUseTheirWidth) {
@@ -371,4 +372,56 @@ TEST(Emitter, CharLiteralsAreI32ScalarValues) {
     EXPECT_TRUE(contains(ir, "ret i32 97")) << ir;
     EXPECT_TRUE(contains(ir, "ret i32 128512")) << ir;
     EXPECT_TRUE(contains(ir, "ret i32 10")) << ir;
+}
+
+// -- Structs --
+
+TEST(Emitter, StructDefinitionEmitsNamedType) {
+    auto result = furst::compile("tests/fixtures/struct_basic.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("%Point = type { i32, i32 }") != std::string::npos) << result.ir;
+}
+
+TEST(Emitter, StructTypeNameIsModuleQualified) {
+    auto result = furst::compile("tests/fixtures/struct_module.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("%Geo.Point = type { i32, i32 }") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("define %Geo.Point @Geo__origin(i32 %n)") != std::string::npos)
+        << result.ir;
+}
+
+TEST(Emitter, StructConstructionAllocasAndStoresViaGep) {
+    auto result = furst::compile("tests/fixtures/struct_basic.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("alloca %Point") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("getelementptr inbounds nuw %Point, ptr %structtmp, i32 0, i32 1") !=
+                std::string::npos)
+        << result.ir;
+    EXPECT_TRUE(result.ir.find("store i32 %b, ptr %y.ptr") != std::string::npos) << result.ir;
+}
+
+TEST(Emitter, StructReturnedByValue) {
+    auto result = furst::compile("tests/fixtures/struct_basic.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("define %Point @make(i32 %a, i32 %b)") != std::string::npos)
+        << result.ir;
+    EXPECT_TRUE(result.ir.find("ret %Point %structval") != std::string::npos) << result.ir;
+}
+
+TEST(Emitter, StructParamFieldAccessUsesExtractValue) {
+    auto result = furst::compile("tests/fixtures/struct_basic.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("define i32 @sum(%Point %p)") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("extractvalue %Point %p, 1") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("call i32 @sum(%Point") != std::string::npos) << result.ir;
+}
+
+TEST(Emitter, NestedStructFieldAccessChainsGeps) {
+    auto result = furst::compile("tests/fixtures/struct_nested.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("%Segment = type { %Point, %Point }") != std::string::npos)
+        << result.ir;
+    EXPECT_TRUE(result.ir.find("getelementptr inbounds nuw %Point, ptr %start.ptr") !=
+                std::string::npos)
+        << result.ir;
 }

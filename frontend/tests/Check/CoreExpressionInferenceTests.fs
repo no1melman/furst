@@ -113,3 +113,40 @@ let ``Comparing chars is allowed`` () =
 [<Fact>]
 let ``Entry point returning bool is an error`` () =
     Assert.Contains("must return i32", typeError "let main args =\n  1 < 2\n")
+
+let private mainBody (defs: TopLevelDef list) = (functionNamed "main" defs).Body |> List.last
+
+[<Fact>]
+let ``User definition in the same file shadows a conversion`` () =
+    match compile "let double x =\n  x + x\n\nlet main args =\n  double 21\n" with
+    | Ok defs ->
+        match mainBody defs with
+        | Ast.FunctionCallExpression call -> Assert.EndsWith("double", call.FunctionName)
+        | other -> Assert.Fail($"expected call, got {other}")
+    | Error e -> Assert.Fail(e)
+
+[<Fact>]
+let ``User definition in an opened module shadows a conversion`` () =
+    let result =
+        compileSource [
+            "math.fu", "mod Math\n\nlet double x =\n  x + x\n"
+            "main.fu", "open Math\n\nlet main args =\n  double 21\n" ]
+    match result with
+    | Ok defs ->
+        match mainBody defs with
+        | Ast.FunctionCallExpression call -> Assert.Equal("Math.double", call.FunctionName)
+        | other -> Assert.Fail($"expected call, got {other}")
+    | Error e -> Assert.Fail(e)
+
+[<Fact>]
+let ``Definition in a module that is not opened leaves the conversion alone`` () =
+    let result =
+        compileSource [
+            "math.fu", "mod Math\n\nlet double x =\n  x + x\n"
+            "main.fu", "let main args =\n  i32 (double 21)\n" ]
+    match result with
+    | Ok defs ->
+        match mainBody defs with
+        | Ast.ConversionExpression (I32, Ast.ConversionExpression (Double, _)) -> ()
+        | other -> Assert.Fail($"expected nested conversions, got {other}")
+    | Error e -> Assert.Fail(e)

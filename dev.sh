@@ -37,6 +37,7 @@ publish() {
     echo "==> Building backend (furstc)..."
     cmake -B build -G Ninja && cmake --build build
     cp build/furstc "${ROOT}/build/furstc"
+    cp build/libfurst_rt.a "${ROOT}/build/libfurst_rt.a"
 
     echo "==> Publishing furstp..."
     dotnet publish "${ROOT}/frontend/src/furstp/Furst.Furstp.fsproj" \
@@ -53,6 +54,7 @@ publish() {
     echo "  build/furst    — furst CLI (build, run, new, ...)"
     echo "  build/furstp   — frontend compiler (.fu -> .fso)"
     echo "  build/furstc   — backend compiler (.fso -> native)"
+    echo "  build/libfurst_rt.a — runtime linked into executables"
 }
 
 # Frontend commands

@@ -15,13 +15,25 @@
 #include <llvm/TargetParser/Host.h>
 
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <unordered_map>
+#include <vector>
 
 namespace furst {
 
 using NamedValues = std::unordered_map<std::string, llvm::Value*>;
 using NameMap = std::unordered_map<std::string, std::string>;
+
+static constexpr auto entry_name = "main";
+
+struct StructInfo {
+    llvm::StructType* type = nullptr;
+    std::vector<std::string> field_names;
+};
+
+// Keyed by fully qualified struct name, which is also the LLVM struct type name
+using StructRegistry = std::unordered_map<std::string, StructInfo>;
 
 // Debug info context passed through emission functions
 struct DebugCtx {
@@ -63,7 +75,9 @@ static bool is_unsigned(const ast::TypeRef& type_ref) {
     }
 }
 
-static llvm::Type* resolve_type(llvm::LLVMContext& ctx, const ast::TypeRef& type_ref) {
+// Returns nullptr for an unknown user-defined type
+static llvm::Type* resolve_type(llvm::LLVMContext& ctx, const StructRegistry& structs,
+                                const ast::TypeRef& type_ref) {
     if (std::holds_alternative<ast::BuiltinKind>(type_ref)) {
         switch (std::get<ast::BuiltinKind>(type_ref)) {
         case ast::BuiltinKind::I32:
@@ -91,8 +105,26 @@ static llvm::Type* resolve_type(llvm::LLVMContext& ctx, const ast::TypeRef& type
             return llvm::PointerType::getUnqual(llvm::Type::getInt8Ty(ctx));
         }
     }
-    // User-defined types not yet supported
-    return llvm::Type::getInt32Ty(ctx);
+    auto it = structs.find(std::get<std::string>(type_ref));
+    return it != structs.end() ? it->second.type : nullptr;
+}
+
+static const StructInfo* struct_info_for(const StructRegistry& structs, llvm::Type* type) {
+    auto* struct_type = llvm::dyn_cast<llvm::StructType>(type);
+    if (struct_type == nullptr || !struct_type->hasName()) {
+        return nullptr;
+    }
+    auto it = structs.find(struct_type->getName().str());
+    return it != structs.end() ? &it->second : nullptr;
+}
+
+static std::optional<unsigned> field_index(const StructInfo& info, const std::string& field) {
+    for (size_t i = 0; i < info.field_names.size(); ++i) {
+        if (info.field_names[i] == field) {
+            return static_cast<unsigned>(i);
+        }
+    }
+    return std::nullopt;
 }
 
 static std::string llvm_type_name(const llvm::Type* type) {
@@ -114,6 +146,10 @@ static std::string llvm_type_name(const llvm::Type* type) {
     if (type->isVoidTy()) {
         return "void";
     }
+    if (const auto* struct_type = llvm::dyn_cast<llvm::StructType>(type);
+        struct_type != nullptr && struct_type->hasName()) {
+        return struct_type->getName().str();
+    }
     std::string raw;
     llvm::raw_string_ostream os(raw);
     type->print(os);
@@ -129,12 +165,12 @@ static std::string llvm_type_name(const llvm::Type* type) {
 // Forward declaration — mutually recursive with emit_operation and emit_let_binding
 static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                     NamedValues& names, const DebugCtx& dbg,
-                                    const NameMap& name_map, const ast::Expression& expr,
-                                    std::optional<CompileError>* err);
+                                    const NameMap& name_map, const StructRegistry& structs,
+                                    const ast::Expression& expr, std::optional<CompileError>* err);
 
-static llvm::Value* emit_literal(llvm::IRBuilder<>& builder, const ast::LiteralValue& lit,
-                                 const ast::TypeRef& resolved_type) {
-    auto* type = resolve_type(builder.getContext(), resolved_type);
+static llvm::Value* emit_literal(llvm::IRBuilder<>& builder, const StructRegistry& structs,
+                                 const ast::LiteralValue& lit, const ast::TypeRef& resolved_type) {
+    auto* type = resolve_type(builder.getContext(), structs, resolved_type);
     return std::visit(
         [&](const auto& value) -> llvm::Value* {
             using T = std::decay_t<decltype(value)>;
@@ -164,31 +200,47 @@ static llvm::Value* emit_literal(llvm::IRBuilder<>& builder, const ast::LiteralV
         lit);
 }
 
-// Division by zero traps until the runtime exists; Epic 12 swaps this for furst_panic.
-static void emit_division_by_zero_check(llvm::IRBuilder<>& builder, llvm::Value* divisor) {
+// Expressions from the frontend may lack a location; fall back to the enclosing debug location.
+static ast::SourceLocation panic_location(const llvm::IRBuilder<>& builder,
+                                          const ast::SourceLocation& loc) {
+    if (loc.start_line != 0) {
+        return loc;
+    }
+    const auto& debug_loc = builder.getCurrentDebugLocation();
+    if (!debug_loc) {
+        return loc;
+    }
+    return ast::SourceLocation{
+        .start_line = debug_loc.getLine(),
+        .start_col = debug_loc.getCol(),
+    };
+}
+
+static void emit_division_by_zero_check(llvm::IRBuilder<>& builder, llvm::Value* divisor,
+                                        const ast::SourceLocation& loc) {
     auto& ctx = builder.getContext();
     auto* fn = builder.GetInsertBlock()->getParent();
     auto* is_zero =
         builder.CreateICmpEQ(divisor, llvm::ConstantInt::get(divisor->getType(), 0), "divzero");
-    auto* trap_bb = llvm::BasicBlock::Create(ctx, "div.zero", fn);
+    auto* panic_bb = llvm::BasicBlock::Create(ctx, "div.zero", fn);
     auto* ok_bb = llvm::BasicBlock::Create(ctx, "div.ok", fn);
-    builder.CreateCondBr(is_zero, trap_bb, ok_bb);
+    builder.CreateCondBr(is_zero, panic_bb, ok_bb);
 
-    builder.SetInsertPoint(trap_bb);
-    builder.CreateIntrinsic(llvm::Intrinsic::trap, {}, {});
-    builder.CreateUnreachable();
+    builder.SetInsertPoint(panic_bb);
+    emit_panic(builder, "division by zero", panic_location(builder, loc));
 
     builder.SetInsertPoint(ok_bb);
 }
 
 static llvm::Value* emit_division(llvm::IRBuilder<>& builder, llvm::Value* lhs, llvm::Value* rhs,
-                                  bool is_fp, bool is_unsigned_type, bool is_remainder) {
+                                  bool is_fp, bool is_unsigned_type, bool is_remainder,
+                                  const ast::SourceLocation& loc) {
     if (is_fp) {
         return is_remainder ? builder.CreateFRem(lhs, rhs, "fremtmp")
                             : builder.CreateFDiv(lhs, rhs, "fdivtmp");
     }
 
-    emit_division_by_zero_check(builder, rhs);
+    emit_division_by_zero_check(builder, rhs, loc);
 
     if (is_unsigned_type) {
         return is_remainder ? builder.CreateURem(lhs, rhs, "remtmp")
@@ -261,10 +313,10 @@ static llvm::Value* emit_shift(llvm::IRBuilder<>& builder, ast::Operator op, llv
 
 static llvm::Value* emit_short_circuit(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                        NamedValues& names, const DebugCtx& dbg,
-                                       const NameMap& name_map, const ast::Operation& op,
-                                       std::optional<CompileError>* err) {
+                                       const NameMap& name_map, const StructRegistry& structs,
+                                       const ast::Operation& op, std::optional<CompileError>* err) {
     auto is_and = op.op == ast::Operator::And;
-    auto* lhs = emit_expression(builder, mod, names, dbg, name_map, op.left, err);
+    auto* lhs = emit_expression(builder, mod, names, dbg, name_map, structs, op.left, err);
     if (lhs == nullptr) {
         return nullptr;
     }
@@ -291,7 +343,7 @@ static llvm::Value* emit_short_circuit(llvm::IRBuilder<>& builder, llvm::Module&
     }
 
     builder.SetInsertPoint(rhs_bb);
-    auto* rhs = emit_expression(builder, mod, names, dbg, name_map, op.right, err);
+    auto* rhs = emit_expression(builder, mod, names, dbg, name_map, structs, op.right, err);
     if (rhs == nullptr) {
         return nullptr;
     }
@@ -317,13 +369,15 @@ static llvm::Value* emit_short_circuit(llvm::IRBuilder<>& builder, llvm::Module&
 
 static llvm::Value* emit_operation(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                    NamedValues& names, const DebugCtx& dbg, const NameMap& name_map,
-                                   const ast::Operation& op, std::optional<CompileError>* err) {
+                                   const StructRegistry& structs, const ast::Operation& op,
+                                   const ast::SourceLocation& loc,
+                                   std::optional<CompileError>* err) {
     if (op.op == ast::Operator::And || op.op == ast::Operator::Or) {
-        return emit_short_circuit(builder, mod, names, dbg, name_map, op, err);
+        return emit_short_circuit(builder, mod, names, dbg, name_map, structs, op, err);
     }
 
-    auto* lhs = emit_expression(builder, mod, names, dbg, name_map, op.left, err);
-    auto* rhs = emit_expression(builder, mod, names, dbg, name_map, op.right, err);
+    auto* lhs = emit_expression(builder, mod, names, dbg, name_map, structs, op.left, err);
+    auto* rhs = emit_expression(builder, mod, names, dbg, name_map, structs, op.right, err);
 
     if (lhs == nullptr || rhs == nullptr) {
         return nullptr;
@@ -357,7 +411,7 @@ static llvm::Value* emit_operation(llvm::IRBuilder<>& builder, llvm::Module& mod
     case ast::Operator::Divide:
     case ast::Operator::Remainder:
         return emit_division(builder, lhs, rhs, is_fp, unsigned_operands,
-                             op.op == ast::Operator::Remainder);
+                             op.op == ast::Operator::Remainder, loc);
     case ast::Operator::Eq:
     case ast::Operator::Ne:
     case ast::Operator::Lt:
@@ -384,8 +438,10 @@ static llvm::Value* emit_operation(llvm::IRBuilder<>& builder, llvm::Module& mod
 
 static llvm::Value* emit_unary(llvm::IRBuilder<>& builder, llvm::Module& mod, NamedValues& names,
                                const DebugCtx& dbg, const NameMap& name_map,
-                               const ast::UnaryOperation& unary, std::optional<CompileError>* err) {
-    auto* operand = emit_expression(builder, mod, names, dbg, name_map, unary.operand, err);
+                               const StructRegistry& structs, const ast::UnaryOperation& unary,
+                               std::optional<CompileError>* err) {
+    auto* operand =
+        emit_expression(builder, mod, names, dbg, name_map, structs, unary.operand, err);
     if (operand == nullptr) {
         return nullptr;
     }
@@ -405,15 +461,17 @@ static llvm::Value* emit_unary(llvm::IRBuilder<>& builder, llvm::Module& mod, Na
 // Integer casts extend by the source's signedness; float -> int saturates (fpto[su]i.sat).
 static llvm::Value* emit_conversion(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                     NamedValues& names, const DebugCtx& dbg,
-                                    const NameMap& name_map, const ast::Conversion& conversion,
+                                    const NameMap& name_map, const StructRegistry& structs,
+                                    const ast::Conversion& conversion,
                                     std::optional<CompileError>* err) {
-    auto* value = emit_expression(builder, mod, names, dbg, name_map, conversion.operand, err);
+    auto* value =
+        emit_expression(builder, mod, names, dbg, name_map, structs, conversion.operand, err);
     if (value == nullptr) {
         return nullptr;
     }
 
     auto* source = value->getType();
-    auto* target = resolve_type(builder.getContext(), conversion.target);
+    auto* target = resolve_type(builder.getContext(), structs, conversion.target);
     auto source_unsigned = is_unsigned(conversion.operand.resolved_type);
     auto target_unsigned = is_unsigned(conversion.target);
 
@@ -444,9 +502,10 @@ static llvm::Value* emit_conversion(llvm::IRBuilder<>& builder, llvm::Module& mo
 
 static llvm::Value* emit_let_binding(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                      NamedValues& names, const DebugCtx& dbg,
-                                     const NameMap& name_map, const ast::LetBinding& binding,
+                                     const NameMap& name_map, const StructRegistry& structs,
+                                     const ast::LetBinding& binding,
                                      std::optional<CompileError>* err) {
-    auto* val = emit_expression(builder, mod, names, dbg, name_map, binding.value, err);
+    auto* val = emit_expression(builder, mod, names, dbg, name_map, structs, binding.value, err);
     if (val == nullptr) {
         return nullptr;
     }
@@ -461,10 +520,177 @@ static llvm::Value* emit_let_binding(llvm::IRBuilder<>& builder, llvm::Module& m
     return nullptr;
 }
 
+static llvm::Value* emit_struct_construct(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                          NamedValues& names, const DebugCtx& dbg,
+                                          const NameMap& name_map, const StructRegistry& structs,
+                                          const ast::StructConstruct& construct,
+                                          const ast::SourceLocation& loc,
+                                          std::optional<CompileError>* err) {
+    auto it = structs.find(construct.struct_name);
+    if (it == structs.end()) {
+        *err = UnsupportedExpression{
+            .context = "struct construction",
+            .detail = "unknown struct type " + construct.struct_name,
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return nullptr;
+    }
+    const auto& info = it->second;
+    if (construct.fields.size() != info.field_names.size()) {
+        *err = TypeMismatch{
+            .context = construct.struct_name + " construction",
+            .expected = std::to_string(info.field_names.size()) + " fields",
+            .actual = std::to_string(construct.fields.size()) + " fields",
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return nullptr;
+    }
+
+    auto* storage = builder.CreateAlloca(info.type, nullptr, "structtmp");
+    for (const auto& field : construct.fields) {
+        auto index = field_index(info, field.name);
+        if (!index.has_value()) {
+            *err = UnsupportedExpression{
+                .context = construct.struct_name + " construction",
+                .detail = "unknown field " + field.name,
+                .line = loc.start_line,
+                .col = loc.start_col,
+            };
+            return nullptr;
+        }
+        auto* val = emit_expression(builder, mod, names, dbg, name_map, structs, field.value, err);
+        if (val == nullptr) {
+            return nullptr;
+        }
+        auto* field_type = info.type->getElementType(*index);
+        if (val->getType() != field_type) {
+            *err = TypeMismatch{
+                .context = construct.struct_name + "." + field.name,
+                .expected = llvm_type_name(field_type),
+                .actual = llvm_type_name(val->getType()),
+                .line = field.value.location.start_line,
+                .col = field.value.location.start_col,
+            };
+            return nullptr;
+        }
+        auto* field_ptr = builder.CreateStructGEP(info.type, storage, *index, field.name + ".ptr");
+        builder.CreateStore(val, field_ptr);
+    }
+    return builder.CreateLoad(info.type, storage, "structval");
+}
+
+static std::optional<unsigned> lookup_field(const StructInfo& info, const std::string& field,
+                                            const ast::SourceLocation& loc,
+                                            std::optional<CompileError>* err) {
+    auto index = field_index(info, field);
+    if (!index.has_value()) {
+        *err = UnsupportedExpression{
+            .context = "field access",
+            .detail = info.type->getName().str() + " has no field " + field,
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+    }
+    return index;
+}
+
+struct StructPointer {
+    llvm::Value* ptr = nullptr;
+    const StructInfo* info = nullptr;
+};
+
+// Address of a struct held in memory (let-bound, or a field of one), so field reads become a
+// GEP + load instead of loading the whole aggregate. nullopt when the struct is only a value.
+static std::optional<StructPointer> struct_pointer(llvm::IRBuilder<>& builder, NamedValues& names,
+                                                   const StructRegistry& structs,
+                                                   const ast::Expression& expr,
+                                                   std::optional<CompileError>* err) {
+    if (!expr.kind) {
+        return std::nullopt;
+    }
+    if (const auto* name = std::get_if<std::string>(expr.kind.get())) {
+        auto it = names.find(*name);
+        if (it == names.end()) {
+            return std::nullopt;
+        }
+        auto* alloca = llvm::dyn_cast<llvm::AllocaInst>(it->second);
+        if (alloca == nullptr) {
+            return std::nullopt;
+        }
+        const auto* info = struct_info_for(structs, alloca->getAllocatedType());
+        if (info == nullptr) {
+            return std::nullopt;
+        }
+        return StructPointer{.ptr = alloca, .info = info};
+    }
+    if (const auto* access = std::get_if<ast::FieldAccess>(expr.kind.get())) {
+        auto base = struct_pointer(builder, names, structs, access->target, err);
+        if (!base.has_value()) {
+            return std::nullopt;
+        }
+        auto index = lookup_field(*base->info, access->field_name, expr.location, err);
+        if (!index.has_value()) {
+            return std::nullopt;
+        }
+        const auto* info = struct_info_for(structs, base->info->type->getElementType(*index));
+        if (info == nullptr) {
+            return std::nullopt;
+        }
+        auto* ptr = builder.CreateStructGEP(base->info->type, base->ptr, *index,
+                                            access->field_name + ".ptr");
+        return StructPointer{.ptr = ptr, .info = info};
+    }
+    return std::nullopt;
+}
+
+static llvm::Value* emit_field_access(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                      NamedValues& names, const DebugCtx& dbg,
+                                      const NameMap& name_map, const StructRegistry& structs,
+                                      const ast::FieldAccess& access,
+                                      const ast::SourceLocation& loc,
+                                      std::optional<CompileError>* err) {
+    if (auto base = struct_pointer(builder, names, structs, access.target, err)) {
+        auto index = lookup_field(*base->info, access.field_name, loc, err);
+        if (!index.has_value()) {
+            return nullptr;
+        }
+        auto* field_ptr = builder.CreateStructGEP(base->info->type, base->ptr, *index,
+                                                  access.field_name + ".ptr");
+        return builder.CreateLoad(base->info->type->getElementType(*index), field_ptr,
+                                  access.field_name);
+    }
+    if (err->has_value()) {
+        return nullptr;
+    }
+
+    auto* target = emit_expression(builder, mod, names, dbg, name_map, structs, access.target, err);
+    if (target == nullptr) {
+        return nullptr;
+    }
+    const auto* info = struct_info_for(structs, target->getType());
+    if (info == nullptr) {
+        *err = TypeMismatch{
+            .context = "field access ." + access.field_name,
+            .expected = "struct",
+            .actual = llvm_type_name(target->getType()),
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return nullptr;
+    }
+    auto index = lookup_field(*info, access.field_name, loc, err);
+    if (!index.has_value()) {
+        return nullptr;
+    }
+    return builder.CreateExtractValue(target, *index, access.field_name);
+}
+
 static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                     NamedValues& names, const DebugCtx& dbg,
-                                    const NameMap& name_map, const ast::Expression& expr,
-                                    std::optional<CompileError>* err) {
+                                    const NameMap& name_map, const StructRegistry& structs,
+                                    const ast::Expression& expr, std::optional<CompileError>* err) {
     if (!expr.kind || err->has_value()) {
         return nullptr;
     }
@@ -476,17 +702,18 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
 
     // Literal
     if (std::holds_alternative<ast::LiteralValue>(kind)) {
-        return emit_literal(builder, std::get<ast::LiteralValue>(kind), expr.resolved_type);
+        return emit_literal(builder, structs, std::get<ast::LiteralValue>(kind),
+                            expr.resolved_type);
     }
 
     if (std::holds_alternative<ast::UnaryOperation>(kind)) {
-        return emit_unary(builder, mod, names, dbg, name_map, std::get<ast::UnaryOperation>(kind),
-                          err);
+        return emit_unary(builder, mod, names, dbg, name_map, structs,
+                          std::get<ast::UnaryOperation>(kind), err);
     }
 
     if (std::holds_alternative<ast::Conversion>(kind)) {
-        return emit_conversion(builder, mod, names, dbg, name_map, std::get<ast::Conversion>(kind),
-                               err);
+        return emit_conversion(builder, mod, names, dbg, name_map, structs,
+                               std::get<ast::Conversion>(kind), err);
     }
 
     // Identifier — look up in named values
@@ -505,14 +732,24 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
 
     // Binary operation
     if (std::holds_alternative<ast::Operation>(kind)) {
-        return emit_operation(builder, mod, names, dbg, name_map, std::get<ast::Operation>(kind),
-                              err);
+        return emit_operation(builder, mod, names, dbg, name_map, structs,
+                              std::get<ast::Operation>(kind), expr.location, err);
     }
 
     // Let binding
     if (std::holds_alternative<ast::LetBinding>(kind)) {
-        return emit_let_binding(builder, mod, names, dbg, name_map, std::get<ast::LetBinding>(kind),
-                                err);
+        return emit_let_binding(builder, mod, names, dbg, name_map, structs,
+                                std::get<ast::LetBinding>(kind), err);
+    }
+
+    if (const auto* construct = std::get_if<ast::StructConstruct>(&kind)) {
+        return emit_struct_construct(builder, mod, names, dbg, name_map, structs, *construct,
+                                     expr.location, err);
+    }
+
+    if (const auto* access = std::get_if<ast::FieldAccess>(&kind)) {
+        return emit_field_access(builder, mod, names, dbg, name_map, structs, *access,
+                                 expr.location, err);
     }
 
     // Function call
@@ -544,7 +781,8 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
         auto args = std::vector<llvm::Value*>{};
         args.reserve(call.arguments.size());
         for (size_t i = 0; i < call.arguments.size(); ++i) {
-            auto* val = emit_expression(builder, mod, names, dbg, name_map, call.arguments[i], err);
+            auto* val = emit_expression(builder, mod, names, dbg, name_map, structs,
+                                        call.arguments[i], err);
             if (val == nullptr) {
                 return nullptr;
             }
@@ -581,7 +819,8 @@ static llvm::Type* type_from_string(llvm::LLVMContext& ctx, const std::string& s
         {"string", ast::BuiltinKind::String},
     };
     auto it = kinds.find(s);
-    return resolve_type(ctx, it != kinds.end() ? it->second : ast::BuiltinKind::I32);
+    return resolve_type(ctx, StructRegistry{},
+                        it != kinds.end() ? it->second : ast::BuiltinKind::I32);
 }
 
 static void declare_externals(llvm::LLVMContext& ctx, llvm::Module& mod,
@@ -636,6 +875,70 @@ static void declare_externals(llvm::LLVMContext& ctx, llvm::Module& mod,
     }
 }
 
+static CompileError unknown_type_error(const std::string& context, const ast::TypeRef& type_ref,
+                                       const ast::SourceLocation& loc) {
+    auto name = std::holds_alternative<std::string>(type_ref) ? std::get<std::string>(type_ref)
+                                                              : std::string{"<builtin>"};
+    return UnsupportedExpression{
+        .context = context,
+        .detail = "unknown type " + name,
+        .line = loc.start_line,
+        .col = loc.start_col,
+    };
+}
+
+// Two passes so a struct may hold another struct declared anywhere in the module
+static std::optional<CompileError>
+declare_structs(llvm::LLVMContext& ctx, const ast::FurstModule& module, StructRegistry& structs) {
+    auto declared = std::vector<std::pair<const ast::StructDef*, StructInfo*>>{};
+    for (const auto& def : module.definitions) {
+        const auto* sd = std::get_if<ast::StructDef>(&def);
+        if (sd == nullptr) {
+            continue;
+        }
+        auto qualified = std::string{};
+        for (const auto& part : sd->module_path) {
+            qualified += part + ".";
+        }
+        qualified += sd->name;
+        if (structs.contains(qualified)) {
+            return UnsupportedExpression{
+                .context = "struct " + qualified,
+                .detail = "duplicate struct definition",
+                .line = sd->location.start_line,
+                .col = sd->location.start_col,
+            };
+        }
+        auto field_names = std::vector<std::string>{};
+        field_names.reserve(sd->fields.size());
+        for (const auto& field : sd->fields) {
+            field_names.push_back(field.name);
+        }
+        auto& info = structs[qualified];
+        info = StructInfo{
+            .type = llvm::StructType::create(ctx, qualified),
+            .field_names = std::move(field_names),
+        };
+        declared.emplace_back(sd, &info);
+    }
+
+    for (auto& [sd, info] : declared) {
+        auto element_types = std::vector<llvm::Type*>{};
+        element_types.reserve(sd->fields.size());
+        for (const auto& field : sd->fields) {
+            auto* field_type = resolve_type(ctx, structs, field.type);
+            if (field_type == nullptr) {
+                return unknown_type_error("struct " + info->type->getName().str() + " field " +
+                                              field.name,
+                                          field.type, sd->location);
+            }
+            element_types.push_back(field_type);
+        }
+        info->type->setBody(element_types);
+    }
+    return std::nullopt;
+}
+
 Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
                                                 const std::vector<std::string>& manifests) {
     auto ctx = std::make_unique<llvm::LLVMContext>();
@@ -653,14 +956,19 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
                             llvm::DEBUG_METADATA_VERSION);
     llvm_mod->addModuleFlag(llvm::Module::Warning, "Dwarf Version", 4);
 
+    auto structs = StructRegistry{};
+    if (auto struct_error = declare_structs(*ctx, module, structs)) {
+        return *struct_error;
+    }
+
     // Build name map: original name -> mangled name
-    auto name_map = NameMap{};
+    auto name_map = NameMap{{entry_name, entry_symbol}};
     for (const auto& def : module.definitions) {
         if (!std::holds_alternative<ast::FunctionDef>(def)) {
             continue;
         }
         const auto& fn = std::get<ast::FunctionDef>(def);
-        if (fn.name != "main" && !fn.module_path.empty()) {
+        if (fn.name != entry_name && !fn.module_path.empty()) {
             auto mangled = std::string{};
             auto dotted = std::string{};
             for (const auto& part : fn.module_path) {
@@ -680,9 +988,9 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         }
         const auto& fn = std::get<ast::FunctionDef>(def);
 
-        // Mangle name with module path (e.g. Math__add), except bare "main"
-        auto mangled_name = fn.name;
-        if (fn.name != "main" && !fn.module_path.empty()) {
+        // Mangle name with module path (e.g. Math__add); the entry point becomes furst_main
+        auto mangled_name = fn.name == entry_name ? std::string(entry_symbol) : fn.name;
+        if (fn.name != entry_name && !fn.module_path.empty()) {
             mangled_name = "";
             for (const auto& part : fn.module_path) {
                 mangled_name += part + "__";
@@ -693,10 +1001,17 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         auto param_types = std::vector<llvm::Type*>{};
         param_types.reserve(fn.parameters.size());
         for (const auto& p : fn.parameters) {
-            param_types.push_back(resolve_type(*ctx, p.type));
+            auto* param_type = resolve_type(*ctx, structs, p.type);
+            if (param_type == nullptr) {
+                return unknown_type_error(fn.name + " parameter " + p.name, p.type, fn.location);
+            }
+            param_types.push_back(param_type);
         }
 
-        auto* ret_type = resolve_type(*ctx, fn.return_type);
+        auto* ret_type = resolve_type(*ctx, structs, fn.return_type);
+        if (ret_type == nullptr) {
+            return unknown_type_error(fn.name + " return", fn.return_type, fn.location);
+        }
         auto* fn_type = llvm::FunctionType::get(ret_type, param_types, false);
         auto linkage =
             fn.is_private ? llvm::Function::InternalLinkage : llvm::Function::ExternalLinkage;
@@ -763,7 +1078,8 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
 
         llvm::Value* last_val = nullptr;
         for (const auto& expr : fn.body) {
-            last_val = emit_expression(builder, *llvm_mod, names, dbg, name_map, expr, &err);
+            last_val =
+                emit_expression(builder, *llvm_mod, names, dbg, name_map, structs, expr, &err);
             if (err.has_value()) {
                 ice(err.value());
             }
@@ -888,6 +1204,30 @@ Result<std::string, CompileError> emit_object(EmittedModule& emitted, const std:
     dest.flush();
 
     return path;
+}
+
+void emit_panic(llvm::IRBuilder<>& builder, std::string_view message,
+                const ast::SourceLocation& location) {
+    auto& mod = *builder.GetInsertBlock()->getModule();
+    auto* ptr_ty = builder.getPtrTy();
+    auto* i64_ty = builder.getInt64Ty();
+    auto callee = mod.getOrInsertFunction(
+        "furst_panic",
+        llvm::FunctionType::get(builder.getVoidTy(), {ptr_ty, ptr_ty, i64_ty, i64_ty}, false));
+    auto* panic_fn = llvm::cast<llvm::Function>(callee.getCallee());
+    panic_fn->setDoesNotReturn();
+    panic_fn->setDoesNotThrow();
+
+    llvm::Constant* file = mod.getNamedGlobal("furst.panic.file");
+    if (file == nullptr) {
+        file = builder.CreateGlobalString(mod.getSourceFileName(), "furst.panic.file");
+    }
+    auto* msg = builder.CreateGlobalString(message, "furst.panic.msg");
+
+    auto* call = builder.CreateCall(callee, {msg, file, builder.getInt64(location.start_line),
+                                             builder.getInt64(location.start_col)});
+    call->setDoesNotReturn();
+    builder.CreateUnreachable();
 }
 
 } // namespace furst

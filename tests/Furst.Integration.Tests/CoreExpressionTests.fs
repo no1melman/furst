@@ -61,7 +61,7 @@ let main args =
     Assert.Equal(84, result.ExitCode)
 
 [<Fact>]
-let ``Division by zero aborts`` () =
+let ``Division by zero panics with source location`` () =
     let result = run """
 let divide a b =
   a / b
@@ -69,8 +69,9 @@ let divide a b =
 let main args =
   divide 7 0
 """
-    Assert.NotEqual(0, result.ExitCode)
-    Assert.NotEqual(7, result.ExitCode)
+    Assert.Equal(101, result.ExitCode)
+    Assert.Contains("panic: division by zero", result.Stdout + result.Stderr)
+    Assert.Contains("main.fu:2:", result.Stdout + result.Stderr)
 
 [<Fact>]
 let ``Signed division of minimum by minus one wraps`` () =

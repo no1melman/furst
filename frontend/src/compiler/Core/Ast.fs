@@ -81,6 +81,16 @@ type BodyExpression = BodyExpression of Expression list
       Name: string
       Fields: (string * TypeDefinitions) list
     }
+  and StructConstruct =
+    {
+      TypeName: string
+      Fields: (string * Expression) list
+    }
+  and FieldAccess =
+    {
+      Target: Expression
+      FieldName: string
+    }
   and FunctionDetails =
     {
       Identifier: string
@@ -99,6 +109,8 @@ type BodyExpression = BodyExpression of Expression list
     | IdentifierExpression of string
     | LiteralExpression of LiteralValue
     | StructExpression of StructDefinition
+    | StructConstructExpression of StructConstruct
+    | FieldAccessExpression of FieldAccess
     | NegateExpression of Expression
     | UnaryExpression of UnaryOperator * Expression
     | ConversionExpression of target: TypeDefinitions * Expression

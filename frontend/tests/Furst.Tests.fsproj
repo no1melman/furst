@@ -15,6 +15,7 @@
     <Compile Include="Parse/CoreExpressionLexerTests.fs" />
     <Compile Include="Check/SymbolTableTests.fs" />
     <Compile Include="Compile/CompileHelper.fs" />
+    <Compile Include="Check/StructTests.fs" />
     <Compile Include="Compile/ModuleScopingTests.fs" />
     <Compile Include="Compile/ModuleScopingErrorTests.fs" />
     <Compile Include="Compile/VisibilityTests.fs" />

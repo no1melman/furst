@@ -175,6 +175,28 @@ static ast::Conversion map_conversion(const ::furst::Conversion& proto) {
     };
 }
 
+static ast::StructConstruct map_struct_construct(const ::furst::StructConstruct& proto) {
+    auto fields = std::vector<ast::StructFieldInit>{};
+    fields.reserve(proto.fields_size());
+    for (const auto& f : proto.fields()) {
+        fields.push_back(ast::StructFieldInit{
+            .name = f.name(),
+            .value = map_expression(f.value()),
+        });
+    }
+    return ast::StructConstruct{
+        .struct_name = proto.struct_name(),
+        .fields = std::move(fields),
+    };
+}
+
+static ast::FieldAccess map_field_access(const ::furst::FieldAccess& proto) {
+    return ast::FieldAccess{
+        .target = map_expression(proto.target()),
+        .field_name = proto.field_name(),
+    };
+}
+
 static ast::Expression map_expression(const ::furst::Expression& proto) {
     auto kind = std::make_unique<ast::ExpressionKind>();
 
@@ -184,6 +206,10 @@ static ast::Expression map_expression(const ::furst::Expression& proto) {
         *kind = map_function_call(proto.function_call());
     } else if (proto.has_operation()) {
         *kind = map_operation(proto.operation());
+    } else if (proto.has_struct_construct()) {
+        *kind = map_struct_construct(proto.struct_construct());
+    } else if (proto.has_field_access()) {
+        *kind = map_field_access(proto.field_access());
     } else if (proto.has_identifier()) {
         *kind = proto.identifier();
     } else if (proto.has_literal()) {

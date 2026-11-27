@@ -70,13 +70,15 @@ let lowerFileNodes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<L
     let mutable currentGroup : ExpressionNode list = []
     let mutable allLowered : Lowered.TopLevelDef list = []
     let mutable error : string option = None
+    let loweredStructs () =
+        allLowered |> List.choose (function Lowered.TopStruct s -> Some s | _ -> None)
 
     for node in nodes do
         if error.IsNone then
             match node.Expr with
             | LibDeclaration parts ->
                 if not currentGroup.IsEmpty then
-                    match Pipeline.lower currentCtx (List.rev currentGroup) with
+                    match Pipeline.lowerWith (loweredStructs ()) currentCtx (List.rev currentGroup) with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
                     currentGroup <- []
@@ -85,20 +87,20 @@ let lowerFileNodes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<L
                 currentCtx <- { currentCtx with ModulePath = ModulePath (parts @ modPart) }
             | ModuleDeclaration (parts, []) ->
                 if not currentGroup.IsEmpty then
-                    match Pipeline.lower currentCtx (List.rev currentGroup) with
+                    match Pipeline.lowerWith (loweredStructs ()) currentCtx (List.rev currentGroup) with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
                     currentGroup <- []
                 currentCtx <- { currentCtx with ModulePath = ModulePath parts }
             | ModuleDeclaration (parts, body) ->
                 if not currentGroup.IsEmpty then
-                    match Pipeline.lower currentCtx (List.rev currentGroup) with
+                    match Pipeline.lowerWith (loweredStructs ()) currentCtx (List.rev currentGroup) with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
                     currentGroup <- []
                 if error.IsNone then
                     let bodyNodes = body |> List.map (fun expr -> { Expr = expr; Location = node.Location })
-                    match Pipeline.lower { currentCtx with ModulePath = ModulePath parts } bodyNodes with
+                    match Pipeline.lowerWith (loweredStructs ()) { currentCtx with ModulePath = ModulePath parts } bodyNodes with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
             | OpenDeclaration _ ->
@@ -107,7 +109,7 @@ let lowerFileNodes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<L
                 currentGroup <- node :: currentGroup
 
     if error.IsNone && not currentGroup.IsEmpty then
-        match Pipeline.lower currentCtx (List.rev currentGroup) with
+        match Pipeline.lowerWith (loweredStructs ()) currentCtx (List.rev currentGroup) with
         | Ok lowered -> allLowered <- allLowered @ lowered
         | Error e -> error <- Some e
 
@@ -135,6 +137,39 @@ let loadManifest (path: string) (table: SymbolTable.SymbolTable) : Result<Symbol
                     SymbolTable.addSymbol symbolPath Visibility.Public paramCount tbl
         ) (Ok table)
 
+/// Top-level names a file declares, paired with the module each lands in
+let private declaredNames (ModulePath defaultParts) (nodes: ExpressionNode list) : (string list * string) list =
+    let nameOf expr =
+        match expr with
+        | FunctionDefinitionExpression (FunctionDefinition details) -> Some details.Identifier
+        | LetBindingExpression binding -> Some binding.Name
+        | _ -> None
+    nodes
+    |> List.fold (fun (current, acc) node ->
+        match node.Expr with
+        | ModuleDeclaration (parts, []) -> parts, acc
+        | ModuleDeclaration (parts, body) -> current, (body |> List.choose nameOf |> List.map (fun name -> parts, name)) @ acc
+        | expr -> current, (nameOf expr |> Option.map (fun name -> current, name) |> Option.toList) @ acc
+    ) (defaultParts, [])
+    |> snd
+
+let private openedModules (nodes: ExpressionNode list) : string list list =
+    nodes |> List.collect (fun node ->
+        match node.Expr with
+        | OpenDeclaration parts -> [ parts ]
+        | ModuleDeclaration (_, body) -> body |> List.choose (function OpenDeclaration parts -> Some parts | _ -> None)
+        | _ -> [])
+
+/// Conversion names shadowed by a definition in the file itself or in a module it opens
+let private shadowedConversions (allDeclared: (string list * string) list) (own: (string list * string) list) (opens: string list list) =
+    let endsWith (suffix: string list) (path: string list) =
+        path.Length >= suffix.Length && List.skip (path.Length - suffix.Length) path = suffix
+    let opened = allDeclared |> List.filter (fun (modulePath, _) -> opens |> List.exists (fun o -> endsWith o modulePath))
+    own @ opened
+    |> List.map snd
+    |> List.filter (fun name -> (tryPrimitiveType name).IsSome)
+    |> Set.ofList
+
 let compileFiles (libRoot: string option) (files: string list) (manifests: string list) : Result<Lowered.TopLevelDef list, string> =
     let indexMap = files |> List.mapi (fun i f -> (f, i)) |> Map.ofList
     let projectType = if libRoot.IsNone then Executable else Library
@@ -142,16 +177,27 @@ let compileFiles (libRoot: string option) (files: string list) (manifests: strin
     let results = ConcurrentDictionary<int, Lowered.TopLevelDef list>()
     let errors = ConcurrentBag<string>()
 
+    let parsed = ConcurrentDictionary<int, ExpressionNode list * ModulePath>()
     Parallel.ForEach(files, fun file ->
         match parseFile file with
         | Result.Error error -> errors.Add(error)
-        | Ok (nodes, _source) ->
-            let modulePath = deriveModulePath libRoot file
-            let ctx = { ProjectType = projectType; EntryPoint = entryPoint; ModulePath = modulePath }
-            match lowerFileNodes ctx nodes with
-            | Ok lowered -> results.[indexMap.[file]] <- lowered
-            | Error error -> errors.Add($"Type error in {file}: {error}")
+        | Ok (nodes, _source) -> parsed.[indexMap.[file]] <- (nodes, deriveModulePath libRoot file)
     ) |> ignore
+
+    let declared =
+        parsed |> Seq.map (fun entry -> entry.Key, declaredNames (snd entry.Value) (fst entry.Value)) |> Map.ofSeq
+    let allDeclared = declared |> Map.toList |> List.collect snd
+
+    if errors.IsEmpty then
+        Parallel.ForEach(files, fun file ->
+            let index = indexMap.[file]
+            let nodes, modulePath = parsed.[index]
+            let shadowed = shadowedConversions allDeclared declared.[index] (openedModules nodes)
+            let ctx = { ProjectType = projectType; EntryPoint = entryPoint; ModulePath = modulePath }
+            match lowerFileNodes ctx (Pipeline.unshadowConversions shadowed nodes) with
+            | Ok lowered -> results.[index] <- lowered
+            | Error error -> errors.Add($"Type error in {file}: {error}")
+        ) |> ignore
 
     if not (errors.IsEmpty) then
         Result.Error (errors |> Seq.head)

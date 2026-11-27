@@ -75,9 +75,11 @@ struct FunctionCall;
 struct Operation;
 struct UnaryOperation;
 struct Conversion;
+struct StructConstruct;
+struct FieldAccess;
 
 using ExpressionKind = std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue,
-                                    UnaryOperation, Conversion>;
+                                    UnaryOperation, Conversion, StructConstruct, FieldAccess>;
 
 struct Expression {
     std::unique_ptr<ExpressionKind> kind;
@@ -110,6 +112,21 @@ struct UnaryOperation {
 struct Conversion {
     TypeRef target = BuiltinKind::Void;
     Expression operand;
+};
+
+struct StructFieldInit {
+    std::string name;
+    Expression value;
+};
+
+struct StructConstruct {
+    std::string struct_name; // fully qualified
+    std::vector<StructFieldInit> fields;
+};
+
+struct FieldAccess {
+    Expression target;
+    std::string field_name;
 };
 
 // -- Top-level definitions --

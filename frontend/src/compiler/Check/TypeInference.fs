@@ -36,6 +36,7 @@ type InferType =
     | TFloat                // float
     | TDouble               // double
     | TString               // string
+    | TStruct of string     // nominal, fully qualified name
     | TBool
     | TInt8
     | TInt16
@@ -102,14 +103,17 @@ let private primitivePairs : (TypeDefinitions * InferType) list =
 let rec inferTypeName (inferType: InferType) : string =
     match inferType with
     | TVar (TypeVar n) -> $"'t{n}"
+    | TStruct name -> name
     | TFun (parameters, returns) ->
-        let parts = parameters @ [ returns ] |> List.map inferTypeName
-        System.String.Join(" -> ", parts)
+        let paramStr = parameters |> List.map inferTypeName |> String.concat ", "
+        $"({paramStr}) -> {inferTypeName returns}"
     | primitive ->
         primitivePairs
         |> List.tryFind (fun (_, t) -> t = primitive)
         |> Option.map (fst >> typeName)
         |> Option.defaultValue "unknown"
+
+let formatType = inferTypeName
 
 type TypeError = {
     Message: string
@@ -224,7 +228,83 @@ type TypeEnv = Map<string, InferType>
 // -- Convert TypeDefinitions to InferType --
 
 let fromTypeDefinition (td: TypeDefinitions) : InferType option =
-    primitivePairs |> List.tryFind (fun (t, _) -> t = td) |> Option.map snd
+    match td with
+    | UserDefined name -> Some (TStruct name)
+    | _ -> primitivePairs |> List.tryFind (fun (t, _) -> t = td) |> Option.map snd
+
+type StructInfo = {
+    Name: string
+    Fields: (string * InferType) list
+}
+
+/// Most recently declared first, so field-name lookup on an unknown type picks the latest struct (as F# does).
+type StructEnv = StructInfo list
+
+let private typeError message expected actual : Result<'a, TypeError> =
+    Result.Error { Message = message; Expected = expected; Actual = actual; Location = None }
+
+/// Unify an inferred type with an explicit annotation, if there is one.
+let unifyAnnotation (context: string) (annotation: TypeDefinitions) (actual: InferType) : Result<Substitution, TypeError> =
+    match fromTypeDefinition annotation with
+    | None -> Result.Ok emptySubst
+    | Some expected ->
+        match unify expected actual with
+        | Ok subst -> Result.Ok subst
+        | Result.Error _ ->
+            typeError $"{context} is annotated as {formatType expected} but has type {formatType actual}" expected actual
+
+let private inferStructConstruct (inferValue: TypeEnv -> Expression -> Result<InferType * Substitution, TypeError>)
+                                 (structs: StructEnv) (env: TypeEnv) (construct: StructConstruct) =
+    match structs |> List.tryFind (fun s -> s.Name = construct.TypeName) with
+    | None -> typeError $"unknown struct type '{construct.TypeName}'" (freshVar ()) (freshVar ())
+    | Some info ->
+        let structType = TStruct info.Name
+        let given = construct.Fields |> List.map fst
+        let declared = info.Fields |> List.map fst
+        let duplicate = given |> List.countBy id |> List.tryFind (fun (_, count) -> count > 1)
+        let unknown = given |> List.tryFind (fun name -> not (List.contains name declared))
+        let missing = declared |> List.filter (fun name -> not (List.contains name given))
+        match duplicate, unknown, missing with
+        | Some (name, _), _, _ -> typeError $"field '{name}' is given more than once in '{info.Name}'" structType structType
+        | _, Some name, _ -> typeError $"struct '{info.Name}' has no field '{name}'" structType structType
+        | _, _, (_ :: _ as names) ->
+            let list = names |> List.map (sprintf "'%s'") |> String.concat ", "
+            typeError $"missing field(s) {list} in '{info.Name}'" structType structType
+        | None, None, [] ->
+            construct.Fields
+            |> List.fold (fun acc (name, value) ->
+                match acc with
+                | Result.Error err -> Result.Error err
+                | Ok subst ->
+                    let env' = env |> Map.map (fun _ t -> applySubst subst t)
+                    match inferValue env' value with
+                    | Result.Error err -> Result.Error err
+                    | Ok (valueType, valueSubst) ->
+                        let subst' = composeSubst valueSubst subst
+                        let expected = info.Fields |> List.find (fun (n, _) -> n = name) |> snd
+                        let actual = applySubst subst' valueType
+                        match unify expected actual with
+                        | Ok unifySubst -> Result.Ok (composeSubst unifySubst subst')
+                        | Result.Error _ ->
+                            typeError $"field '{name}' of '{info.Name}' expects {formatType expected}, got {formatType actual}" expected actual
+            ) (Result.Ok emptySubst)
+            |> Result.map (fun subst -> structType, subst)
+
+let private inferFieldAccess (structs: StructEnv) (targetType: InferType) (subst: Substitution) (fieldName: string) =
+    let fieldOf (info: StructInfo) = info.Fields |> List.tryFind (fun (n, _) -> n = fieldName) |> Option.map snd
+    match applySubst subst targetType with
+    | TStruct name ->
+        match structs |> List.tryFind (fun s -> s.Name = name) |> Option.bind fieldOf with
+        | Some fieldType -> Result.Ok (fieldType, subst)
+        | None -> typeError $"struct '{name}' has no field '{fieldName}'" (TStruct name) (TStruct name)
+    | TVar _ as unknown ->
+        match structs |> List.tryFind (fieldOf >> Option.isSome) with
+        | None -> typeError $"no struct has a field named '{fieldName}'" unknown unknown
+        | Some info ->
+            match unify unknown (TStruct info.Name) with
+            | Result.Error err -> Result.Error err
+            | Ok unifySubst -> Result.Ok ((fieldOf info).Value, composeSubst unifySubst subst)
+    | other -> typeError $"cannot access field '{fieldName}' on non-struct type {formatType other}" other other
 
 let private isInteger (t: InferType) =
     match t with
@@ -322,7 +402,7 @@ let private requireType (expected: InferType) (context: string) (actual: InferTy
 // The substitution accumulates as we walk the tree — each sub-expression
 // might solve variables that constrain later sub-expressions.
 
-let rec infer (env: TypeEnv) (expr: Expression) : Result<InferType * Substitution, TypeError> =
+let rec infer (structs: StructEnv) (env: TypeEnv) (expr: Expression) : Result<InferType * Substitution, TypeError> =
     match expr with
     // Literals have known types — no inference needed
     | LiteralExpression lit ->
@@ -347,12 +427,12 @@ let rec infer (env: TypeEnv) (expr: Expression) : Result<InferType * Substitutio
     // Operators — both sides must be the same type, result is that type
     // e.g. `x + y` constrains x and y to be equal, and the result matches
     | OperatorExpression operation ->
-        match infer env operation.Left with
+        match infer structs env operation.Left with
         | Result.Error err -> Result.Error err
         | Ok (leftType, leftSubst) ->
             // apply leftSubst to env before inferring right side — left might have solved variables
             let env' = env |> Map.map (fun _ inferType -> applySubst leftSubst inferType)
-            match infer env' operation.Right with
+            match infer structs env' operation.Right with
             | Result.Error err -> Result.Error err
             | Ok (rightType, rightSubst) ->
                 let combinedSubst = composeSubst rightSubst leftSubst
@@ -372,7 +452,7 @@ let rec infer (env: TypeEnv) (expr: Expression) : Result<InferType * Substitutio
                     match unify leftType' rightType' with
                     | Result.Error _ ->
                         Result.Error {
-                            Message = $"{context} needs both operands of the same type, got {inferTypeName leftType'} and {inferTypeName rightType'} (there are no implicit conversions; convert one side, e.g. i64 x)"
+                            Message = $"type mismatch: {context} needs both operands of the same type, got {inferTypeName leftType'} and {inferTypeName rightType'} (there are no implicit conversions; convert one side, e.g. i64 x)"
                             Expected = leftType'; Actual = rightType'; Location = None }
                     | Ok unifySubst ->
                         let finalSubst = composeSubst unifySubst combinedSubst
@@ -397,7 +477,7 @@ let rec infer (env: TypeEnv) (expr: Expression) : Result<InferType * Substitutio
                 match acc with
                 | Result.Error err -> Result.Error err
                 | Ok (types, subst, env') ->
-                    match infer env' arg with
+                    match infer structs env' arg with
                     | Result.Error err -> Result.Error err
                     | Ok (argType, argSubst) ->
                         let newSubst = composeSubst argSubst subst
@@ -425,40 +505,52 @@ let rec infer (env: TypeEnv) (expr: Expression) : Result<InferType * Substitutio
 
     // Let bindings — infer the value's type, that becomes the binding's type
     | LetBindingExpression letBinding ->
-        match infer env letBinding.Value with
+        match infer structs env letBinding.Value with
         | Result.Error err -> Result.Error err
         | Ok (valueType, subst) ->
-            Result.Ok (valueType, subst)
+            match unifyAnnotation $"'{letBinding.Name}'" letBinding.Type (applySubst subst valueType) with
+            | Result.Error err -> Result.Error err
+            | Ok annotationSubst ->
+                let subst' = composeSubst annotationSubst subst
+                Result.Ok (applySubst subst' valueType, subst')
 
     // Negation — infer inner, result is same type
     | NegateExpression inner ->
-        match infer env inner with
+        match infer structs env inner with
         | Result.Error err -> Result.Error err
         | Ok (innerType, subst) ->
             requireClass SignedNumeric "unary '-'" innerType
             |> Result.map (fun () -> (innerType, subst))
 
     | UnaryExpression (Not, inner) ->
-        match infer env inner with
+        match infer structs env inner with
         | Result.Error err -> Result.Error err
         | Ok (innerType, subst) ->
             requireType TBool "'not'" innerType
             |> Result.map (fun boolSubst -> (TBool, composeSubst boolSubst subst))
 
     | UnaryExpression (BitwiseNot, inner) ->
-        match infer env inner with
+        match infer structs env inner with
         | Result.Error err -> Result.Error err
         | Ok (innerType, subst) ->
             requireClass Integer "operator '~~~'" innerType
             |> Result.map (fun () -> (innerType, subst))
 
     | ConversionExpression (target, inner) ->
-        match infer env inner, fromTypeDefinition target with
+        match infer structs env inner, fromTypeDefinition target with
         | Result.Error err, _ -> Result.Error err
         | _, None -> Result.Error { Message = $"cannot convert to {typeName target}"; Expected = TInt; Actual = TInt; Location = None }
         | Ok (innerType, subst), Some targetType ->
             requireClass (ConvertibleTo target) $"conversion to {typeName target}" innerType
             |> Result.map (fun () -> (targetType, subst))
+
+    | StructConstructExpression construct ->
+        inferStructConstruct (infer structs) structs env construct
+
+    | FieldAccessExpression access ->
+        match infer structs env access.Target with
+        | Result.Error err -> Result.Error err
+        | Ok (targetType, subst) -> inferFieldAccess structs targetType subst access.FieldName
 
     // Function definitions and structs are handled at top level, not here
     | FunctionDefinitionExpression _ -> Result.Ok (freshVar (), emptySubst)
@@ -478,7 +570,7 @@ let rec infer (env: TypeEnv) (expr: Expression) : Result<InferType * Substitutio
 //   3. Return type = type of last expression = t0 (which equals t1)
 //   4. Function type: (t0, t0) -> t0 (polymorphic — works on any type with +)
 
-let inferFunction (env: TypeEnv) (details: FunctionDetails) : Result<InferType * Substitution * TypeEnv, TypeError> =
+let inferFunction (structs: StructEnv) (env: TypeEnv) (details: FunctionDetails) : Result<InferType * Substitution * TypeEnv, TypeError> =
     // use explicit type annotation if provided, otherwise fresh var
     let paramTypes = details.Parameters |> List.map (fun param ->
         match fromTypeDefinition param.Type with
@@ -504,21 +596,29 @@ let inferFunction (env: TypeEnv) (details: FunctionDetails) : Result<InferType *
                 match expr with
                 | LetBindingExpression letBinding ->
                     // let bindings add a new name to the environment
-                    match infer env' letBinding.Value with
+                    match infer structs env' expr with
                     | Result.Error err -> Result.Error err
                     | Ok (valueType, valueSubst) ->
                         let newSubst = composeSubst valueSubst subst
                         let newEnv = Map.add letBinding.Name (applySubst newSubst valueType) env'
                         Result.Ok (applySubst newSubst valueType, newSubst, newEnv)
                 | _ ->
-                    match infer env' expr with
+                    match infer structs env' expr with
                     | Result.Error err -> Result.Error err
                     | Ok (inferredType, exprSubst) ->
                         let newSubst = composeSubst exprSubst subst
                         Result.Ok (applySubst newSubst inferredType, newSubst, env')
         ) (Result.Ok (TInt, emptySubst, localEnv))
 
-    match bodyResult with
+    let annotatedResult =
+        bodyResult
+        |> Result.bind (fun (returnType, subst, localEnv) ->
+            unifyAnnotation $"return type of '{details.Identifier}'" details.Type returnType
+            |> Result.map (fun annotationSubst ->
+                let subst' = composeSubst annotationSubst subst
+                applySubst subst' returnType, subst', localEnv))
+
+    match annotatedResult with
     | Result.Error err -> Result.Error err
     | Ok (returnType, subst, localEnv) ->
         // apply the final substitution to parameter types — they might have been solved
@@ -537,6 +637,7 @@ let inferFunction (env: TypeEnv) (details: FunctionDetails) : Result<InferType *
 /// TFun with no params (zero-arg function) unwraps to the return type.
 let rec toTypeDefinition (inferType: InferType) : Result<TypeDefinitions, string> =
     match inferType with
+    | TStruct name -> Ok (UserDefined name)
     | TVar _ -> Ok I32  // unconstrained → default to i32 (no generics yet)
     | TFun ([], returnType) -> toTypeDefinition returnType
     | TFun _ -> Error "function type not representable as a value"

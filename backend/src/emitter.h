@@ -4,13 +4,22 @@
 #include "errors.h"
 #include "result.h"
 
+#include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace furst {
+
+inline constexpr auto entry_symbol = "furst_main";
+
+// Emits a call to the runtime's furst_panic followed by `unreachable`. The builder's block is
+// terminated afterwards; callers must move to a new block before emitting more code.
+void emit_panic(llvm::IRBuilder<>& builder, std::string_view message,
+                const ast::SourceLocation& location);
 
 struct EmittedModule {
     std::unique_ptr<llvm::LLVMContext> context;

@@ -89,6 +89,8 @@ message Expression {
     LiteralValue literal = 5;
     UnaryOperation unary = 6;
     Conversion conversion = 7;
+    StructConstruct struct_construct = 12;
+    FieldAccess field_access = 13;
   }
   TypeRef resolved_type = 10;
   SourceLocation location = 11;
@@ -124,6 +126,22 @@ message UnaryOperation {
 message Conversion {
   TypeRef target = 1;
   Expression operand = 2;
+}
+
+message StructFieldInit {
+  string name = 1;
+  Expression value = 2;
+}
+
+// Fields in source order; struct_name is fully qualified
+message StructConstruct {
+  string struct_name = 1;
+  repeated StructFieldInit fields = 2;
+}
+
+message FieldAccess {
+  Expression target = 1;
+  string field_name = 2;
 }
 
 // -- Top-level definitions (flat, no nesting) --

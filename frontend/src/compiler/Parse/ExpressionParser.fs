@@ -89,8 +89,15 @@ let rec pAtom : TParser<Expression> =
             | NumberLiteral number -> numberLiteral t false number |> ofResult rest state
             | BooleanLiteral b -> POk (LiteralExpression (BoolLiteral b), rest, state)
             | CharacterLiteral c -> POk (LiteralExpression (CharLiteral c), rest, state)
-            | Name (Word n) -> POk (IdentifierExpression n, rest, state)
-            | QualifiedName parts -> POk (IdentifierExpression (System.String.Join(".", parts)), rest, state)
+            | Name (Word n) ->
+                match rest with
+                | b :: _ when b.Token = OpenBrace -> pStructConstruct n rest state
+                | _ -> POk (IdentifierExpression n, rest, state)
+            | QualifiedName parts ->
+                let name = System.String.Join(".", parts)
+                match rest with
+                | b :: _ when b.Token = OpenBrace -> pStructConstruct name rest state
+                | _ -> POk (IdentifierExpression name, rest, state)
             | Parameter p -> POk (IdentifierExpression p, rest, state)
             | OpenParen ->
                 // parenthesized expression: consume tokens until matching ClosedParen
@@ -112,6 +119,43 @@ let rec pAtom : TParser<Expression> =
                     PError (errorAt t "Unmatched parenthesis")
             | _ -> PError (errorAt t $"Expected expression, got {t.Token}")
         | [] -> PError (CompileError.Empty "Expected expression, got end of input")
+
+/// `TypeName { field = expr; ... }` — fields separated by `;` (the lexer turns newlines inside braces into `;`)
+and pStructConstruct (typeName: string) : TParser<Expression> =
+    fun tokens state ->
+        let errorAt (t: TokenWithMetadata) msg =
+            PError { Message = msg; Line = t.Line; Column = t.Column; Length = t.Length }
+        let openBrace = List.head tokens
+        let rec splitValue depth acc remaining =
+            match remaining with
+            | [] -> None
+            | t :: rest ->
+                match t.Token with
+                | SemiColonTerminator | ClosedBrace when depth = 0 -> Some (List.rev acc, remaining)
+                | OpenBrace | OpenParen -> splitValue (depth + 1) (t :: acc) rest
+                | ClosedBrace | ClosedParen -> splitValue (depth - 1) (t :: acc) rest
+                | _ -> splitValue depth (t :: acc) rest
+        let rec fields acc remaining st =
+            match remaining with
+            | [] -> errorAt openBrace $"Expected '}}' to close '{typeName}' construction"
+            | t :: rest when t.Token = SemiColonTerminator -> fields acc rest st
+            | t :: rest when t.Token = ClosedBrace ->
+                POk (StructConstructExpression { TypeName = typeName; Fields = List.rev acc }, rest, st)
+            | t :: rest ->
+                match t.Token, rest with
+                | Name (Word fieldName), eq :: afterEq when eq.Token = Assignment ->
+                    match splitValue 0 [] afterEq with
+                    | None -> errorAt openBrace $"Expected '}}' to close '{typeName}' construction"
+                    | Some ([], _) -> errorAt eq $"Expected value for field '{fieldName}'"
+                    | Some (valueTokens, afterValue) ->
+                        match pExpr valueTokens st with
+                        | PError e -> PError e
+                        | POk (_, leftover :: _, _) ->
+                            errorAt leftover $"Expected ';' or newline between fields of '{typeName}', got {leftover.Token}"
+                        | POk (value, [], st') -> fields ((fieldName, value) :: acc) afterValue st'
+                | Name (Word fieldName), _ -> errorAt t $"Expected '=' after field '{fieldName}'"
+                | other, _ -> errorAt t $"Expected field name in '{typeName}' construction, got {other}"
+        fields [] (List.tail tokens) state
 
 /// Function application: atom followed by more atoms (tightest binding)
 and pApp : TParser<Expression> =

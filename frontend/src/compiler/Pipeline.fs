@@ -46,7 +46,7 @@ let [<Literal>] EntryPointName = "main"
 /// Run type inference and build type maps.
 /// Two-phase: first infer all functions (keeping TVars), then convert to TypeDefinitions.
 /// This lets call sites constrain earlier functions' TVars before defaulting to i32.
-let inferTypes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<InferResult, string> =
+let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (nodes: ExpressionNode list) : Result<InferResult, string> =
     TypeInference.resetVars ()
 
     // Phase 1: infer all function types, accumulating a global substitution
@@ -59,7 +59,7 @@ let inferTypes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<Infer
                     let details = funcDetails funcDef
                     // apply global substitution to env so call sites see solved types
                     let env' = env |> Map.map (fun _ t -> TypeInference.applySubst globalSubst t)
-                    match TypeInference.inferFunction env' details with
+                    match TypeInference.inferFunction structs env' details with
                     | Ok (fnType, substitution, localEnv) ->
                         // entry point must return i32 (C runtime convention)
                         let isEntryPoint = ctx.EntryPoint |> Option.map (fun ep -> ep = details.Identifier) |> Option.defaultValue false
@@ -114,7 +114,7 @@ let inferTypes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<Infer
                         Error (TypeInference.formatTypeError e')
                 | LetBindingExpression letBinding ->
                     let env' = env |> Map.map (fun _ t -> TypeInference.applySubst globalSubst t)
-                    match TypeInference.infer env' letBinding.Value with
+                    match TypeInference.infer structs env' node.Expr with
                     | Ok (inferredType, subst) ->
                         let globalSubst' = TypeInference.composeSubst subst globalSubst
                         let env'' = Map.add letBinding.Name inferredType env
@@ -219,15 +219,34 @@ let private applyInferredTypes (result: InferResult) (defs: TopLevelDef list) : 
         | TopStruct _ | TopOpen _ -> def
     )
 
-/// Full lowering pipeline: Check -> Lower -> Apply types
-let lower (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
-    match inferTypes ctx nodes with
+let private toStructDecl (structDef: LoweredStructDef) : StructResolver.StructDecl =
+    let (ModulePath parts) = structDef.ModulePath
+    { FullName = SymbolTable.qualifiedKey (parts @ [ structDef.Name ]); Fields = structDef.Fields }
+
+let private toStructInfo (decl: StructResolver.StructDecl) : TypeInference.StructInfo =
+    let fields =
+        decl.Fields
+        |> List.map (fun (name, typeDef) ->
+            name, TypeInference.fromTypeDefinition typeDef |> Option.defaultValue (TypeInference.freshVar ()))
+    { Name = decl.FullName; Fields = fields }
+
+/// Full lowering pipeline: Resolve structs -> Check -> Lower -> Apply types.
+/// `knownStructs` are structs lowered earlier in the same file (other module groups), oldest first.
+let lowerWith (knownStructs: LoweredStructDef list) (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
+    let known = knownStructs |> List.rev |> List.map toStructDecl
+    match StructResolver.resolveNodes known ctx.ModulePath nodes with
     | Error e -> Error e
-    | Ok result ->
-        nodes
-        |> LambdaLifting.liftLambdas ctx.ModulePath
-        |> applyInferredTypes result
-        |> Ok
+    | Ok (nodes, structs) ->
+        match inferTypes ctx (structs |> List.map toStructInfo) nodes with
+        | Error e -> Error e
+        | Ok result ->
+            nodes
+            |> LambdaLifting.liftLambdas ctx.ModulePath
+            |> applyInferredTypes result
+            |> Ok
+
+let lower (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
+    lowerWith [] ctx nodes
 
 /// Build symbol table from lowered defs, check for duplicates
 let buildSymbolTable (defs: TopLevelDef list) : Result<SymbolTable.SymbolTable, string> =
@@ -261,6 +280,9 @@ let rec private collectRefs (expr: Expression) : Set<string> =
         collectRefs lb.Value
     | NegateExpression inner | UnaryExpression (_, inner) | ConversionExpression (_, inner) ->
         collectRefs inner
+    | StructConstructExpression construct ->
+        construct.Fields |> List.map (snd >> collectRefs) |> Set.unionMany
+    | FieldAccessExpression access -> collectRefs access.Target
     | _ -> Set.empty
 
 /// Collect all let-bound names from a function body
@@ -331,6 +353,8 @@ let resolveNames (symTable: SymbolTable.SymbolTable) (defs: TopLevelDef list) : 
             | NegateExpression inner -> NegateExpression (resolveExpr inner)
             | UnaryExpression (operator, inner) -> UnaryExpression (operator, resolveExpr inner)
             | ConversionExpression (target, inner) -> ConversionExpression (target, resolveExpr inner)
+            | StructConstructExpression construct ->
+                StructConstructExpression { construct with Fields = construct.Fields |> List.map (fun (name, value) -> name, resolveExpr value) }
             | _ -> expr
         resolveExpr
 
@@ -341,3 +365,29 @@ let resolveNames (symTable: SymbolTable.SymbolTable) (defs: TopLevelDef list) : 
             TopFunction { fn with Body = fn.Body |> List.map (resolveExprFrom parts) }
         | other -> other
     )
+
+let rec private unshadowExpr (shadowed: Set<string>) (expr: Expression) : Expression =
+    let recurse = unshadowExpr shadowed
+    match expr with
+    | ConversionExpression (target, arg) when Set.contains (typeName target) shadowed ->
+        FunctionCallExpression { FunctionName = typeName target; Arguments = [ recurse arg ] }
+    | ConversionExpression (target, arg) -> ConversionExpression (target, recurse arg)
+    | LetBindingExpression lb -> LetBindingExpression { lb with Value = recurse lb.Value }
+    | FunctionDefinitionExpression (FunctionDefinition details) ->
+        let (BodyExpression body) = details.Body
+        FunctionDefinitionExpression (FunctionDefinition { details with Body = BodyExpression (List.map recurse body) })
+    | FunctionCallExpression call -> FunctionCallExpression { call with Arguments = List.map recurse call.Arguments }
+    | OperatorExpression op -> OperatorExpression { op with Left = recurse op.Left; Right = recurse op.Right }
+    | NegateExpression inner -> NegateExpression (recurse inner)
+    | UnaryExpression (operator, inner) -> UnaryExpression (operator, recurse inner)
+    | StructConstructExpression construct ->
+        StructConstructExpression { construct with Fields = construct.Fields |> List.map (fun (name, value) -> name, recurse value) }
+    | FieldAccessExpression access -> FieldAccessExpression { access with Target = recurse access.Target }
+    | ModuleDeclaration (parts, body) -> ModuleDeclaration (parts, List.map recurse body)
+    | IdentifierExpression _ | LiteralExpression _ | StructExpression _ | LibDeclaration _ | OpenDeclaration _ -> expr
+
+/// A user definition named like a primitive type (e.g. `let double x = ...`) shadows the
+/// built-in conversion, as in F#. Turns the parser's conversion back into a call for those names.
+let unshadowConversions (shadowed: Set<string>) (nodes: ExpressionNode list) : ExpressionNode list =
+    if shadowed.IsEmpty then nodes
+    else nodes |> List.map (fun node -> { node with Expr = unshadowExpr shadowed node.Expr })
