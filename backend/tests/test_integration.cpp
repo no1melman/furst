@@ -36,3 +36,13 @@ TEST(Integration, AddAndReturnExitsWithCode42) {
     auto exit_code = compile_and_run("tests/fixtures/add_and_return.fso");
     EXPECT_EQ(exit_code, 42);
 }
+
+TEST(Integration, StructPassedAndReturnedExitsWithFieldSum) {
+    auto exit_code = compile_and_run("tests/fixtures/struct_basic.fso");
+    EXPECT_EQ(exit_code, 42);
+}
+
+TEST(Integration, NestedStructExitsWithFieldSum) {
+    auto exit_code = compile_and_run("tests/fixtures/struct_nested.fso");
+    EXPECT_EQ(exit_code, 41);
+}

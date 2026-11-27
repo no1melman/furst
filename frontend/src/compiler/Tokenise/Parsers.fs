@@ -62,7 +62,7 @@ let typeChoicesTokenParser : Parser<_> = withPosition (choice [
     pstring doubleType >>. preturn (Double |> TypeDefinition)
     pstring floatType >>. preturn (Float |> TypeDefinition)
     pstring stringType >>. preturn (String |> TypeDefinition)
-    wordParser |>> (UserDefined >> TypeDefinition)
+    sepBy1 wordParser (pchar '.') |>> (String.concat "." >> UserDefined >> TypeDefinition)
 ])
 let typeIdentifierTokenParser : Parser<_> = withPosition (pchar ':' >>% TypeIdentifier)
 

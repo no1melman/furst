@@ -41,6 +41,14 @@ let rec printExpr (indent: int) (expr: Expression) =
         printfn "%sStructDef \"%s\"" pad structDef.Name
         for (name, typ) in structDef.Fields do
             printfn "%s  Field \"%s\" : %A" pad name typ
+    | StructConstructExpression construct ->
+        printfn "%sStructConstruct \"%s\"" pad construct.TypeName
+        for (name, value) in construct.Fields do
+            printfn "%s  Field \"%s\"" pad name
+            printExpr (indent + 4) value
+    | FieldAccessExpression access ->
+        printfn "%sFieldAccess \"%s\"" pad access.FieldName
+        printExpr (indent + 2) access.Target
     | ModuleDeclaration (parts, body) ->
         printfn "%smod %s" pad (String.Join(".", parts))
         for bodyExpr in body do

@@ -92,13 +92,18 @@ and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Res
             Error { Message = $"Expected name after let, got {nameToken.Token}"
                     Line = nameToken.Line; Column = nameToken.Column; Length = nameToken.Length }
         | Some funcName ->
-            // let binding vs function: if `=` is immediately after name, it's a let binding.
-            // if there are params before `=`, it's a function definition.
-            let isLetBinding =
+            // let binding vs function: if `=` (optionally after `: type`) is immediately after name,
+            // it's a let binding. if there are params before `=`, it's a function definition.
+            let letBinding =
                 match rest with
-                | t :: _ when t.Token = Assignment -> true
-                | _ -> false
-            if isLetBinding then
+                | t :: _ when t.Token = Assignment -> Some (Inferred, rest)
+                | colon :: typeTok :: (eq :: _ as afterType) when colon.Token = TypeIdentifier && eq.Token = Assignment ->
+                    match typeTok.Token with
+                    | TypeDefinition td -> Some (td, afterType)
+                    | _ -> None
+                | _ -> None
+            match letBinding with
+            | Some (annotation, rest) ->
                 let valueTokens = rest |> List.tail  // skip the `=`
                 if valueTokens.IsEmpty && row.Body.IsEmpty then
                     let assignTok = rest.Head
@@ -107,31 +112,32 @@ and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Res
                 else
                     // value is either inline tokens, body rows, or both
                     let inlineExpr =
-                        if valueTokens.IsEmpty then None
+                        if valueTokens.IsEmpty then Ok None
                         else
                             match pExpr valueTokens state with
-                            | POk (expr, _, _) -> Some expr
-                            | PError _ -> None
+                            | POk (expr, _, _) -> Ok (Some expr)
+                            | PError e -> Error e
                     let bodyExpr =
-                        if row.Body.IsEmpty then None
+                        if row.Body.IsEmpty then Ok None
                         else
                             match parseBody row.Body state with
-                            | Ok (exprs, _) -> exprs |> List.tryLast
-                            | Error _ -> None
+                            | Ok (exprs, _) -> Ok (exprs |> List.tryLast)
+                            | Error e -> Error e
                     match inlineExpr, bodyExpr with
-                    | None, None ->
+                    | Error e, _ | _, Error e -> Error e
+                    | Ok None, Ok None ->
                         let assignTok = rest.Head
                         Error { Message = $"Expected value in let binding for '{funcName}'"
                                 Line = assignTok.Line; Column = assignTok.Column; Length = assignTok.Length }
-                    | _ ->
-                        let valExpr = match inlineExpr with Some e -> e | None -> bodyExpr.Value
+                    | Ok inlineValue, Ok bodyValue ->
+                        let valExpr = match inlineValue with Some e -> e | None -> bodyValue.Value
                         let state' =
                             match registerSymbol funcName 0 [] state with
                             | POk ((), _, s) -> s
                             | _ -> state
-                        Ok ({ Expr = LetBindingExpression { Name = funcName; Type = Inferred; Value = valExpr }
+                        Ok ({ Expr = LetBindingExpression { Name = funcName; Type = annotation; Value = valExpr }
                               Location = loc }, state')
-            else
+            | None ->
                 // function definition — tokens before `=` are parameters
                 parseFunctionDef funcName rest row.Body visibility loc state
     | [] ->
@@ -142,9 +148,9 @@ and parseFunctionDef (name: string) (afterName: TokenWithMetadata list) (bodyRow
                      : Result<ExpressionNode * ParseState, CompileError> =
     // tokens before `=` are parameters
     let beforeAssign = afterName |> List.takeWhile (fun t -> t.Token <> Assignment)
-    match pParams beforeAssign state with
+    match (pParams .>>. optional (expect TypeIdentifier >>. expectType)) beforeAssign state with
     | PError e -> Error e
-    | POk (parameters, _, state') ->
+    | POk ((parameters, returnType), _, state') ->
         match parseBody bodyRows state' with
         | Error e -> Error e
         | Ok (bodyExprs, state'') ->
@@ -155,7 +161,7 @@ and parseFunctionDef (name: string) (afterName: TokenWithMetadata list) (bodyRow
                 | _ -> state''
             let details = {
                 Identifier = name
-                Type = Inferred
+                Type = defaultArg returnType Inferred
                 Parameters = parameters
                 Body = BodyExpression bodyExprs
                 Visibility = visibility

@@ -249,3 +249,55 @@ TEST(Emitter, FunctionBodyReturnsLastExpression) {
     EXPECT_TRUE(result.ir.find("load i32") != std::string::npos) << result.ir;
     EXPECT_TRUE(result.ir.find("ret i32 %y") != std::string::npos) << result.ir;
 }
+
+// -- Structs --
+
+TEST(Emitter, StructDefinitionEmitsNamedType) {
+    auto result = furst::compile("tests/fixtures/struct_basic.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("%Point = type { i32, i32 }") != std::string::npos) << result.ir;
+}
+
+TEST(Emitter, StructTypeNameIsModuleQualified) {
+    auto result = furst::compile("tests/fixtures/struct_module.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("%Geo.Point = type { i32, i32 }") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("define %Geo.Point @Geo__origin(i32 %n)") != std::string::npos)
+        << result.ir;
+}
+
+TEST(Emitter, StructConstructionAllocasAndStoresViaGep) {
+    auto result = furst::compile("tests/fixtures/struct_basic.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("alloca %Point") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("getelementptr inbounds nuw %Point, ptr %structtmp, i32 0, i32 1") !=
+                std::string::npos)
+        << result.ir;
+    EXPECT_TRUE(result.ir.find("store i32 %b, ptr %y.ptr") != std::string::npos) << result.ir;
+}
+
+TEST(Emitter, StructReturnedByValue) {
+    auto result = furst::compile("tests/fixtures/struct_basic.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("define %Point @make(i32 %a, i32 %b)") != std::string::npos)
+        << result.ir;
+    EXPECT_TRUE(result.ir.find("ret %Point %structval") != std::string::npos) << result.ir;
+}
+
+TEST(Emitter, StructParamFieldAccessUsesExtractValue) {
+    auto result = furst::compile("tests/fixtures/struct_basic.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("define i32 @sum(%Point %p)") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("extractvalue %Point %p, 1") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("call i32 @sum(%Point") != std::string::npos) << result.ir;
+}
+
+TEST(Emitter, NestedStructFieldAccessChainsGeps) {
+    auto result = furst::compile("tests/fixtures/struct_nested.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("%Segment = type { %Point, %Point }") != std::string::npos)
+        << result.ir;
+    EXPECT_TRUE(result.ir.find("getelementptr inbounds nuw %Point, ptr %start.ptr") !=
+                std::string::npos)
+        << result.ir;
+}

@@ -36,8 +36,11 @@ using LiteralValue = std::variant<int32_t, double, std::string>;
 struct LetBinding;
 struct FunctionCall;
 struct Operation;
+struct StructConstruct;
+struct FieldAccess;
 
-using ExpressionKind = std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue>;
+using ExpressionKind = std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue,
+                                    StructConstruct, FieldAccess>;
 
 struct Expression {
     std::unique_ptr<ExpressionKind> kind;
@@ -60,6 +63,21 @@ struct Operation {
     Expression left;
     Operator op = Operator::Add;
     Expression right;
+};
+
+struct StructFieldInit {
+    std::string name;
+    Expression value;
+};
+
+struct StructConstruct {
+    std::string struct_name; // fully qualified
+    std::vector<StructFieldInit> fields;
+};
+
+struct FieldAccess {
+    Expression target;
+    std::string field_name;
 };
 
 // -- Top-level definitions --

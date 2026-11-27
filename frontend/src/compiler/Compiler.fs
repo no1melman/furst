@@ -70,13 +70,15 @@ let lowerFileNodes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<L
     let mutable currentGroup : ExpressionNode list = []
     let mutable allLowered : Lowered.TopLevelDef list = []
     let mutable error : string option = None
+    let loweredStructs () =
+        allLowered |> List.choose (function Lowered.TopStruct s -> Some s | _ -> None)
 
     for node in nodes do
         if error.IsNone then
             match node.Expr with
             | LibDeclaration parts ->
                 if not currentGroup.IsEmpty then
-                    match Pipeline.lower currentCtx (List.rev currentGroup) with
+                    match Pipeline.lowerWith (loweredStructs ()) currentCtx (List.rev currentGroup) with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
                     currentGroup <- []
@@ -85,20 +87,20 @@ let lowerFileNodes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<L
                 currentCtx <- { currentCtx with ModulePath = ModulePath (parts @ modPart) }
             | ModuleDeclaration (parts, []) ->
                 if not currentGroup.IsEmpty then
-                    match Pipeline.lower currentCtx (List.rev currentGroup) with
+                    match Pipeline.lowerWith (loweredStructs ()) currentCtx (List.rev currentGroup) with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
                     currentGroup <- []
                 currentCtx <- { currentCtx with ModulePath = ModulePath parts }
             | ModuleDeclaration (parts, body) ->
                 if not currentGroup.IsEmpty then
-                    match Pipeline.lower currentCtx (List.rev currentGroup) with
+                    match Pipeline.lowerWith (loweredStructs ()) currentCtx (List.rev currentGroup) with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
                     currentGroup <- []
                 if error.IsNone then
                     let bodyNodes = body |> List.map (fun expr -> { Expr = expr; Location = node.Location })
-                    match Pipeline.lower { currentCtx with ModulePath = ModulePath parts } bodyNodes with
+                    match Pipeline.lowerWith (loweredStructs ()) { currentCtx with ModulePath = ModulePath parts } bodyNodes with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
             | OpenDeclaration _ ->
@@ -107,7 +109,7 @@ let lowerFileNodes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<L
                 currentGroup <- node :: currentGroup
 
     if error.IsNone && not currentGroup.IsEmpty then
-        match Pipeline.lower currentCtx (List.rev currentGroup) with
+        match Pipeline.lowerWith (loweredStructs ()) currentCtx (List.rev currentGroup) with
         | Ok lowered -> allLowered <- allLowered @ lowered
         | Error e -> error <- Some e
 

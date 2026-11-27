@@ -15,6 +15,7 @@
     <Compile Include="Parse/StatementParser.fs" />
     <Compile Include="Parse/RowParser.fs" />
     <Compile Include="Check/SymbolTable.fs" />
+    <Compile Include="Check/StructResolver.fs" />
     <Compile Include="Check/TypeInference.fs" />
     <Compile Include="Lower/Lowered.fs" />
     <Compile Include="Lower/LambdaLifting.fs" />
