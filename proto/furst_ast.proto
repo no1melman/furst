@@ -13,6 +13,14 @@ message BuiltinType {
     DOUBLE = 3;
     STRING = 4;
     VOID = 5;
+    BOOL = 6;
+    I8 = 7;
+    I16 = 8;
+    U8 = 9;
+    U16 = 10;
+    U32 = 11;
+    U64 = 12;
+    CHAR = 13;
   }
   Kind kind = 1;
 }
@@ -30,6 +38,21 @@ enum Operator {
   OP_ADD = 0;
   OP_SUBTRACT = 1;
   OP_MULTIPLY = 2;
+  OP_DIVIDE = 3;
+  OP_REMAINDER = 4;
+  OP_EQ = 5;
+  OP_NE = 6;
+  OP_LT = 7;
+  OP_GT = 8;
+  OP_LE = 9;
+  OP_GE = 10;
+  OP_AND = 11;
+  OP_OR = 12;
+  OP_BAND = 13;
+  OP_BOR = 14;
+  OP_BXOR = 15;
+  OP_SHL = 16;
+  OP_SHR = 17;
 }
 
 // -- Source locations (for error reporting in backend) --
@@ -48,6 +71,10 @@ message LiteralValue {
     int32 int_literal = 1;
     double float_literal = 2;
     string string_literal = 3;
+    bool bool_literal = 4;
+    int64 int64_literal = 5;   // i8, i16, i64 (width from resolved_type)
+    uint64 uint64_literal = 6; // u8, u16, u32, u64
+    uint32 char_literal = 7;   // Unicode scalar value
   }
 }
 
@@ -60,6 +87,8 @@ message Expression {
     Operation operation = 3;
     string identifier = 4;
     LiteralValue literal = 5;
+    UnaryOperation unary = 6;
+    Conversion conversion = 7;
     StructConstruct struct_construct = 12;
     FieldAccess field_access = 13;
   }
@@ -82,6 +111,21 @@ message Operation {
   Expression left = 1;
   Operator op = 2;
   Expression right = 3;
+}
+
+message UnaryOperation {
+  enum Kind {
+    NEGATE = 0;
+    NOT = 1;
+    BITWISE_NOT = 2;
+  }
+  Kind op = 1;
+  Expression operand = 2;
+}
+
+message Conversion {
+  TypeRef target = 1;
+  Expression operand = 2;
 }
 
 message StructFieldInit {

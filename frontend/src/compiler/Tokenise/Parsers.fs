@@ -29,12 +29,6 @@ let withPosition (p: Parser<Tokens, _>) : Parser<TokenWithMetadata, _> =
       Length = TokenLength length
       Token = token })
 
-let i32Type = "i32"
-let i64Type = "i64"
-let doubleType = "double"
-let floatType = "float"
-let stringType = "string"
-
 let modWordTokenParser : Parser<_> = withPosition (pstring "mod" >>% Mod)
 let openWordTokenParser : Parser<_> = withPosition (pstring "open" >>% Open)
 let libWordTokenParser : Parser<_> = withPosition (pstring "lib" >>% Lib)
@@ -56,14 +50,27 @@ let greaterThanSymbolTokenParser : Parser<_>  = withPosition (pstring ">" >>% Gr
 let lessThanSymbolTokenParser : Parser<_> = withPosition (pstring "<" >>% LessThan)
 let matchWordTokenParser : Parser<_> = withPosition (pstring "match" >>% Match)
 let typeWordTokenParser : Parser<_> = withPosition (pstring "type" >>% Type)
-let typeChoicesTokenParser : Parser<_> = withPosition (choice [
-    pstring i32Type >>. preturn (I32 |> TypeDefinition)
-    pstring i64Type >>. preturn (I64 |> TypeDefinition)
-    pstring doubleType >>. preturn (Double |> TypeDefinition)
-    pstring floatType >>. preturn (Float |> TypeDefinition)
-    pstring stringType >>. preturn (String |> TypeDefinition)
-    sepBy1 wordParser (pchar '.') |>> (String.concat "." >> UserDefined >> TypeDefinition)
-])
+let slashSymbolTokenParser : Parser<_> = withPosition (pchar '/' >>% Slash)
+let percentSymbolTokenParser : Parser<_> = withPosition (pchar '%' >>% Percent)
+let barBarBarSymbolTokenParser : Parser<_> = withPosition (pstring "|||" >>% BarBarBar)
+let barBarSymbolTokenParser : Parser<_> = withPosition (pstring "||" >>% BarBar)
+let ampAmpAmpSymbolTokenParser : Parser<_> = withPosition (pstring "&&&" >>% AmpAmpAmp)
+let ampAmpSymbolTokenParser : Parser<_> = withPosition (pstring "&&" >>% AmpAmp)
+let hatHatHatSymbolTokenParser : Parser<_> = withPosition (pstring "^^^" >>% HatHatHat)
+let tildeTildeTildeSymbolTokenParser : Parser<_> = withPosition (pstring "~~~" >>% TildeTildeTilde)
+let lessLessLessSymbolTokenParser : Parser<_> = withPosition (pstring "<<<" >>% LessLessLess)
+let greaterGreaterGreaterSymbolTokenParser : Parser<_> = withPosition (pstring ">>>" >>% GreaterGreaterGreater)
+let lessGreaterSymbolTokenParser : Parser<_> = withPosition (pstring "<>" >>% LessGreater)
+let lessEqualSymbolTokenParser : Parser<_> = withPosition (pstring "<=" >>% LessEqual)
+let greaterEqualSymbolTokenParser : Parser<_> = withPosition (pstring ">=" >>% GreaterEqual)
+let typeChoicesTokenParser : Parser<_> =
+    withPosition (sepBy1 wordParser (pchar '.') |>> fun parts ->
+        match parts with
+        | [ word ] ->
+            match tryPrimitiveType word with
+            | Some primitive -> TypeDefinition primitive
+            | None -> TypeDefinition (UserDefined word)
+        | _ -> TypeDefinition (UserDefined (String.concat "." parts)))
 let typeIdentifierTokenParser : Parser<_> = withPosition (pchar ':' >>% TypeIdentifier)
 
 let isOperatorSymbolChar c = c = '|' || c = '>' || c = '<' || c = '+' || c = '-' || c = '*'
@@ -100,22 +107,105 @@ let qualifiedNameParser : Parser<_> =
         sepBy1 wordParser (pchar '.')
         |>> fun parts ->
             match parts with
+            | [ "true" ] -> BooleanLiteral true
+            | [ "false" ] -> BooleanLiteral false
+            | [ "not" ] -> NotKeyword
             | [single] -> single |> Word |> Name
             | parts -> QualifiedName parts)
 let wordTokenParser : Parser<_> = withPosition (wordParser |>> (Word >> Name))
 let parameterTokenParser : Parser<_> = withPosition (wordParser |>> Parameter)
+
+let private integerSuffixes =
+    [ "y", I8; "s", I16; "uy", U8; "us", U16; "u", U32; "L", I64; "UL", U64; "uL", U64 ]
+
+let private digitsWithSeparators (isValidDigit: char -> bool) (label: string) : Parser<string> =
+    many1Satisfy2L isValidDigit (fun c -> isValidDigit c || c = '_') label
+    >>= fun digits ->
+        if digits.EndsWith "_" then fail "numeric separator '_' must be followed by a digit"
+        else preturn (digits.Replace("_", ""))
+
+let private radixValue (radix: int) (digits: string) : bigint =
+    digits |> Seq.fold (fun acc c -> acc * bigint radix + bigint (System.Convert.ToInt32(string c, 16))) 0I
+
+// hex/binary literals denote bit patterns, so 0xFFy is -1y (as in F#)
+let private reinterpretBits (kind: TypeDefinitions) (value: bigint) : bigint =
+    match integerBits kind with
+    | Some bits when isSignedInteger kind && value >= (1I <<< (bits - 1)) && value < (1I <<< bits) ->
+        value - (1I <<< bits)
+    | _ -> value
+
+let private integerSuffix (suffix: string) : Parser<TypeDefinitions> =
+    match suffix with
+    | "" -> preturn I32
+    | _ ->
+        match integerSuffixes |> List.tryFind (fun (s, _) -> s = suffix) with
+        | Some (_, kind) -> preturn kind
+        | None when suffix = "f" || suffix = "F" -> fail "float suffix 'f' needs a decimal point, e.g. 1.0f"
+        | None -> fail $"invalid numeric literal suffix '{suffix}'"
+
 let numberLiteralTokenParser : Parser<_> =
-    let numberFormat =     NumberLiteralOptions.AllowMinusSign
-                       ||| NumberLiteralOptions.AllowFraction
-                       ||| NumberLiteralOptions.AllowExponent
-    withPosition (numberLiteral numberFormat "number" |>> fun nl ->
-        (match nl.IsInteger with
-        | true  -> nl.String |> int   |> IntValue
-        | false -> nl.String |> float |> FloatValue)
-        |> NumberLiteral)
+    let suffix = manySatisfy isIdentifierChar
+    let radixLiteral (prefix: string) (radix: int) (isValidDigit: char -> bool) (label: string) =
+        attempt (pstringCI prefix) >>. digitsWithSeparators isValidDigit label .>>. suffix
+        >>= fun (digits, suffixText) ->
+            integerSuffix suffixText
+            |>> fun kind -> IntValue (reinterpretBits kind (radixValue radix digits), kind)
+    let fraction = attempt (pchar '.' >>. digitsWithSeparators isDigit "fraction digits")
+    let exponent =
+        attempt (anyOf "eE" >>. opt (anyOf "+-") .>>. many1Satisfy isDigit)
+        |>> fun (sign, digits) -> "e" + (sign |> Option.map string |> Option.defaultValue "") + digits
+    let decimalLiteral =
+        pipe4 (digitsWithSeparators isDigit "digits") (opt fraction) (opt exponent) suffix
+            (fun whole frac exp suffixText -> (whole, frac, exp, suffixText))
+        >>= fun (whole, frac, exp, suffixText) ->
+            match frac, exp with
+            | None, None ->
+                integerSuffix suffixText |>> fun kind -> IntValue (bigint.Parse whole, kind)
+            | _ ->
+                let text = whole + (frac |> Option.map ((+) ".") |> Option.defaultValue "") + (exp |> Option.defaultValue "")
+                let value = System.Double.Parse(text, System.Globalization.CultureInfo.InvariantCulture)
+                match suffixText with
+                | "" -> preturn (FloatValue (value, Double))
+                | "f" | "F" -> preturn (FloatValue (value, Float))
+                | _ -> fail $"invalid float literal suffix '{suffixText}'"
+    withPosition (
+        choice [
+            radixLiteral "0x" 16 isHex "hex digits"
+            radixLiteral "0b" 2 (fun c -> c = '0' || c = '1') "binary digits"
+            decimalLiteral
+        ] |>> NumberLiteral)
 
-
-
+let charLiteralTokenParser : Parser<_> =
+    let scalar (codePoint: int) : Parser<int> =
+        if codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF) then
+            fail $"'\\u{{%X{codePoint}}}' is not a Unicode scalar value"
+        else preturn codePoint
+    let unicodeEscape =
+        pchar 'u' >>. between (pchar '{') (pchar '}') (many1SatisfyL isHex "hex digits")
+        >>= fun hex ->
+            if hex.Length > 6 then fail "unicode escape has more than 6 hex digits"
+            else scalar (System.Convert.ToInt32(hex, 16))
+    let escape =
+        pchar '\\' >>. choice [
+            pchar 'n' >>% 10
+            pchar 't' >>% 9
+            pchar 'r' >>% 13
+            pchar '0' >>% 0
+            pchar '\\' >>% int '\\'
+            pchar '\'' >>% int '\''
+            pchar '"' >>% int '"'
+            unicodeEscape
+        ]
+    let plain =
+        satisfyL (fun c -> c <> '\'' && c <> '\\' && c <> '\n') "a character"
+        >>= fun c ->
+            if System.Char.IsHighSurrogate c then
+                satisfyL System.Char.IsLowSurrogate "low surrogate" |>> fun low -> System.Char.ConvertToUtf32(c, low)
+            elif System.Char.IsLowSurrogate c then fail "unpaired surrogate in char literal"
+            else preturn (int c)
+    withPosition (
+        pchar '\'' >>. (escape <|> plain) .>> (pchar '\'' <?> "closing ' of char literal")
+        |>> CharacterLiteral)
 
 let allSpaces : Parser<_> =
   (fun stream ->

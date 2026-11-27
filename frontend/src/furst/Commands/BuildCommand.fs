@@ -70,12 +70,8 @@ let run (files: string list) (projectName: string) (targetTriple: string option)
                     let manifestPath = Path.Combine(binDir, $"lib{projectName}.fsi")
                     let typeToString (t: Types.TypeDefinitions) =
                         match t with
-                        | Types.I32 -> "i32"
-                        | Types.I64 -> "i64"
-                        | Types.Float -> "float"
-                        | Types.Double -> "double"
-                        | Types.String -> "string"
-                        | _ -> "i32"
+                        | Types.Inferred | Types.UserDefined _ -> "i32"
+                        | primitive -> Types.typeName primitive
                     let exportedFns =
                         lowered |> List.choose (function
                             | Lowered.TopFunction functionDef when functionDef.Visibility = Public ->

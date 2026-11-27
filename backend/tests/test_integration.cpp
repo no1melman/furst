@@ -37,6 +37,16 @@ TEST(Integration, AddAndReturnExitsWithCode42) {
     EXPECT_EQ(exit_code, 42);
 }
 
+TEST(Integration, CoreExpressionsComputeExitCode) {
+    auto exit_code = compile_and_run("tests/fixtures/core_expr_run.fso");
+    EXPECT_EQ(exit_code, 184);
+}
+
+TEST(Integration, DivisionByZeroPanics) {
+    auto exit_code = compile_and_run("tests/fixtures/div_by_zero.fso");
+    EXPECT_EQ(exit_code, 101);
+}
+
 TEST(Integration, StructPassedAndReturnedExitsWithFieldSum) {
     auto exit_code = compile_and_run("tests/fixtures/struct_basic.fso");
     EXPECT_EQ(exit_code, 42);

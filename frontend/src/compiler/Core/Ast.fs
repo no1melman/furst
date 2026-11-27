@@ -29,11 +29,34 @@ type Operator =
   | Add
   | Subtract
   | Multiply
+  | Divide
+  | Remainder
+  | Equal
+  | NotEqual
+  | Less
+  | Greater
+  | LessOrEqual
+  | GreaterOrEqual
+  | LogicalAnd
+  | LogicalOr
+  | BitwiseAnd
+  | BitwiseOr
+  | BitwiseXor
+  | ShiftLeft
+  | ShiftRight
+
+type UnaryOperator =
+  | Not
+  | BitwiseNot
 
 type LiteralValue =
   | IntLiteral of int
   | FloatLiteral of float
   | StringLiteral of string
+  | BoolLiteral of bool
+  | CharLiteral of int
+  | SizedIntLiteral of value: bigint * kind: TypeDefinitions
+  | Float32Literal of float32
 
 type BodyExpression = BodyExpression of Expression list
   and LetBinding =
@@ -89,6 +112,8 @@ type BodyExpression = BodyExpression of Expression list
     | StructConstructExpression of StructConstruct
     | FieldAccessExpression of FieldAccess
     | NegateExpression of Expression
+    | UnaryExpression of UnaryOperator * Expression
+    | ConversionExpression of target: TypeDefinitions * Expression
     | ModuleDeclaration of string list * Expression list
     | LibDeclaration of string list
     | OpenDeclaration of string list

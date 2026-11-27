@@ -72,6 +72,10 @@ let rec private resolveExpr (scope: Scope) (locals: Set<string>) (expr: Expressi
         | Error e, _ | _, Error e -> Error e
     | NegateExpression inner ->
         resolveExpr scope locals inner |> Result.map NegateExpression
+    | UnaryExpression (operator, inner) ->
+        resolveExpr scope locals inner |> Result.map (fun resolved -> UnaryExpression (operator, resolved))
+    | ConversionExpression (target, inner) ->
+        resolveExpr scope locals inner |> Result.map (fun resolved -> ConversionExpression (target, resolved))
     | LetBindingExpression letBinding ->
         match resolveType scope letBinding.Type, resolveExpr scope locals letBinding.Value with
         | Ok typeDef, Ok value -> Ok (LetBindingExpression { letBinding with Type = typeDef; Value = value })

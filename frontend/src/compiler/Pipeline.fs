@@ -50,8 +50,7 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (nodes: 
     TypeInference.resetVars ()
 
     // Phase 1: infer all function types, accumulating a global substitution
-    let phase1 =
-        nodes |> List.fold (fun acc node ->
+    let inferNode acc (node: ExpressionNode) =
             match acc with
             | Error _ -> acc
             | Ok (fnInfos, globalSubst, env) ->
@@ -131,11 +130,29 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (nodes: 
                         let e' = { e with TypeInference.TypeError.Location = Some node.Location }
                         Error (TypeInference.formatTypeError e')
                 | _ -> Ok (fnInfos, globalSubst, env)
+
+    let deferredChecks = ResizeArray<TypeInference.DeferredConstraint * SourceLocation>()
+    let phase1 =
+        nodes |> List.fold (fun acc node ->
+            let result = inferNode acc node
+            for deferred in TypeInference.takeDeferred () do
+                deferredChecks.Add((deferred, node.Location))
+            result
         ) (Ok ([], TypeInference.emptySubst, Map.empty))
+
+    let deferredError (globalSubst: TypeInference.Substitution) =
+        deferredChecks
+        |> Seq.tryPick (fun (deferred, location) ->
+            match TypeInference.checkDeferred globalSubst deferred with
+            | Ok () -> None
+            | Error e -> Some (TypeInference.formatTypeError { e with Location = Some location }))
 
     match phase1 with
     | Error e -> Error e
     | Ok (fnInfos, globalSubst, _) ->
+        match deferredError globalSubst with
+        | Some e -> Error e
+        | None ->
         // Phase 2: apply global substitution and convert to TypeDefinitions
         let fnInfos = List.rev fnInfos
         fnInfos |> List.fold (fun acc (name, info) ->
@@ -177,6 +194,8 @@ let rec private applyBodyTypes (bodyTypes: Map<string, TypeDefinitions>) (expr: 
     | FunctionCallExpression call ->
         FunctionCallExpression { call with Arguments = call.Arguments |> List.map (applyBodyTypes bodyTypes) }
     | NegateExpression inner -> NegateExpression (applyBodyTypes bodyTypes inner)
+    | UnaryExpression (operator, inner) -> UnaryExpression (operator, applyBodyTypes bodyTypes inner)
+    | ConversionExpression (target, inner) -> ConversionExpression (target, applyBodyTypes bodyTypes inner)
     | _ -> expr
 
 /// Apply inferred types to a list of lowered definitions.
@@ -259,6 +278,8 @@ let rec private collectRefs (expr: Expression) : Set<string> =
         Set.union (collectRefs op.Left) (collectRefs op.Right)
     | LetBindingExpression lb ->
         collectRefs lb.Value
+    | NegateExpression inner | UnaryExpression (_, inner) | ConversionExpression (_, inner) ->
+        collectRefs inner
     | StructConstructExpression construct ->
         construct.Fields |> List.map (snd >> collectRefs) |> Set.unionMany
     | FieldAccessExpression access -> collectRefs access.Target
@@ -329,6 +350,9 @@ let resolveNames (symTable: SymbolTable.SymbolTable) (defs: TopLevelDef list) : 
                 OperatorExpression { op with Left = resolveExpr op.Left; Right = resolveExpr op.Right }
             | LetBindingExpression lb ->
                 LetBindingExpression { lb with Value = resolveExpr lb.Value }
+            | NegateExpression inner -> NegateExpression (resolveExpr inner)
+            | UnaryExpression (operator, inner) -> UnaryExpression (operator, resolveExpr inner)
+            | ConversionExpression (target, inner) -> ConversionExpression (target, resolveExpr inner)
             | StructConstructExpression construct ->
                 StructConstructExpression { construct with Fields = construct.Fields |> List.map (fun (name, value) -> name, resolveExpr value) }
             | _ -> expr
@@ -341,3 +365,29 @@ let resolveNames (symTable: SymbolTable.SymbolTable) (defs: TopLevelDef list) : 
             TopFunction { fn with Body = fn.Body |> List.map (resolveExprFrom parts) }
         | other -> other
     )
+
+let rec private unshadowExpr (shadowed: Set<string>) (expr: Expression) : Expression =
+    let recurse = unshadowExpr shadowed
+    match expr with
+    | ConversionExpression (target, arg) when Set.contains (typeName target) shadowed ->
+        FunctionCallExpression { FunctionName = typeName target; Arguments = [ recurse arg ] }
+    | ConversionExpression (target, arg) -> ConversionExpression (target, recurse arg)
+    | LetBindingExpression lb -> LetBindingExpression { lb with Value = recurse lb.Value }
+    | FunctionDefinitionExpression (FunctionDefinition details) ->
+        let (BodyExpression body) = details.Body
+        FunctionDefinitionExpression (FunctionDefinition { details with Body = BodyExpression (List.map recurse body) })
+    | FunctionCallExpression call -> FunctionCallExpression { call with Arguments = List.map recurse call.Arguments }
+    | OperatorExpression op -> OperatorExpression { op with Left = recurse op.Left; Right = recurse op.Right }
+    | NegateExpression inner -> NegateExpression (recurse inner)
+    | UnaryExpression (operator, inner) -> UnaryExpression (operator, recurse inner)
+    | StructConstructExpression construct ->
+        StructConstructExpression { construct with Fields = construct.Fields |> List.map (fun (name, value) -> name, recurse value) }
+    | FieldAccessExpression access -> FieldAccessExpression { access with Target = recurse access.Target }
+    | ModuleDeclaration (parts, body) -> ModuleDeclaration (parts, List.map recurse body)
+    | IdentifierExpression _ | LiteralExpression _ | StructExpression _ | LibDeclaration _ | OpenDeclaration _ -> expr
+
+/// A user definition named like a primitive type (e.g. `let double x = ...`) shadows the
+/// built-in conversion, as in F#. Turns the parser's conversion back into a call for those names.
+let unshadowConversions (shadowed: Set<string>) (nodes: ExpressionNode list) : ExpressionNode list =
+    if shadowed.IsEmpty then nodes
+    else nodes |> List.map (fun node -> { node with Expr = unshadowExpr shadowed node.Expr })
