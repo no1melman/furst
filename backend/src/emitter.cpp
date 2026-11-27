@@ -23,6 +23,8 @@ namespace furst {
 using NamedValues = std::unordered_map<std::string, llvm::Value*>;
 using NameMap = std::unordered_map<std::string, std::string>;
 
+static constexpr auto entry_name = "main";
+
 // Debug info context passed through emission functions
 struct DebugCtx {
     llvm::DIBuilder* dib = nullptr;
@@ -345,13 +347,13 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
     llvm_mod->addModuleFlag(llvm::Module::Warning, "Dwarf Version", 4);
 
     // Build name map: original name -> mangled name
-    auto name_map = NameMap{};
+    auto name_map = NameMap{{entry_name, entry_symbol}};
     for (const auto& def : module.definitions) {
         if (!std::holds_alternative<ast::FunctionDef>(def)) {
             continue;
         }
         const auto& fn = std::get<ast::FunctionDef>(def);
-        if (fn.name != "main" && !fn.module_path.empty()) {
+        if (fn.name != entry_name && !fn.module_path.empty()) {
             auto mangled = std::string{};
             auto dotted = std::string{};
             for (const auto& part : fn.module_path) {
@@ -371,9 +373,9 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         }
         const auto& fn = std::get<ast::FunctionDef>(def);
 
-        // Mangle name with module path (e.g. Math__add), except bare "main"
-        auto mangled_name = fn.name;
-        if (fn.name != "main" && !fn.module_path.empty()) {
+        // Mangle name with module path (e.g. Math__add); the entry point becomes furst_main
+        auto mangled_name = fn.name == entry_name ? std::string(entry_symbol) : fn.name;
+        if (fn.name != entry_name && !fn.module_path.empty()) {
             mangled_name = "";
             for (const auto& part : fn.module_path) {
                 mangled_name += part + "__";
@@ -566,6 +568,30 @@ Result<std::string, CompileError> emit_object(EmittedModule& emitted, const std:
     dest.flush();
 
     return path;
+}
+
+void emit_panic(llvm::IRBuilder<>& builder, std::string_view message,
+                const ast::SourceLocation& location) {
+    auto& mod = *builder.GetInsertBlock()->getModule();
+    auto* ptr_ty = builder.getPtrTy();
+    auto* i64_ty = builder.getInt64Ty();
+    auto callee = mod.getOrInsertFunction(
+        "furst_panic",
+        llvm::FunctionType::get(builder.getVoidTy(), {ptr_ty, ptr_ty, i64_ty, i64_ty}, false));
+    auto* panic_fn = llvm::cast<llvm::Function>(callee.getCallee());
+    panic_fn->setDoesNotReturn();
+    panic_fn->setDoesNotThrow();
+
+    llvm::Constant* file = mod.getNamedGlobal("furst.panic.file");
+    if (file == nullptr) {
+        file = builder.CreateGlobalString(mod.getSourceFileName(), "furst.panic.file");
+    }
+    auto* msg = builder.CreateGlobalString(message, "furst.panic.msg");
+
+    auto* call = builder.CreateCall(callee, {msg, file, builder.getInt64(location.start_line),
+                                             builder.getInt64(location.start_col)});
+    call->setDoesNotReturn();
+    builder.CreateUnreachable();
 }
 
 } // namespace furst
