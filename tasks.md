@@ -36,12 +36,26 @@
   - [x] 6.7 Backend type ICEs with source locations — binary op, call arity, call arg type, return type
   - [x] 6.8 End-to-end type system tests — typed/inferred/mixed params, let bindings, double arithmetic, entry point i32 constraint
 
+## In progress — branch `feat/frontend-foundations` (worktree `../foundations`, unmerged)
+
+Agent stopped at sign-off after items 1–3. Committed, not yet tested as a whole.
+- [x] 1. Per-expression source locations (e6419a6)
+- [x] 2. Let types per binding, not per function+name (928539b)
+- [x] 3. Nested functions capture enclosing `let` values (9fd641c)
+- [ ] 4. Cross-file inference: structs + function signatures from other files visible; fix executables calling library dependencies (`MyLib.Utils.f 21` → `ret 0`)
+- [ ] 5. Parser gaps: underscores in identifiers, `_` param, `(f x).field`, field access on top-level constant values
+- [ ] 6. Unskip the 3 frontend + 1 integration skipped tests if they now pass
+
+## Queued
+- [ ] Replace `if`/`elif`/`else` with `then` (ADR-0012 §6): `cond then a | b`, chains, unit-only no-false-branch form; keep backend if-codegen; drop `if`/`elif`/`else` keywords; `match` stays reserved for Epic 9; convert ~25 tests
+- [ ] Epic 8: generics — after ADR-0010 review
+
 ## Next — road to BCL MVP
 
 Full breakdown in `EPICS.md` (Epics 7–16), dependency graph in `docs/roadmap-mvp.md`.
 
-- [ ] Epic 6 rest: structs — 6.8 type registration, 6.9 construction, 6.10 field access, 6.11 backend codegen, 6.12 tests
-- [ ] Epic 7: Core expressions & control flow (ADR-0012) — bool, comparisons, if/elif/else, division, u8…u64, bitwise, conversions, `let rec`, guaranteed self tail calls
+- [x] Epic 6 rest: structs (awaiting EPICS tick) — 6.8 type registration, 6.9 construction, 6.10 field access, 6.11 backend codegen, 6.12 tests
+- [x] Epic 7: Core expressions & control flow (ADR-0012, awaiting EPICS tick) — bool, comparisons, if/elif/else (to be replaced by `then`), division, u8…u64, bitwise, conversions, `let rec`, guaranteed self tail calls
 - [ ] Epic 8: Generics (ADR-0010 §1–4) — curried types, let-polymorphism, generic structs, monomorphisation, cross-library generics
 - [ ] Epic 9: Sum types & pattern matching (ADR-0002) — Option/Result, match, exhaustiveness
 - [ ] Epic 10: Traits (ADR-0010 §5–7) — trait/impl, constraints, operator traits, derive
@@ -70,8 +84,8 @@ Full breakdown in `EPICS.md` (Epics 7–16), dependency graph in `docs/roadmap-m
 - [x] Missing-runtime link error reuses `UnsupportedExpression{linker}` — needs own error variant (`LinkError`)
 - [x] Linker command doesn't quote paths (spaces break linking) — `cc`, `ar` and `furstc` now get argv, no shell
 - [x] `furst_main` called as `i32(i32 argc)` — switch to fixed `i32()` when `args : unit` lands (7.11)
-- [ ] Expressions carry no source positions — type errors and panics point at the enclosing top-level function, not the expression
-- [ ] Let types are kept per function by name (`BodyTypes`) — the same name bound with different types (shadowing, or in two `if` branches) gets one type
-- [ ] Nested functions capture only enclosing parameters, not enclosing `let` values
+- [x] (on feat/frontend-foundations, unmerged) Expressions carry no source positions — type errors and panics point at the enclosing top-level function, not the expression
+- [x] (on feat/frontend-foundations, unmerged) Let types are kept per function by name (`BodyTypes`) — the same name bound with different types (shadowing, or in two `if` branches) gets one type
+- [x] (on feat/frontend-foundations, unmerged) Nested functions capture only enclosing parameters, not enclosing `let` values
 - [ ] Executables can't call into a library dependency: qualified `MyLib.Utils.f 21` lowers to `ret 0`, `open`ed call fails entry-point type check ("must return i32"); root cause not investigated
 - [ ] Library function named `main` with an empty module path would still emit symbol `main` (clashes with the runtime's C `main`); libraries always have a module path today

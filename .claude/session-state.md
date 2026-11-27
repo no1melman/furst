@@ -1,19 +1,22 @@
 # Session Handoff
 
 ## What was worked on
-Completed Epic 6 (6.7 + 6.8). Added backend type ICEs (binary op/call arity/call arg type/return type mismatch → abort with source locations). Built 7 end-to-end integration tests for typed/inferred/mixed params, let bindings, double arithmetic, and entry point return type validation. Fixed parser bug where multiline let bindings were incorrectly parsed as zero-param functions. Added `CompileContext` threaded through the pipeline (carries ProjectType, EntryPoint, ModulePath). Entry point `main` now requires a parameter (`let main args = ...`) and must return i32. Created `dev.sh` to replace broken nix shell hooks.
+Re-planned the road to a BCL MVP (web server, JSON, file, network, UTF-8): `docs/roadmap-mvp.md`, ADRs 0010 (generics + traits, HKT deferred but kept possible), 0011 (FFI + C runtime), 0012 (core expressions), 0013 (closures), and EPICS 7–19 broken into ~110 tasks. Then ran agents in worktrees and merged into `feat/mvp-roadmap`: structs (6.8–6.12), Epic 7 complete (bool, comparisons, division with panic, u8…u64, literals, bitwise, conversions, char, unit, if/elif/else, `let rec`/`and`, guaranteed self tail calls), C runtime `runtime/` (panic, startup → `furst_main`, refcount alloc), backend fixes (internal linkage, link errors, argv-based linking, auto fixture regen).
 
 ## Current state
-VERSION 0.66.0. Epic 6 fully complete. All changes unstaged on `feat/type-system`. Frontend: 122 pass, 3 skip. Backend: 45 pass. Integration: 17 pass, 1 skip. Two skipped tests are for forward-ref checking on let binding values (exposed by parser fix, not yet addressed).
+- `feat/mvp-roadmap` (worktree `main`): all green — backend 91, frontend 652/3 skip, integration 61/1 skip. Not merged to `main`, not pushed. VERSION still 0.66.0, no EPICS boxes ticked (user confirms).
+- `feat/frontend-foundations` (worktree `../foundations`): agent stopped at sign-off after items 1–3 (per-expression locations, let scoping, closures capture lets), committed but not tested as a whole. Items 4–6 remain — see `tasks.md` "In progress".
+- **Blocker for BCL:** executables can't call library dependencies (`MyLib.Utils.f 21` → `ret 0`). Item 4 covers it.
 
 ## Next step
-Epic 7 — Type Contracts & Polymorphic Operators (trait/protocol system). Needed before Epic 8 (Drop trait) and Epic 9 (Copyable trait).
+Finish `feat/frontend-foundations`: run all three suites on it, then do items 4–6 (cross-file inference + the library-call bug first), merge into `feat/mvp-roadmap`. Then switch `if` to `then`.
 
 ## Key decisions
-- Backend type checks are ICEs (abort), not user errors — frontend owns validation, backend trusts it
-- `main` is a function (`let main args = ...`), not a let binding — entry point constrained to return i32
-- `CompileContext` record threaded through pipeline instead of individual params — extensible for future needs
-- `dev.sh` replaces nix shell hooks for reliable CI/tooling (`nix develop .#backend -c ./dev.sh cycle`)
-- Multiline `let x = \n  expr` is a let binding, not a zero-param function — parser fixed
-- Operators stay as AST nodes, not desugared to function calls (confirmed from prior session)
-- No type coercion — type mismatches are always errors
+- Branching: `then` replaces `if`/`elif`/`else` — `cond then a | b`, chains `a then x | b then y | z`, unit-only form without false branch, lowest precedence. `match x with` stays as the full pattern construct (Epic 9). `with` kept free for record update. Docs updated (ADR-0012 §6), parser not yet changed.
+- Generics: `<T>` in type position only, curried `TCon`/`TApp` representation, monomorphisation in the frontend (backend stays concrete), libraries ship typed AST of generics in `.fsi`.
+- Traits: `trait`/`impl … for`, `where T : Trait`, orphan rule, operators are traits, called as free functions. HKT deferred behind `experimental: [hkt]`; mappable type param goes last (`Result<E, T>`).
+- MVP cuts: blocking single-thread HTTP server, plain refcount over malloc, no SSO/interpolation/arenas/green threads, Linux only.
+- Workflow: bare repo at `../`; worktrees live next to `main` (agent `isolation: worktree` fails — no `origin/main` ref). Integration tests need `./dev.sh publish` first.
+
+## Open questions for the user
+Review ADRs 0010–0013 (still Proposed). Recursive sum types: auto-box vs `Ptr<T>`? Dot-method syntax? `unsafe: true` gate now? Single-thread HTTP for MVP OK? `&&&` vs `&`? Shift amount same type vs i32? `f -1` as application?
