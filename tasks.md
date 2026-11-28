@@ -52,6 +52,14 @@ Agent stopped at sign-off after items 1–3. Committed, not yet tested as a whol
 - [ ] List destructuring (user design): `[ ;; b ]` tail-end elements, `[ a; _ ]` head-end, `[ a;; b ]` both ends, `[ a :: b ]` head + rest. Idea: in `let`, element bindings come out as `Option<T>` (rest as `List<T>`) so the pattern can't fail; alternative: one `Option` for the whole pattern. Decide with Epic 9
 - [ ] `bitwise T { }` scope: single-char `& | ^ << >> ~` inside the block; no bare `then`/`match` inside (clash on `|`). Decide after writing `Furst.Text.Utf8` with literal inference (7.18)
 
+## Parked design questions — `docs/discussions/adr-audit-2026-11-28.md`
+Not blocking Milestone 1; take up when the relevant epic starts. One topic per message.
+- [ ] Chunk 10 rest: top-level signatures (ADR-0002); any-operator-symbol (old 7.6)
+- [ ] Chunk 11: prelude contents; no-shadowing vs `match`/lambda variables; orphan-rule unit; `then … |` inside a `match` arm
+- [ ] Chunk 12: stale docs/statuses, incl. an ADR-0008.1 amendment for its `'a`, `Node`, `let main = 0` examples
+- [ ] Chunk 13: naming for functions/values/modules/constants; formatter on build (rewrite vs fail); state that built-in primitives are lowercase (ADR-0014)
+- [ ] Proposed ADRs (0010–0014 and all `.Np` amendments) await review and collapse on acceptance
+
 ## Queued
 - [ ] Epic 8 (rest): generics — after ADR-0010 review
 
