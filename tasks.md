@@ -43,7 +43,7 @@ Agent stopped at sign-off after items 1–3. Committed, not yet tested as a whol
 - [x] 2. Let types per binding, not per function+name (928539b)
 - [x] 3. Nested functions capture enclosing `let` values (9fd641c)
 - [ ] 4. Cross-file inference: structs + function signatures from other files visible; fix executables calling library dependencies (`MyLib.Utils.f 21` → `ret 0`)
-- [ ] 5. Parser gaps: underscores in identifiers, `_` param, `(f x).field`, field access on top-level constant values
+- [ ] 5. Parser gaps: `_` wildcard (params, patterns) and a compile error with camelCase fix for `_` in identifiers (ADR-0014.1p; today both silently misparse), `(f x).field`, field access on top-level constant values
 - [ ] 6. Unskip the 3 frontend + 1 integration skipped tests if they now pass
 
 ## Assess later
@@ -70,10 +70,10 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - Then: features pulled by the libraries (roadmap "Milestone 2 onward"); library types (`String`, `List`, `Map`, `HashSet`, JSON, HTTP) each get their own ADR when designed
 
 ## Known Issues
-- [ ] Parser doesn't accept underscores in identifiers
+- [ ] `let my_value = 1` silently parses as function `my` with an empty body; should be a compile error (ADR-0014.1p)
 - [x] Non-exported functions use ExternalLinkage (should use InternalLinkage)
 - [ ] Workspace builds dependencies redundantly (needs build caching)
-- [ ] Parser doesn't accept `_` as parameter name (wildcard pattern)
+- [ ] `let f _ = 1` silently parses as `f` with no params; `_` wildcard unsupported (ADR-0014.1p)
 - [ ] Forward-ref checker doesn't check let binding values (visibility test skipped)
 - [x] Newer backend `.fso` fixtures are gitignored (`*.fso`) — fresh checkout fails 11 backend tests until `./dev.sh gen-fixtures`; `cycle` doesn't regenerate (`test`/`cycle` now run `ensure-fixtures`)
 - [ ] EPICS.md 6.7 (backend type ICEs) done per last handoff but unchecked — awaiting confirmation

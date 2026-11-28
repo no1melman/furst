@@ -249,7 +249,7 @@ Unresolved questions:
 - [ ] 12.4 `runtime/` C library — `furst_rt.h`, `libfurst_rt.a` built by CMake, installed to `build/`
 - [ ] 12.5 `furst_panic` — message + source location to stderr, exit 101; division-by-zero and bounds checks call it; `panic` builtin
 - [ ] 12.6 Startup — C `main` captures argc/argv, calls Furst entry point; backend links `libfurst_rt.a` into executables
-- [ ] 12.7 `[<Align(Preserve)>]` structs passed by `RawPtr` to C
+- [ ] 12.7 `[<Align(Preserve)>]` required on any struct crossing the C boundary: `extern` params/returns and `RawPtr<S>` targets (compile error otherwise)
 - [ ] 12.8 `unsafe: true` yaml flag gating `open Furst.Unsafe` and `extern` declarations (built now, not deferred)
 - [ ] 12.9 Tests — call `write` to stdout, `getpid`, `malloc`/`free` round trip, panic exit code and message
 - [ ] 12.10 Byte string literals — `b"..."` (ASCII + `\n \r \t \\ \" \0 \xHH`), `Slice<u8>` over static data with hidden trailing NUL, `Unsafe.ptr`, `Slice.length`/bounds-checked access as intrinsics (ADR-0007.1p)

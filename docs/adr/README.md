@@ -56,3 +56,4 @@ Amendments and supersessions are listed in the index below next to the ADR they 
 | [ADR-0013](ADR-0013-closures.md) | First-Class Functions and Closures | Proposed | 2026-11-27 |
 | [ADR-0013.1p](ADR-0013.1p-frontend-simplifier-and-inline.md) | ↳ Frontend Simplifier, `[<Inline>]`, Pipe in the Standard Library | Proposed | 2026-11-28 |
 | [ADR-0014](ADR-0014-style-is-enforced.md) | Style Is Part of the Language | Proposed | 2026-11-28 |
+| [ADR-0014.1p](ADR-0014.1p-no-underscores-wildcard.md) | ↳ No Underscores in Identifiers, `_` Is the Wildcard | Proposed | 2026-11-28 |
