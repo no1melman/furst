@@ -21,13 +21,14 @@ The smallest set of features that lets Console and File be written in Furst.
 | Step | Work | Where |
 |---|---|---|
 | 1 | Finish `feat/frontend-foundations`, including **executables calling library functions** (today `MyLib.Utils.f 21` compiles to `ret 0`) and cross-file types | `tasks.md` "In progress" |
-| 2 | Top-level constant values (`let oRdOnly = 0`) in the backend | `tasks.md` "Known issues" |
-| 3 | Generic types in annotations only: type application representation, `<…>` in type position | EPICS 8.1, 8.5 |
-| 4 | FFI core: `extern`, `RawPtr<T>`, the `unsafe: true` gate, `furst_rt_open/read/write/close` wrappers (plain libc calls for now) | EPICS 12.1–12.6, 12.8; ADR-0011, ADR-0011.1p, ADR-0003.1p §3 |
-| 5 | `b"..."` byte strings, `T[N]` arrays with `[a; b; c]`, bounds-checked indexing, `Slice<T>` | EPICS 12.10, 15.1–15.3; ADR-0007.1p, ADR-0007.2p |
+| 2 | `then` replaces `if`/`elif`/`else`: `cond then a \| b`, chains, unit-only form; the `if`/`elif`/`else` keywords are removed from the parser | ADR-0012 §6; EPICS 7.12 |
+| 3 | Top-level constant values (`let oRdOnly = 0`) in the backend | `tasks.md` "Known issues" |
+| 4 | Generic types in annotations only: type application representation, `<…>` in type position | EPICS 8.1, 8.5 |
+| 5 | FFI core: `extern`, `RawPtr<T>`, the `unsafe: true` gate, `furst_rt_open/read/write/close` wrappers (plain libc calls for now) | EPICS 12.1–12.6, 12.8; ADR-0011, ADR-0011.1p, ADR-0003.1p §3 |
+| 6 | `b"..."` byte strings, `T[N]` arrays with `[a; b; c]`, bounds-checked indexing, `Slice<T>` | EPICS 12.10, 15.1–15.3; ADR-0007.1p, ADR-0007.2p |
 
 ```
-foundations ─► top-level constants ─┐
+foundations ─► `then` ─► top-level constants ─┐
 8.1 + 8.5 ──────────────────────────┼─► FFI core ─► byte strings, arrays, slices ─► Console, File (hand-written)
 ```
 
@@ -39,7 +40,6 @@ No fixed order. Each is taken on when a library needs it.
 
 | Feature | ADRs | EPICS |
 |---|---|---|
-| `then` branching replaces `if`/`elif`/`else` | ADR-0012 §6 | 7.12, `tasks.md` "Queued" |
 | `f -1` error, literal inference | ADR-0012.1p | 7.16, 7.18 |
 | Full generics (let-polymorphism, monomorphisation) | ADR-0010, ADR-0010.1p | 8 |
 | Sum types, `match`, `Option`, `Result<E, T>`, distinct types, `let` destructuring | ADR-0002, ADR-0002.1p, ADR-0002.2p | 9 |

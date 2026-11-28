@@ -53,7 +53,6 @@ Agent stopped at sign-off after items 1–3. Committed, not yet tested as a whol
 - [ ] `bitwise T { }` scope: single-char `& | ^ << >> ~` inside the block; no bare `then`/`match` inside (clash on `|`). Decide after writing `Furst.Text.Utf8` with literal inference (7.18)
 
 ## Queued
-- [ ] Replace `if`/`elif`/`else` with `then` (ADR-0012 §6): `cond then a | b`, chains, unit-only no-false-branch form; keep backend if-codegen; drop `if`/`elif`/`else` keywords; `match` stays reserved for Epic 9; convert ~25 tests
 - [ ] Epic 8 (rest): generics — after ADR-0010 review
 
 ## Next — Milestone 1: first libraries (Console, File)
@@ -63,10 +62,11 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] Epic 6 rest: structs (awaiting EPICS tick) — 6.8 type registration, 6.9 construction, 6.10 field access, 6.11 backend codegen, 6.12 tests
 - [x] Epic 7: Core expressions & control flow (ADR-0012, awaiting EPICS tick) — bool, comparisons, if/elif/else (to be replaced by `then`), division, u8…u64, bitwise, conversions, `let rec`, guaranteed self tail calls
 - [ ] 1. Finish `feat/frontend-foundations` (incl. executables calling libraries)
-- [ ] 2. Top-level constant values in the backend
-- [ ] 3. EPICS 8.1 + 8.5 — generic types in annotations only
-- [ ] 4. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`
-- [ ] 5. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3
+- [ ] 2. `then` replaces `if`/`elif`/`else` (ADR-0012 §6) — keywords removed, ~25 tests converted
+- [ ] 3. Top-level constant values in the backend
+- [ ] 4. EPICS 8.1 + 8.5 — generic types in annotations only
+- [ ] 5. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`
+- [ ] 6. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3
 - Then: features pulled by the libraries (roadmap "Milestone 2 onward"); library types (`String`, `List`, `Map`, `HashSet`, JSON, HTTP) each get their own ADR when designed
 
 ## Known Issues
