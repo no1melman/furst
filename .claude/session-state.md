@@ -9,7 +9,7 @@ Design session, no compiler code. Audited the 2026-11-27 re-plan against ADRs 00
 - Audit checklist `docs/discussions/adr-audit-2026-11-28.md`: chunks 1–9, 10a–c done; 10 rest, 11, 12, 13 parked (see `tasks.md` "Parked design questions").
 
 ## Next step
-Milestone 1 step 1: on `../foundations`, run all three suites, then items 4–6 (cross-file inference + executables calling libraries first, `MyLib.Utils.f 21` → `ret 0`), merge into `feat/mvp-roadmap`. Then step 2: `then` replaces `if`/`elif`/`else` (parser keywords at `Parsers.fs:118-121`).
+Milestone 1 step 1 (of 7; step 7 = tree-sitter grammar before writing Console/File): on `../foundations`, run all three suites, then items 4–6 (cross-file inference + executables calling libraries first, `MyLib.Utils.f 21` → `ret 0`), merge into `feat/mvp-roadmap`. Then step 2: `then` replaces `if`/`elif`/`else` (parser keywords at `Parsers.fs:118-121`).
 
 ## Key decisions / constraints
 - **ADRs are immutable.** Accepted → `ADR-000N.V-slug.md` or supersede. Proposed → `ADR-000N.Vp-slug.md`, collapsed into one ADR on acceptance. See `docs/adr/README.md`.

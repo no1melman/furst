@@ -26,11 +26,14 @@ The smallest set of features that lets Console and File be written in Furst.
 | 4 | Generic types in annotations only: type application representation, `<…>` in type position | EPICS 8.1, 8.5 |
 | 5 | FFI core: `extern`, `RawPtr<T>`, the `unsafe: true` gate, `furst_rt_open/read/write/close` wrappers (plain libc calls for now) | EPICS 12.1–12.6, 12.8; ADR-0011, ADR-0011.1p, ADR-0003.1p §3 |
 | 6 | `b"..."` byte strings, `T[N]` arrays with `[a; b; c]`, bounds-checked indexing, `Slice<T>` | EPICS 12.10, 15.1–15.3; ADR-0007.1p, ADR-0007.2p |
+| 7 | Tree-sitter grammar for `.fu` (highlighting, indentation), covering the syntax from steps 1–6 | `tasks.md` |
 
 ```
 foundations ─► `then` ─► top-level constants ─┐
-8.1 + 8.5 ──────────────────────────┼─► FFI core ─► byte strings, arrays, slices ─► Console, File (hand-written)
+8.1 + 8.5 ──────────────────────────┼─► FFI core ─► byte strings, arrays, slices ─► tree-sitter ─► Console, File (hand-written)
 ```
+
+An LSP comes later, once its cost is known (`tasks.md` "Assess later").
 
 **Done when:** a library project under `bcl/` provides `Console.print` and `File.open/read/write/close` over `i32` file descriptors, written in Furst, and an executable uses it to copy a file to stdout. Errors are raw return codes until `Result` exists.
 

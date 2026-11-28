@@ -50,6 +50,7 @@ Agent stopped at sign-off after items 1–3. Committed, not yet tested as a whol
 - [ ] Recursive types alternatives to explicit `Ptr<T>` (ADR-0004.1p): `indirect` keyword (Swift-style, marked in the declaration, no `Ptr` in the type); stack-placed `Ptr` targets for trees that never escape (memory.md "Recursive data types")
 - [ ] Dot-method syntax (`p.eq q`): revisit once the BCL shows whether pipes plus free functions read badly
 - [ ] List destructuring (user design): `[ ;; b ]` tail-end elements, `[ a; _ ]` head-end, `[ a;; b ]` both ends, `[ a :: b ]` head + rest. Idea: in `let`, element bindings come out as `Option<T>` (rest as `List<T>`) so the pattern can't fail; alternative: one `Option` for the whole pattern. Decide with Epic 9
+- [ ] LSP: size the effort. Cheapest first cut = diagnostics only, reusing `furst check` (needs inference wired into `check`, see Known issues) + per-expression positions (foundations item 1); hover/go-to-definition need a position-indexed symbol table
 - [ ] `bitwise T { }` scope: single-char `& | ^ << >> ~` inside the block; no bare `then`/`match` inside (clash on `|`). Decide after writing `Furst.Text.Utf8` with literal inference (7.18)
 
 ## Parked design questions — `docs/discussions/adr-audit-2026-11-28.md`
@@ -75,6 +76,7 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [ ] 4. EPICS 8.1 + 8.5 — generic types in annotations only
 - [ ] 5. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`
 - [ ] 6. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3
+- [ ] 7. Tree-sitter grammar for `.fu`: highlighting + indentation for the steps 1–6 syntax (offside rule needs an external scanner), so the BCL is readable in the editor
 - Then: features pulled by the libraries (roadmap "Milestone 2 onward"); library types (`String`, `List`, `Map`, `HashSet`, JSON, HTTP) each get their own ADR when designed
 
 ## Known Issues
