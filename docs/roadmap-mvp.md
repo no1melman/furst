@@ -1,83 +1,59 @@
-# Roadmap: BCL MVP
+# Roadmap: Language MVP
 
-**Goal:** get Furst to the point where its base class library can be written in Furst. The first BCL modules are:
+**Goal:** give Furst the language and runtime primitives needed to write its core libraries **in Furst**, starting with Console and File. The compiler plan stops at primitives. The libraries themselves are written by hand on top of them, and what they need feeds back into the language.
 
-| Module | Needs from the language |
-|---|---|
-| `Furst.Text.Utf8` | bytes (`u8`), bitwise ops, comparisons, branching, slices |
-| `Furst.IO.File` | calling C (`open`/`read`/`write`/`close`), `Result`, `Drop`/`use`, byte buffers |
-| `Furst.Net` (TCP) | calling C (`socket`/`bind`/`listen`/`accept`), structs with C layout, `Drop`/`use` |
-| `Furst.Json` | recursive sum types (heap), pattern matching, `String`, `List`, `Map` |
-| `Furst.Http` (server) | all of the above, plus first-class functions (handlers) and a loop that never ends (tail calls) |
+## Principles
 
-**Where the language is today (0.66.0):** `i32`/`i64`/`float`/`double`, `+ - *`, `let`, named functions, nested functions (lambda-lifted), direct calls, modules, libraries, HM inference without polymorphism. Structs parse but can't be built or read. There is no bool, comparison, branching, division, bitwise op, unsigned type, string value, heap, sum type, generic type, function value or C interop.
+- **The compiler provides primitives, not library types.** `String`, `List`, `Map`, `HashSet`, JSON, HTTP and so on are library types. Each gets its own ADR when it is designed (representation, algorithms, trade-offs), not before.
+- **ADRs are immutable.** Changes go through `ADR-000N.Vp` amendments (see `docs/adr/README.md`).
+- **Libraries pull language features.** After the first milestone, the next feature is whichever one the library being written needs.
 
-## MVP cuts
+## Where the language is today
 
-To reach the BCL quickly, these are deliberately **out of the MVP** and come after it:
+`i32`/`i64`/`float`/`double`, `u8`…`u64`, `bool`, `char`, `unit`, arithmetic, comparisons, bitwise operators, division with a zero check, conversions, `let`, `let rec`/`and` with guaranteed self tail calls, named and nested functions, modules, libraries, structs, HM inference without polymorphism, a small C runtime (`runtime/`). Branching is still `if`/`elif`/`else` in the parser (ADR-0012 replaces it with `then`).
 
-- Green threads and async (ADR-0003). The MVP HTTP server is **blocking and single-threaded**: accept, handle, respond, loop.
-- Arena allocators, reuse analysis, stack-to-heap promotion (ADR-0004/0006). The MVP heap is plain refcounting over `malloc`.
-- Small-string optimisation and string interpolation (ADR-0007).
-- Higher-kinded types and Functor/Applicative/Monad traits (ADR-0010 §8, kept possible but not built).
-- Associated types, `Align(SIMD)`, `Slice` of fixed arrays.
-- Windows. MVP targets Linux (x86_64, aarch64) over libc.
+Not yet: generics, sum types, traits, function values, C interop, arrays, slices, heap, threads.
 
-## Milestones
+## Milestone 1: first libraries (Console, File)
 
-Each milestone is an epic in `EPICS.md`. Arrows show hard dependencies.
+The smallest set of features that lets Console and File be written in Furst.
+
+| Step | Work | Where |
+|---|---|---|
+| 1 | Finish `feat/frontend-foundations`, including **executables calling library functions** (today `MyLib.Utils.f 21` compiles to `ret 0`) and cross-file types | `tasks.md` "In progress" |
+| 2 | Top-level constant values (`let oRdOnly = 0`) in the backend | `tasks.md` "Known issues" |
+| 3 | Generic types in annotations only: type application representation, `<…>` in type position | EPICS 8.1, 8.5 |
+| 4 | FFI core: `extern`, `RawPtr<T>`, the `unsafe: true` gate, `furst_rt_open/read/write/close` wrappers (plain libc calls for now) | EPICS 12.1–12.6, 12.8; ADR-0011, ADR-0011.1p, ADR-0003.1p §3 |
+| 5 | `b"..."` byte strings, `T[N]` arrays with `[a; b; c]`, bounds-checked indexing, `Slice<T>` | EPICS 12.10, 15.1–15.3; ADR-0007.1p, ADR-0007.2p |
 
 ```
-E6  structs (finish) ─┐
-E7  core expressions ─┼─► E8 generics ─┬─► E9  sum types + match ─┐
-                      │                └─► E10 traits ─────────────┤
-                      └─► E12 FFI + runtime ─────────────┐         │
-                                                         ▼         ▼
-                                     E11 heap + refcount (needs E9, E12)
-                                                         │
-                                     ┌───────────────────┼──────────────────┐
-                                     ▼                   ▼                  ▼
-                              E13 closures        E14 Drop + use     E15 strings + collections
-                                     └───────────────────┴──────────────────┘
-                                                         ▼
-                                                  E16 BCL MVP
+foundations ─► top-level constants ─┐
+8.1 + 8.5 ──────────────────────────┼─► FFI core ─► byte strings, arrays, slices ─► Console, File (hand-written)
 ```
 
-| Epic | Title | ADR | Unlocks |
-|---|---|---|---|
-| E6 (rest) | Structs: construction, field access, codegen | 0002 | records, C structs |
-| E7 | Core expressions & control flow | 0012 | branching, bytes, bitwise, loops-by-recursion |
-| E8 | Generics | 0010 §1–4 | `Option<T>`, `List<T>`, generic functions |
-| E9 | Sum types & pattern matching | 0002 §5–7 | `Option`, `Result`, JSON values |
-| E10 | Traits | 0010 §5–7 | operators over any type, `Drop`, `Copyable`, `Eq`, `Ord`, `Hash` |
-| E11 | Heap & refcounting | 0004, 0006 (MVP cut) | recursive types, sharing, `Ptr<T>` |
-| E12 | FFI & runtime | 0011 | files, sockets, `malloc`, panics, process args |
-| E13 | First-class functions & closures | 0013 | `List.map f`, request handlers, partial application |
-| E14 | Resource management | 0005 | `use file = ...`, automatic close |
-| E15 | Strings & collections | 0007 (MVP cut) | `String`, `List<T>`, `Slice<T>`, `Bytes`, `Map<K,V>` |
-| E16 | BCL MVP | — | Utf8, File, Net, Json, Http |
+**Done when:** a library project under `bcl/` provides `Console.print` and `File.open/read/write/close` over `i32` file descriptors, written in Furst, and an executable uses it to copy a file to stdout. Errors are raw return codes until `Result` exists.
 
-## Parallel tracks
+## Milestone 2 onward: features pulled by the libraries
 
-The frontend is one pipeline (lex → parse → infer → lower → `.fso`) and the backend is another (`.fso` → LLVM). Work that adds a language feature touches both, so features land as vertical slices:
+No fixed order. Each is taken on when a library needs it.
 
-1. Agree the `.fso` proto change first (the contract).
-2. Frontend and backend sides can then be built at the same time.
-3. Integration tests close the slice.
+| Feature | ADRs | EPICS |
+|---|---|---|
+| `then` branching replaces `if`/`elif`/`else` | ADR-0012 §6 | 7.12, `tasks.md` "Queued" |
+| `f -1` error, literal inference | ADR-0012.1p | 7.16, 7.18 |
+| Full generics (let-polymorphism, monomorphisation) | ADR-0010, ADR-0010.1p | 8 |
+| Sum types, `match`, `Option`, `Result<E, T>`, distinct types, `let` destructuring | ADR-0002, ADR-0002.1p, ADR-0002.2p | 9 |
+| Traits, operator traits, `Drop` | ADR-0010 | 10 |
+| Scope-owned resources, `use` as a pin | ADR-0005, ADR-0005.2p | 14 |
+| Arenas, `Ptr<T>`, recursive types | ADR-0006.1p, ADR-0006.2p, ADR-0004.1p, ADR-0004.2p | 11 |
+| Function values, closures, frontend simplifier, `[<Inline>]`, pipe | ADR-0013, ADR-0013.1p | 13, 7.17 |
+| Cooperative M:1 green threads, `epoll` | ADR-0003.1p | (to plan) |
+| Enforced style: naming, formatter | ADR-0014 | (to plan) |
 
-Epics that can run alongside each other without fighting over the same code:
+## Library types that will need their own ADRs
 
-- E6 (rest) alongside E7: both touch the parser and emitter, so do them one after the other on the same branch, but they don't depend on each other.
-- E12's C runtime library (`runtime/`) is separate code and can start as soon as E7 lands.
-- E9 and E10 both rework type inference heavily, so run them one after the other.
+Designed when written, each with its own decision record: `String` (encoding, SSO, interpolation), `List`, dictionaries/`Map`, `HashSet`, JSON, TCP, HTTP.
 
-## Definition of MVP done
+## Post-MVP
 
-A Furst program, using only the Furst BCL, that:
-
-1. listens on a TCP port,
-2. parses an HTTP/1.1 request,
-3. reads a JSON file from disk,
-4. decodes it, changes a field, encodes it,
-5. responds with the JSON, and
-6. loops forever without the stack or the heap growing.
+M:N scheduling, preemption and growable stacks (ADR-0003); the refcounted default allocator, reuse analysis and stack-to-heap promotion (ADR-0004, ADR-0006); higher-kinded types (ADR-0010 §8); Windows.

@@ -13,12 +13,12 @@
 | 0004 | Memory ownership | Proposed | 11.1–11.8, 18.1 | 0% |
 | 0005 | Resource management | Proposed | 14.1–14.4 | 0% |
 | 0006 | Allocation strategy | Proposed | 11.1, 18.1 | 0% |
-| 0007 | String/collection types | Proposed | 15.1–15.9, 18.1 | 0% |
+| 0007 | String/collection types | Proposed | 15.1–15.5 | 0% |
 | 0008 | Module system | Accepted | 5b.1–5b.16 | 94% |
 | 0009 | Monadic AST parsing | Accepted | 5c.1–5c.10 | 100% |
 | 0010 | Generics & traits | Proposed | 8.1–8.11, 10.1–10.10, 17.1–17.4 | 0% |
 | 0011 | FFI & runtime | Proposed | 12.1–12.9 | 0% |
-| 0012 | Core expressions & control flow | Proposed | 7.1–7.15 | 0% |
+| 0012 | Core expressions & control flow | Proposed | 7.1–7.18 | 0% |
 | 0013 | First-class functions & closures | Proposed | 13.1–13.7 | 0% |
 
 ## Epic 1: Build Infrastructure
@@ -140,7 +140,7 @@ Unresolved questions:
 - user-declarable precedence (`infixl 6 +`) or fixed table?
 - what operator symbols allowed? just math, or custom like `<|>`, `>>=`?
 
-> **Roadmap:** Epics 7–16 are ordered toward the BCL MVP. See [docs/roadmap-mvp.md](docs/roadmap-mvp.md) for the dependency graph, MVP cuts and definition of done.
+> **Roadmap:** see [docs/roadmap-mvp.md](docs/roadmap-mvp.md). Milestone 1 (Console and File written in Furst) needs only: foundations, 8.1 + 8.5, 12.1–12.6 + 12.8 + 12.10, 15.1–15.3. Everything else is pulled in by library needs.
 > Each feature task is a vertical slice: proto change (if any) → frontend → backend → tests at every layer it touches.
 
 ## Epic 7: Core Expressions & Control Flow
@@ -164,6 +164,9 @@ Unresolved questions:
 - [ ] 7.13 `let rec` & `and` — self-reference only with `rec`, mutual recursion groups, symbol table + inference support
 - [ ] 7.14 Guaranteed self tail calls — tail-position detection, self tail call → jump to entry block (holds at `-O0`); other tail calls marked `tail`
 - [ ] 7.15 Tests — inference, emitted IR, integration programs (fib, gcd, UTF-8 byte-mask examples, deep recursion that would overflow without 7.14)
+- [ ] 7.16 Minus spacing — `f -1` is a compile error with fix-it (`f (-1)` / `f - 1`); fix misnamed `LetBindingTests` "f -1 parses as subtraction" test (it tests `f - 1`)
+- [ ] 7.17 Pipe operators — `[<Inline>] let (|>) x f = f x` and `<|` in the standard library (ADR-0013.1p); needs function-typed parameters (Epic 13) and the frontend simplifier
+- [ ] 7.18 Integer literal inference — an unsuffixed integer literal gets a type variable constrained to integer types, defaulting to `i32` when nothing fixes it (`x &&& 0x3F`, `x <<< 3` on `u8`); range check after resolution; float literals likewise default to `double` (ADR-0012 §2)
 
 ## Epic 8: Generics
 
@@ -198,6 +201,8 @@ Unresolved questions:
 - [ ] 9.7 Exhaustiveness & redundancy checking — missing-case errors list the uncovered patterns, unreachable arms are errors
 - [ ] 9.8 `match` in tail position keeps the 7.14 tail-call guarantee
 - [ ] 9.9 Standard `Option<T>`, `Result<E, T>`, `Ordering` in a prelude available to every file
+- [ ] 9.11 Distinct types — `type X = Y` (never interchangeable), wrap with `X v`, unwrap by destructuring `let (X raw) = v`, `private` opaque types, operators carry over between the same type, erased before `.fso` (ADR-0002.2p)
+- [ ] 9.12 Irrefutable patterns in `let` — tuples, structs, distinct types; refutable patterns only in `match`
 - [ ] 9.10 Tests — construction, matching, nested patterns, exhaustiveness errors, layout sizes
 
 ## Epic 10: Traits
@@ -225,7 +230,7 @@ Unresolved questions:
 
 - [ ] 11.1 Heap block layout — `[refcount | alloc_id | data]` header, `furst_alloc`/`furst_retain`/`furst_release` in runtime
 - [ ] 11.2 `Ptr<T>` type — heap allocation of any value, auto-deref at use sites
-- [ ] 11.3 Recursive sum types — compiler boxes recursive fields in `Ptr` (decide: automatic vs explicit, see open questions)
+- [ ] 11.3 Recursive sum types — explicit `Ptr<T>` on recursive fields in the declaration, auto-wrap at construction, auto-deref in `match`; unboxed recursion → error with `Ptr` fix-it (ADR-0004)
 - [ ] 11.4 Retain/release insertion — retain on share, release at last use / scope exit, release on all exit paths of `then` and `match` branches
 - [ ] 11.5 Generated drop glue — per heap type, release each heap field then free; called at refcount zero
 - [ ] 11.6 Ownership of function arguments — borrow by default (no refcount traffic), move when stored/returned; inferred from body per ADR-0004
@@ -236,7 +241,7 @@ Unresolved questions:
 
 > ADR: [ADR-0011](docs/adr/ADR-0011-ffi-and-runtime.md)
 >
-> Depends on Epic 7 (integer types). The C runtime (12.4–12.6) is separate code and can be built alongside Epics 8–10.
+> Depends on Epic 7 (integer types) and EPICS 8.1 + 8.5 (generic types in annotations, for `RawPtr<T>` and `Slice<T>`; ADR-0007.1p). The C runtime (12.4–12.6) is separate code and can be built alongside Epics 8–10.
 
 - [ ] 12.1 `extern` declarations — syntax, optional C symbol name, required annotations, boundary type check
 - [ ] 12.2 Backend extern emission — LLVM `declare` + direct `call`, C calling convention
@@ -245,8 +250,9 @@ Unresolved questions:
 - [ ] 12.5 `furst_panic` — message + source location to stderr, exit 101; division-by-zero and bounds checks call it; `panic` builtin
 - [ ] 12.6 Startup — C `main` captures argc/argv, calls Furst entry point; backend links `libfurst_rt.a` into executables
 - [ ] 12.7 `[<Align(Preserve)>]` structs passed by `RawPtr` to C
-- [ ] 12.8 `unsafe: true` yaml flag gating `open Furst.Unsafe` (can be disabled during MVP)
+- [ ] 12.8 `unsafe: true` yaml flag gating `open Furst.Unsafe` and `extern` declarations (built now, not deferred)
 - [ ] 12.9 Tests — call `write` to stdout, `getpid`, `malloc`/`free` round trip, panic exit code and message
+- [ ] 12.10 Byte string literals — `b"..."` (ASCII + `\n \r \t \\ \" \0 \xHH`), `Slice<u8>` over static data with hidden trailing NUL, `Unsafe.ptr`, `Slice.length`/bounds-checked access as intrinsics (ADR-0007.1p)
 
 ## Epic 13: First-Class Functions & Closures
 
@@ -273,34 +279,25 @@ Unresolved questions:
 - [ ] 14.3 Standalone `use x` — attach scope-exit drop to an existing binding
 - [ ] 14.4 Tests — files closed on early return paths, nested `use`, drop order (reverse declaration)
 
-## Epic 15: Strings & Collections
+## Epic 15: Collection Primitives
 
-> ADR: [ADR-0007](docs/adr/ADR-0007-string-collection-types.md) — MVP cut (replaces old Epic 10)
+> ADR: [ADR-0007](docs/adr/ADR-0007-string-collection-types.md), [ADR-0007.1p](docs/adr/ADR-0007.1p-byte-string-literals.md), [ADR-0007.2p](docs/adr/ADR-0007.2p-collection-primitives-only.md) — primitives only; `String`, `List`, `Map` are not language types in the MVP
 >
-> Depends on Epics 10, 11, 12. SSO and interpolation are post-MVP (Epic 18).
+> Depends on EPICS 8.1 + 8.5 (generic types in annotations).
 
-- [ ] 15.1 String literals — UTF-8 bytes in static data, escapes, type `String`
-- [ ] 15.2 `String` representation — `{ptr, len}` over refcounted bytes; literals are static (never freed)
-- [ ] 15.3 `Array<T>` / `List<T>` — refcounted growable buffer, `[1, 2, 3]` literal, index with bounds check
-- [ ] 15.4 `Slice<T>` — view refcounting the parent, slice-of-slice tightens, `xs[1..3]` syntax
-- [ ] 15.5 `Bytes` — `List<u8>` alias with byte-level helpers, conversions to/from `String`
-- [ ] 15.6 Core functions in Furst — `String.length concat equals compare`, `List.map filter fold append get length`
-- [ ] 15.7 `Map<K, V>` — hash map using `Hash`/`Eq` traits
-- [ ] 15.8 `main` gets `args : List<String>`
-- [ ] 15.9 Tests — literal round trips, slicing, refcounts freed, bounds-check panic
+- [ ] 15.1 `T[N]` fixed-size arrays — stack, value semantics, `[a; b; c]` literal (`;` separator), LLVM array type
+- [ ] 15.2 Indexing and length — bounds-checked access (`furst_panic` on out of range), length as intrinsics
+- [ ] 15.3 `Slice<T>` — view over an array or static data, slice-of-slice; rule that slices of stack arrays can't outlive the array (ADR-0007.2p open)
+- [ ] 15.4 Range syntax for slicing and array initialisation for large buffers (ADR-0007.2p open)
+- [ ] 15.5 Tests — literals, bounds-check panic, slices over arrays and `b"..."`
 
-## Epic 16: BCL MVP
+## Epic 16: Core Libraries (user-written, not compiler work)
 
-> Roadmap: [docs/roadmap-mvp.md](docs/roadmap-mvp.md) — written in Furst, as a workspace of library projects under `bcl/`.
+> Written in Furst by the user as library projects under `bcl/`, on top of the primitives above. Not compiler work: the compiler plan is done when these can be written. Listed so their needs feed back into the language.
 
-- [ ] 16.1 `bcl/` workspace scaffold — library projects, `Furst.*` lib roots, linked by default into new projects
-- [ ] 16.2 `Furst.Text.Utf8` — decode/encode, validation, `Rune` iteration over `Slice<u8>`
-- [ ] 16.3 `Furst.IO.Console` — `print`, `printLine`, `readLine` over `write`/`read`
-- [ ] 16.4 `Furst.IO.File` — `File.readAll`, `File.writeAll`, `File.withReader`/`withWriter` loan pattern, `Result` errors
-- [ ] 16.5 `Furst.Net.Tcp` — listener, accept, read, write, close, `Drop` on sockets
-- [ ] 16.6 `Furst.Json` — `Json` value type, parser, serialiser, error positions
-- [ ] 16.7 `Furst.Http` — HTTP/1.1 request parser, response writer, blocking single-thread server loop, `Request -> Response` handler
-- [ ] 16.8 MVP demo — the six-step program from the roadmap's definition of done, as an integration test
+- [ ] 16.1 `bcl/` workspace scaffold
+- [ ] 16.2 Console and File over `furst_rt_*` I/O wrappers (ADR-0003.1p)
+- [ ] 16.3 Later: text, collections, TCP, JSON, HTTP — designed when written
 
 ## Epic 17: Higher-Kinded Types (post-MVP)
 

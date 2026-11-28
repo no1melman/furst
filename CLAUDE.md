@@ -19,3 +19,7 @@ all commands run via `dev.sh` inside nix devshells: `nix develop .#<shell> -c ./
 ## Plan
 
 at the end of each plan, give a list of unresolved questions to answer, if any. make the questions extremely concise. sacrifice grammer for the sake of concision
+
+## ADRs are immutable
+
+never edit an existing ADR in `docs/adr/`. accepted ADRs: amendment file `ADR-000N.V-<slug>.md` (V = amendment count) or a superseding ADR with the next number. proposed ADRs: amendment file `ADR-000N.Vp-<slug>.md`; on acceptance collapse ADR-000N + all its `.Vp` files into one ADR-000N (Accepted). see `docs/adr/README.md`. before recording any decision, check existing ADRs + `docs/discussions/` for conflicts and raise them first.

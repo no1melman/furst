@@ -46,27 +46,28 @@ Agent stopped at sign-off after items 1–3. Committed, not yet tested as a whol
 - [ ] 5. Parser gaps: underscores in identifiers, `_` param, `(f x).field`, field access on top-level constant values
 - [ ] 6. Unskip the 3 frontend + 1 integration skipped tests if they now pass
 
+## Assess later
+- [ ] Recursive types alternatives to explicit `Ptr<T>` (ADR-0004.1p): `indirect` keyword (Swift-style, marked in the declaration, no `Ptr` in the type); stack-placed `Ptr` targets for trees that never escape (memory.md "Recursive data types")
+- [ ] Dot-method syntax (`p.eq q`): revisit once the BCL shows whether pipes plus free functions read badly
+- [ ] List destructuring (user design): `[ ;; b ]` tail-end elements, `[ a; _ ]` head-end, `[ a;; b ]` both ends, `[ a :: b ]` head + rest. Idea: in `let`, element bindings come out as `Option<T>` (rest as `List<T>`) so the pattern can't fail; alternative: one `Option` for the whole pattern. Decide with Epic 9
+- [ ] `bitwise T { }` scope: single-char `& | ^ << >> ~` inside the block; no bare `then`/`match` inside (clash on `|`). Decide after writing `Furst.Text.Utf8` with literal inference (7.18)
+
 ## Queued
 - [ ] Replace `if`/`elif`/`else` with `then` (ADR-0012 §6): `cond then a | b`, chains, unit-only no-false-branch form; keep backend if-codegen; drop `if`/`elif`/`else` keywords; `match` stays reserved for Epic 9; convert ~25 tests
-- [ ] Epic 8: generics — after ADR-0010 review
+- [ ] Epic 8 (rest): generics — after ADR-0010 review
 
-## Next — road to BCL MVP
+## Next — Milestone 1: first libraries (Console, File)
 
-Full breakdown in `EPICS.md` (Epics 7–16), dependency graph in `docs/roadmap-mvp.md`.
+See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are hand-written in Furst.
 
 - [x] Epic 6 rest: structs (awaiting EPICS tick) — 6.8 type registration, 6.9 construction, 6.10 field access, 6.11 backend codegen, 6.12 tests
 - [x] Epic 7: Core expressions & control flow (ADR-0012, awaiting EPICS tick) — bool, comparisons, if/elif/else (to be replaced by `then`), division, u8…u64, bitwise, conversions, `let rec`, guaranteed self tail calls
-- [ ] Epic 8: Generics (ADR-0010 §1–4) — curried types, let-polymorphism, generic structs, monomorphisation, cross-library generics
-- [ ] Epic 9: Sum types & pattern matching (ADR-0002) — Option/Result, match, exhaustiveness
-- [ ] Epic 10: Traits (ADR-0010 §5–7) — trait/impl, constraints, operator traits, derive
-- [ ] Epic 11: Heap & refcounting (ADR-0004/0006 MVP cut) — Ptr<T>, recursive types, retain/release
-- [ ] Epic 12: FFI & runtime (ADR-0011) — extern, RawPtr, furst_rt (panic, startup, alloc)
-- [ ] Epic 13: First-class functions & closures (ADR-0013)
-- [ ] Epic 14: Drop + use (ADR-0005)
-- [ ] Epic 15: Strings & collections (ADR-0007 MVP cut)
-- [ ] Epic 16: BCL MVP — Utf8, Console, File, Tcp, Json, Http
-- Post-MVP: Epic 17 HKT, Epic 18 memory optimisations, Epic 19 green threads
-- [ ] Scoped partial record construction (design idea logged in memory)
+- [ ] 1. Finish `feat/frontend-foundations` (incl. executables calling libraries)
+- [ ] 2. Top-level constant values in the backend
+- [ ] 3. EPICS 8.1 + 8.5 — generic types in annotations only
+- [ ] 4. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`
+- [ ] 5. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3
+- Then: features pulled by the libraries (roadmap "Milestone 2 onward"); library types (`String`, `List`, `Map`, `HashSet`, JSON, HTTP) each get their own ADR when designed
 
 ## Known Issues
 - [ ] Parser doesn't accept underscores in identifiers
@@ -89,3 +90,5 @@ Full breakdown in `EPICS.md` (Epics 7–16), dependency graph in `docs/roadmap-m
 - [x] (on feat/frontend-foundations, unmerged) Nested functions capture only enclosing parameters, not enclosing `let` values
 - [ ] Executables can't call into a library dependency: qualified `MyLib.Utils.f 21` lowers to `ret 0`, `open`ed call fails entry-point type check ("must return i32"); root cause not investigated
 - [ ] Library function named `main` with an empty module path would still emit symbol `main` (clashes with the runtime's C `main`); libraries always have a module path today
+- [ ] `furst build q.fu` (bare filename, no directory) crashes: `Directory.CreateDirectory("")` in `Commands.Build.run`
+- [ ] `furst check` doesn't run type inference — `let f = true + 1` reports OK; only `build` catches type errors
