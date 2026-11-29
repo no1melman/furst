@@ -218,6 +218,9 @@ let pLineExpr =
                     |> Option.map (fun e -> { Indent = indent; Expressions = e; Body = [] })
   ) newline
 
+/// Every character must lex; otherwise the rest of the file would be silently dropped
+let private pEndOfInput : Parser<unit> =
+  eof <|> (lookAhead anyChar >>= fun c -> fail $"unexpected character '{c}'")
 
 let nestRows (items: Row list) =
     let rec nest (rows: Row list) =
@@ -229,15 +232,22 @@ let nestRows (items: Row list) =
     nest items
 
 let tokenise docName code =
-  runParserOnString pLineExpr BlockScopeParserState.Default docName code
+  runParserOnString (pLineExpr .>> pEndOfInput) BlockScopeParserState.Default docName code
   |> function
      | Success (lines, _, _) ->
          let parsedLines =
            lines
            |> List.choose id
          Result.Ok (parsedLines |> nestRows)
-     | Failure (e,_,_) ->
-         Result.Error e
+     | Failure (e, error, _) ->
+         let unexpected =
+           ErrorMessageList.ToSortedArray error.Messages
+           |> Array.tryPick (function
+                | :? ErrorMessage.Message as m when m.String.StartsWith "unexpected character" -> Some m.String
+                | _ -> None)
+         match unexpected with
+         | Some message -> Result.Error $"{docName}:{error.Position.Line}:{error.Position.Column}: {message}"
+         | None -> Result.Error e
 
 
 let rec printRow (row: Row) : unit =
