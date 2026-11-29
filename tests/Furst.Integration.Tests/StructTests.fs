@@ -157,3 +157,28 @@ let main args =
   0
 """
     |> assertBuildFails "unknown type 'Pair'"
+
+[<Fact>]
+let ``Struct declared in another file is constructed and read`` () =
+    let fixture = createProject "structs" "executable" [
+        "geo.fu", """
+struct Point {
+  x: i64
+  y: i64
+}
+
+let at (v: i64) =
+  Point { x = v; y = v + v }
+"""
+        "main.fu", """
+open Geo
+
+let main args =
+  let p = at (i64 20)
+  let q = Point { x = p.x; y = i64 2 }
+  i32 (q.x + q.y)
+"""
+    ]
+    let result = runProject fixture
+    cleanup fixture
+    Assert.True((result.ExitCode = 22), $"exit {result.ExitCode}: {result.Stdout}{result.Stderr}")

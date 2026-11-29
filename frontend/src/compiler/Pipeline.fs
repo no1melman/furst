@@ -47,6 +47,45 @@ type private FnInferInfo = {
 
 let [<Literal>] EntryPointName = "main"
 
+/// A function declared outside the nodes being lowered: in an earlier file, an earlier module group, or a dependency
+type External = {
+    Path: string list
+    Visibility: Visibility
+    Type: TypeInference.InferType
+}
+
+/// What lowering can see beyond its own nodes, oldest first
+type Known = {
+    Structs: LoweredStructDef list
+    Functions: External list
+    Opens: string list list
+}
+
+let noneKnown = { Structs = []; Functions = []; Opens = [] }
+
+let externalOf (fn: LoweredFunctionDef) : External option =
+    let (ModulePath parts) = fn.ModulePath
+    let paramTypes = fn.Parameters |> List.map (fun p -> TypeInference.fromTypeDefinition p.Type)
+    match fn.Name.Contains '$', TypeInference.fromTypeDefinition fn.ReturnType with
+    | false, Some returnType when paramTypes |> List.forall Option.isSome ->
+        Some { Path = parts @ [ fn.Name ]; Visibility = fn.Visibility; Type = TypeInference.TFun (List.choose id paramTypes, returnType) }
+    | _ -> None
+
+/// Externals by every name they can be called by here: fully qualified, or relative to this module or an open
+let private visibleExternals (ModulePath modulePath) (opens: string list list) (externals: External list) : TypeInference.TypeEnv =
+    let accessible external =
+        external.Visibility = Visibility.Public || List.take (external.Path.Length - 1) external.Path = modulePath
+    let relativeTo (path: string list) (prefix: string list) =
+        match prefix.Length < path.Length && List.take prefix.Length path = prefix with
+        | true -> Some (List.skip prefix.Length path)
+        | false -> None
+    externals
+    |> List.filter accessible
+    |> List.collect (fun external ->
+        external.Path :: List.choose (relativeTo external.Path) (modulePath :: opens)
+        |> List.map (fun name -> SymbolTable.qualifiedKey name, external.Type))
+    |> Map.ofList
+
 /// The entry point returns i32 and takes `args : unit` (ADR-0011 §5)
 let private entryPointSubst (details: FunctionDetails) (location: SourceLocation) (fnType: TypeInference.InferType)
     : Result<TypeInference.Substitution, string> =
@@ -79,7 +118,7 @@ let private entryPointSubst (details: FunctionDetails) (location: SourceLocation
 /// Run type inference and build type maps.
 /// Two-phase: first infer all functions (keeping TVars), then convert to TypeDefinitions.
 /// This lets call sites constrain earlier functions' TVars before defaulting to i32.
-let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (nodes: ExpressionNode list) : Result<InferResult, string> =
+let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (externals: TypeInference.TypeEnv) (nodes: ExpressionNode list) : Result<InferResult, string> =
     TypeInference.resetVars ()
 
     let nestedInfo (nested: TypeInference.NestedFunction) =
@@ -165,7 +204,7 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (nodes: 
                 | _ -> inferFunctions acc group
             deferredChecks.AddRange(TypeInference.takeDeferred ())
             result
-        ) (Ok ([], TypeInference.emptySubst, Map.empty))
+        ) (Ok ([], TypeInference.emptySubst, externals))
 
     let boundLets = TypeInference.takeLetTypes ()
     let letTypes (globalSubst: TypeInference.Substitution) =
@@ -269,13 +308,13 @@ let private toStructInfo (decl: StructResolver.StructDecl) : TypeInference.Struc
     { Name = decl.FullName; Fields = fields }
 
 /// Full lowering pipeline: Resolve structs -> Check -> Lower -> Apply types.
-/// `knownStructs` are structs lowered earlier in the same file (other module groups), oldest first.
-let lowerWith (knownStructs: LoweredStructDef list) (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
-    let known = knownStructs |> List.rev |> List.map toStructDecl
-    match StructResolver.resolveNodes known ctx.ModulePath nodes with
+let lowerWith (known: Known) (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
+    let knownStructs = known.Structs |> List.rev |> List.map toStructDecl
+    let opens = known.Opens @ (nodes |> List.choose (fun node -> match node.Expr with OpenDeclaration parts -> Some parts | _ -> None))
+    match StructResolver.resolveNodes knownStructs ctx.ModulePath nodes with
     | Error e -> Error e
     | Ok (nodes, structs) ->
-        match inferTypes ctx (structs |> List.map toStructInfo) nodes with
+        match inferTypes ctx (structs |> List.map toStructInfo) (visibleExternals ctx.ModulePath opens known.Functions) nodes with
         | Error e -> Error e
         | Ok result ->
             nodes
@@ -284,7 +323,7 @@ let lowerWith (knownStructs: LoweredStructDef list) (ctx: CompileContext) (nodes
             |> Ok
 
 let lower (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
-    lowerWith [] ctx nodes
+    lowerWith noneKnown ctx nodes
 
 /// Build symbol table from lowered defs, check for duplicates
 let buildSymbolTable (defs: TopLevelDef list) : Result<SymbolTable.SymbolTable, string> =

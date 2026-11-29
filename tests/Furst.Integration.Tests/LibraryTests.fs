@@ -110,3 +110,16 @@ let main args =
 """
     Assert.NotEqual(0, result.ExitCode)
     Assert.Contains("MyLib.Utils.missing", result.Stdout + result.Stderr)
+
+[<Fact>]
+let ``Executable calls a library function with its declared types`` () =
+    let library = """
+let wide (x: i64) =
+  x + x
+"""
+    let result = runWithLibrary library """
+let main args =
+  let y = MyLib.Utils.wide (i64 21)
+  i32 y
+"""
+    Assert.True((result.ExitCode = 42), $"exit {result.ExitCode}: {result.Stdout}{result.Stderr}")

@@ -23,6 +23,7 @@
     <Compile Include="Compile/VisibilityErrorTests.fs" />
     <Compile Include="Compile/EntryPointTests.fs" />
     <Compile Include="Compile/DependencyTests.fs" />
+    <Compile Include="Compile/CrossFileInferenceTests.fs" />
     <Compile Include="Check/CoreExpressionInferenceTests.fs" />
     <Compile Include="Check/ControlFlowInferenceTests.fs" />
     <Compile Include="Check/ExpressionLocationTests.fs" />

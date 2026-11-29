@@ -65,20 +65,26 @@ let parseFile (filePath: string) : Result<ExpressionNode list * string, string> 
             | Ok (nodes, _state) ->
                 Ok (nodes, source)
 
-let lowerFileNodes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<Lowered.TopLevelDef list, string> =
+let knownAfter (known: Pipeline.Known) (lowered: Lowered.TopLevelDef list) : Pipeline.Known =
+    { known with
+        Structs = known.Structs @ (lowered |> List.choose (function Lowered.TopStruct s -> Some s | _ -> None))
+        Functions = known.Functions @ (lowered |> List.choose (function Lowered.TopFunction fn -> Pipeline.externalOf fn | _ -> None)) }
+
+/// Lower one file's nodes; `known` holds what earlier files and dependencies declared
+let lowerFileNodes (known: Pipeline.Known) (ctx: CompileContext) (nodes: ExpressionNode list) : Result<Lowered.TopLevelDef list, string> =
     let mutable currentCtx = ctx
     let mutable currentGroup : ExpressionNode list = []
     let mutable allLowered : Lowered.TopLevelDef list = []
+    let mutable fileOpens : string list list = []
     let mutable error : string option = None
-    let loweredStructs () =
-        allLowered |> List.choose (function Lowered.TopStruct s -> Some s | _ -> None)
+    let knownNow () = { knownAfter known allLowered with Opens = known.Opens @ fileOpens }
 
     for node in nodes do
         if error.IsNone then
             match node.Expr with
             | LibDeclaration parts ->
                 if not currentGroup.IsEmpty then
-                    match Pipeline.lowerWith (loweredStructs ()) currentCtx (List.rev currentGroup) with
+                    match Pipeline.lowerWith (knownNow ()) currentCtx (List.rev currentGroup) with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
                     currentGroup <- []
@@ -87,28 +93,29 @@ let lowerFileNodes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<L
                 currentCtx <- { currentCtx with ModulePath = ModulePath (parts @ modPart) }
             | ModuleDeclaration (parts, []) ->
                 if not currentGroup.IsEmpty then
-                    match Pipeline.lowerWith (loweredStructs ()) currentCtx (List.rev currentGroup) with
+                    match Pipeline.lowerWith (knownNow ()) currentCtx (List.rev currentGroup) with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
                     currentGroup <- []
                 currentCtx <- { currentCtx with ModulePath = ModulePath parts }
             | ModuleDeclaration (parts, body) ->
                 if not currentGroup.IsEmpty then
-                    match Pipeline.lowerWith (loweredStructs ()) currentCtx (List.rev currentGroup) with
+                    match Pipeline.lowerWith (knownNow ()) currentCtx (List.rev currentGroup) with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
                     currentGroup <- []
                 if error.IsNone then
-                    match Pipeline.lowerWith (loweredStructs ()) { currentCtx with ModulePath = ModulePath parts } body with
+                    match Pipeline.lowerWith (knownNow ()) { currentCtx with ModulePath = ModulePath parts } body with
                     | Ok lowered -> allLowered <- allLowered @ lowered
                     | Error e -> error <- Some e
-            | OpenDeclaration _ ->
+            | OpenDeclaration parts ->
+                fileOpens <- fileOpens @ [ parts ]
                 currentGroup <- node :: currentGroup
             | _ ->
                 currentGroup <- node :: currentGroup
 
     if error.IsNone && not currentGroup.IsEmpty then
-        match Pipeline.lowerWith (loweredStructs ()) currentCtx (List.rev currentGroup) with
+        match Pipeline.lowerWith (knownNow ()) currentCtx (List.rev currentGroup) with
         | Ok lowered -> allLowered <- allLowered @ lowered
         | Error e -> error <- Some e
 
@@ -135,6 +142,25 @@ let loadManifest (path: string) (table: SymbolTable.SymbolTable) : Result<Symbol
                     let symbolPath = qualifiedName.Split('.') |> Array.toList
                     SymbolTable.addSymbol symbolPath Visibility.Public paramCount tbl
         ) (Ok table)
+
+/// Typed signatures from a .fsi manifest: "qualified.path paramCount returnType paramTypes..."
+let manifestExternals (path: string) : Pipeline.External list =
+    let inferType name = tryPrimitiveType name |> Option.bind TypeInference.fromTypeDefinition
+    match File.Exists path with
+    | false -> []
+    | true ->
+        File.ReadAllLines(path)
+        |> Array.toList
+        |> List.choose (fun line ->
+            match line.Split(' ', StringSplitOptions.RemoveEmptyEntries) |> Array.toList with
+            | qualifiedName :: paramCount :: returnType :: paramTypes when paramTypes.Length = int paramCount ->
+                match inferType returnType, paramTypes |> List.map inferType with
+                | Some returnType, paramTypes when paramTypes |> List.forall Option.isSome ->
+                    Some { Pipeline.External.Path = qualifiedName.Split('.') |> Array.toList
+                           Pipeline.External.Visibility = Visibility.Public
+                           Pipeline.External.Type = TypeInference.TFun (List.choose id paramTypes, returnType) }
+                | _ -> None
+            | _ -> None)
 
 /// Top-level names a file declares, paired with the module each lands in
 let private declaredNames (ModulePath defaultParts) (nodes: ExpressionNode list) : (string list * string) list =
@@ -187,16 +213,25 @@ let compileFiles (libRoot: string option) (files: string list) (manifests: strin
         parsed |> Seq.map (fun entry -> entry.Key, declaredNames (snd entry.Value) (fst entry.Value)) |> Map.ofSeq
     let allDeclared = declared |> Map.toList |> List.collect snd
 
+    // files lower in order: a file sees the signatures and structs of the files before it
     if errors.IsEmpty then
-        Parallel.ForEach(files, fun file ->
-            let index = indexMap.[file]
-            let nodes, modulePath = parsed.[index]
-            let shadowed = shadowedConversions allDeclared declared.[index] (openedModules nodes)
-            let ctx = { ProjectType = projectType; EntryPoint = entryPoint; ModulePath = modulePath }
-            match lowerFileNodes ctx (Pipeline.unshadowConversions shadowed nodes) with
-            | Ok lowered -> results.[index] <- lowered
-            | Error error -> errors.Add($"Type error in {file}: {error}")
-        ) |> ignore
+        let dependencies = { Pipeline.noneKnown with Functions = manifests |> List.collect manifestExternals }
+        files |> List.fold (fun (known: Pipeline.Known) file ->
+            match errors.IsEmpty with
+            | false -> known
+            | true ->
+                let index = indexMap.[file]
+                let nodes, modulePath = parsed.[index]
+                let shadowed = shadowedConversions allDeclared declared.[index] (openedModules nodes)
+                let ctx = { ProjectType = projectType; EntryPoint = entryPoint; ModulePath = modulePath }
+                match lowerFileNodes known ctx (Pipeline.unshadowConversions shadowed nodes) with
+                | Ok lowered ->
+                    results.[index] <- lowered
+                    knownAfter known lowered
+                | Error error ->
+                    errors.Add($"Type error in {file}: {error}")
+                    known
+        ) dependencies |> ignore
 
     if not (errors.IsEmpty) then
         Result.Error (errors |> Seq.head)
