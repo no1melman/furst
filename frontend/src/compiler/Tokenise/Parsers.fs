@@ -18,9 +18,8 @@ type BlockScopeParserState =
 type Parser<'t> = Parser<'t, BlockScopeParserState>
 
 let isIdentifierChar c = c <> ' ' && (isLetter c || isDigit c)
-let private wildcardParser : Parser<string> =
-  attempt (pstring "_" .>> notFollowedBy (satisfy (fun c -> isIdentifierChar c || c = '_')))
-let wordParser = many1Satisfy2 isIdentifierChar isIdentifierChar <|> wildcardParser
+/// Words lex with `_` so a misplaced one is reported with the whole word; only a lone `_` is valid (Lexer.underscoreError)
+let wordParser = many1Satisfy (fun c -> isIdentifierChar c || c = '_')
 
 // Helper to capture position metadata for tokens
 let withPosition (p: Parser<Tokens, _>) : Parser<TokenWithMetadata, _> =

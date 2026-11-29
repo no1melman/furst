@@ -231,6 +231,31 @@ let nestRows (items: Row list) =
             { head with Body = nest body } :: nest (List.skip body.Length rest)
     nest items
 
+let private camelCase (name: string) =
+  match name.Split('_', System.StringSplitOptions.RemoveEmptyEntries) |> Array.toList with
+  | [] -> name
+  | first :: rest -> first + (rest |> List.map (fun part -> string (System.Char.ToUpper part.[0]) + part.[1..]) |> String.concat "")
+
+let private wordsOf (token: Tokens) : string list =
+  match token with
+  | Name (Word w) -> [ w ]
+  | Parameter p -> [ p ]
+  | QualifiedName parts -> parts
+  | TypeDefinition (UserDefined name) -> name.Split('.') |> Array.toList
+  | _ -> []
+
+/// `_` is only the wildcard on its own (ADR-0014.1p)
+let private underscoreError (docName: string) (rows: Row list) : string option =
+  let rec tokens (row: Row) = row.Expressions @ List.collect tokens row.Body
+  rows
+  |> List.collect tokens
+  |> List.tryPick (fun token ->
+       wordsOf token.Token
+       |> List.tryFind (fun word -> word <> "_" && word.Contains '_')
+       |> Option.map (fun word ->
+            let (Line line), (Column col) = token.Line, token.Column
+            $"{docName}:{line}:{col}: identifiers can't contain '_'; write `{camelCase word}`"))
+
 let tokenise docName code =
   runParserOnString (pLineExpr .>> pEndOfInput) BlockScopeParserState.Default docName code
   |> function
@@ -238,7 +263,10 @@ let tokenise docName code =
          let parsedLines =
            lines
            |> List.choose id
-         Result.Ok (parsedLines |> nestRows)
+         let rows = parsedLines |> nestRows
+         match underscoreError docName rows with
+         | Some error -> Result.Error error
+         | None -> Result.Ok rows
      | Failure (e, error, _) ->
          let unexpected =
            ErrorMessageList.ToSortedArray error.Messages
