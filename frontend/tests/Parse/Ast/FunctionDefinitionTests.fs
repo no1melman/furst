@@ -230,7 +230,7 @@ let add (a: i32) b =
                 Assert.Equal(Inferred, func.Parameters.[1].Type)
             | _ -> Assert.Fail("Expected FunctionDefinitionExpression")
 
-[<Fact(Skip = "Return type annotations not yet supported")>]
+[<Fact>]
 let ``Function with return type annotation should parse`` () =
     let source = """
 let add (a: i32) (b: i32) : i32 =

@@ -264,7 +264,7 @@ let ``Binding type is always Inferred (no typed let bindings yet)`` () =
                 Assert.Equal(Inferred, binding.Type)
             | _ -> Assert.Fail("Expected LetBindingExpression")
 
-[<Fact(Skip = "Typed let bindings not yet supported in AST builder")>]
+[<Fact>]
 let ``Typed let binding should parse with explicit type`` () =
     let source = "let x: i32 = 5"
 
