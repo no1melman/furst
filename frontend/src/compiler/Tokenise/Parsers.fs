@@ -124,6 +124,9 @@ let qualifiedNameParser : Parser<_> =
             | [ "and" ] -> AndKeyword
             | [single] -> single |> Word |> Name
             | parts -> QualifiedName parts)
+/// `.a.b` straight after `)`: field access on a parenthesised expression, `(f x).a`
+let fieldSuffixTokenParser : Parser<_> =
+    withPosition (pchar '.' >>. sepBy1 wordParser (pchar '.') |>> FieldSuffix)
 let wordTokenParser : Parser<_> = withPosition (wordParser |>> (Word >> Name))
 let parameterTokenParser : Parser<_> = withPosition (wordParser |>> Parameter)
 

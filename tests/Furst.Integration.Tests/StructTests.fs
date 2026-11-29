@@ -182,3 +182,25 @@ let main args =
     let result = runProject fixture
     cleanup fixture
     Assert.True((result.ExitCode = 22), $"exit {result.ExitCode}: {result.Stdout}{result.Stderr}")
+
+[<Fact>]
+let ``Fields of parenthesised call results`` () =
+    let result = run <| pointDecl + """
+struct Line {
+  start: Point
+  finish: Point
+}
+
+let make a b =
+  Point { x = a; y = b }
+
+let line a =
+  Line { start = make a 2; finish = make 30 40 }
+
+let add a b =
+  a + b
+
+let main args =
+  add (make 1 2).y (line 0).finish.y
+"""
+    Assert.Equal(42, result.ExitCode)

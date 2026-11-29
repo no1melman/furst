@@ -108,6 +108,7 @@ type Tokens =
   | TypeIdentifier
   | Name of WordToken
   | QualifiedName of string list
+  | FieldSuffix of string list
   | Parameter of string
   | NumberLiteral of NumberValue
   | BooleanLiteral of bool

@@ -169,6 +169,7 @@ let tokenParser =
     typeWordTokenParser
     numberLiteralTokenParser
     charLiteralTokenParser
+    fieldSuffixTokenParser
     qualifiedNameParser
   ]
 
@@ -241,6 +242,7 @@ let private wordsOf (token: Tokens) : string list =
   | Name (Word w) -> [ w ]
   | Parameter p -> [ p ]
   | QualifiedName parts -> parts
+  | FieldSuffix fields -> fields
   | TypeDefinition (UserDefined name) -> name.Split('.') |> Array.toList
   | _ -> []
 
@@ -327,6 +329,7 @@ let rec printRow (row: Row) : unit =
        | Parameter p -> sprintf "(Parameter %s) " p |> append
        | Name (Word w) -> sprintf "%s " w |> append
        | QualifiedName parts -> sprintf "%s " (System.String.Join(".", parts)) |> append
+       | FieldSuffix fields -> sprintf ".%s " (System.String.Join(".", fields)) |> append
        | NumberLiteral (IntValue (i, kind)) -> sprintf "%O%s " i (typeName kind) |> append
        | NumberLiteral (FloatValue (f, kind)) -> sprintf "%g%s " f (typeName kind) |> append
        | BooleanLiteral b -> sprintf "%b " b |> append

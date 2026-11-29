@@ -89,6 +89,18 @@ let private identifier (token: TokenWithMetadata) (name: string) : Result<Expres
     | Wildcard -> Error (errorAt token "'_' is a wildcard and cannot be used as a value")
     | _ -> Ok (nodeAt (tokenLocation token) (IdentifierExpression name))
 
+/// `(expr).a.b`: a field suffix touching the closing paren
+let private withFieldSuffix (target: ExpressionNode) (close: TokenWithMetadata) (tokens: TokenWithMetadata list) (state: ParseState) =
+    match tokens with
+    | suffix :: rest ->
+        match suffix.Token, suffix.Line = close.Line, suffix.Column, close.Column with
+        | FieldSuffix fields, true, Column suffixCol, Column closeCol when suffixCol = closeCol + 1L ->
+            let location = span target.Location (tokenLocation suffix)
+            let access = fields |> List.fold (fun t field -> nodeAt location (FieldAccessExpression { Target = t; FieldName = field })) target
+            POk (access, rest, state)
+        | _ -> POk (target, tokens, state)
+    | [] -> POk (target, tokens, state)
+
 /// Atom: literal, identifier, qualified name, or parenthesized expression
 let rec pAtom : TParser<ExpressionNode> =
     fun tokens state ->
@@ -125,7 +137,7 @@ let rec pAtom : TParser<ExpressionNode> =
                 | Some (inner, close, afterClose) ->
                     match pExprComplete inner state with
                     | POk (expr, _, state') ->
-                        POk ({ expr with Location = span (tokenLocation t) (tokenLocation close) }, afterClose, state')
+                        withFieldSuffix { expr with Location = span (tokenLocation t) (tokenLocation close) } close afterClose state'
                     | PError e -> PError e
                 | None ->
                     PError (errorAt t "Unmatched parenthesis")
