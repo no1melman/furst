@@ -38,13 +38,13 @@
 
 ## In progress — branch `feat/frontend-foundations` (worktree `../foundations`, unmerged)
 
-Agent stopped at sign-off after items 1–3. Committed, not yet tested as a whole.
+Items 1–6 done and green (2026-11-29); merge into feat/mvp-roadmap pending.
 - [x] 1. Per-expression source locations (e6419a6)
 - [x] 2. Let types per binding, not per function+name (928539b)
 - [x] 3. Nested functions capture enclosing `let` values (9fd641c)
-- [ ] 4. Cross-file inference: structs + function signatures from other files visible; fix executables calling library dependencies (`MyLib.Utils.f 21` → `ret 0`)
-- [ ] 5. Parser gaps: `_` wildcard (params, patterns) and a compile error with camelCase fix for `_` in identifiers (ADR-0014.1p; today both silently misparse), `(f x).field`, field access on top-level constant values
-- [ ] 6. Unskip the 3 frontend + 1 integration skipped tests if they now pass
+- [x] 4. (f8ac6c7, 286a674) Cross-file inference: structs + function signatures from other files visible; fix executables calling library dependencies (`MyLib.Utils.f 21` → `ret 0`)
+- [x] 5. (e1aa800, faeec8c, b981cc1, c73180d, 1a3f5a2; top-level field access moved to step 3) Parser gaps: `_` wildcard (params, patterns) and a compile error with camelCase fix for `_` in identifiers (ADR-0014.1p; today both silently misparse), `(f x).field`, field access on top-level constant values
+- [x] 6. (3ed843f) Unskipped 3; the private top-level value test waits for step 3
 
 ## Assess later
 - [ ] Recursive types alternatives to explicit `Ptr<T>` (ADR-0004.1p): `indirect` keyword (Swift-style, marked in the declaration, no `Ptr` in the type); stack-placed `Ptr` targets for trees that never escape (memory.md "Recursive data types")
@@ -52,6 +52,7 @@ Agent stopped at sign-off after items 1–3. Committed, not yet tested as a whol
 - [ ] List destructuring (user design): `[ ;; b ]` tail-end elements, `[ a; _ ]` head-end, `[ a;; b ]` both ends, `[ a :: b ]` head + rest. Idea: in `let`, element bindings come out as `Option<T>` (rest as `List<T>`) so the pattern can't fail; alternative: one `Option` for the whole pattern. Decide with Epic 9
 - [ ] LSP: size the effort. Cheapest first cut = diagnostics only, reusing `furst check` (needs inference wired into `check`, see Known issues) + per-expression positions (foundations item 1); hover/go-to-definition need a position-indexed symbol table
 - [ ] `bitwise T { }` scope: single-char `& | ^ << >> ~` inside the block; no bare `then`/`match` inside (clash on `|`). Decide after writing `Furst.Text.Utf8` with literal inference (7.18)
+- [ ] Parallel lowering: since 286a674 (foundations) files infer+lower serially in file order, each seeing earlier files' signatures. Options: (1) dependency-level scheduling (independent files in parallel, forward-ref rule guarantees a DAG); (2) top-level signatures on exports (Chunk 10, ADR-0002) make it fully parallel for free. Revisit if build times show it, or when Chunk 10 is decided
 
 ## Parked design questions — `docs/discussions/adr-audit-2026-11-28.md`
 Not blocking Milestone 1; take up when the relevant epic starts. One topic per message.
@@ -72,7 +73,7 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] Epic 7: Core expressions & control flow (ADR-0012, awaiting EPICS tick) — bool, comparisons, if/elif/else (to be replaced by `then`), division, u8…u64, bitwise, conversions, `let rec`, guaranteed self tail calls
 - [ ] 1. Finish `feat/frontend-foundations` (incl. executables calling libraries)
 - [ ] 2. `then` replaces `if`/`elif`/`else` (ADR-0012 §6) — keywords removed, ~25 tests converted
-- [ ] 3. Top-level constant values in the backend
+- [ ] 3. Top-level constant values in the backend, incl. field access on them (`origin.x`; moved from foundations item 5)
 - [ ] 4. EPICS 8.1 + 8.5 — generic types in annotations only
 - [ ] 5. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`
 - [ ] 6. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3
@@ -80,17 +81,17 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - Then: features pulled by the libraries (roadmap "Milestone 2 onward"); library types (`String`, `List`, `Map`, `HashSet`, JSON, HTTP) each get their own ADR when designed
 
 ## Known Issues
-- [ ] `let my_value = 1` silently parses as function `my` with an empty body; should be a compile error (ADR-0014.1p)
+- [x] (foundations b981cc1) `let my_value = 1` silently parses as function `my` with an empty body; should be a compile error (ADR-0014.1p)
 - [x] Non-exported functions use ExternalLinkage (should use InternalLinkage)
 - [ ] Workspace builds dependencies redundantly (needs build caching)
-- [ ] `let f _ = 1` silently parses as `f` with no params; `_` wildcard unsupported (ADR-0014.1p)
+- [x] (foundations faeec8c) `let f _ = 1` silently parses as `f` with no params; `_` wildcard unsupported (ADR-0014.1p)
 - [ ] Forward-ref checker doesn't check let binding values (visibility test skipped)
 - [x] Newer backend `.fso` fixtures are gitignored (`*.fso`) — fresh checkout fails 11 backend tests until `./dev.sh gen-fixtures`; `cycle` doesn't regenerate (`test`/`cycle` now run `ensure-fixtures`)
 - [ ] EPICS.md 6.7 (backend type ICEs) done per last handoff but unchecked — awaiting confirmation
 - [x] Lexer: keyword prefixes lex as keywords — identifiers like `left`, `model`, `letter`, `typeName` break (fix before BCL)
-- [ ] Structs from another source file not visible (needs two-phase parse-then-lower; same root cause as cross-file function types)
+- [x] (foundations 286a674) Structs from another source file not visible (needs two-phase parse-then-lower; same root cause as cross-file function types)
 - [ ] Field access on top-level values (`let origin = ...` then `origin.x`) unsupported; top-level value refs unsupported in backend generally
-- [ ] Field access on call results `(make 1 2).x` doesn't lex
+- [x] Field access on call results `(make 1 2).x` doesn't lex (c73180d, foundations)
 - [x] Library function named `main` also emitted as `furst_main` — only executables should rename (`furstc --library`)
 - [x] Missing-runtime link error reuses `UnsupportedExpression{linker}` — needs own error variant (`LinkError`)
 - [x] Linker command doesn't quote paths (spaces break linking) — `cc`, `ar` and `furstc` now get argv, no shell
@@ -98,7 +99,8 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] (on feat/frontend-foundations, unmerged) Expressions carry no source positions — type errors and panics point at the enclosing top-level function, not the expression
 - [x] (on feat/frontend-foundations, unmerged) Let types are kept per function by name (`BodyTypes`) — the same name bound with different types (shadowing, or in two `if` branches) gets one type
 - [x] (on feat/frontend-foundations, unmerged) Nested functions capture only enclosing parameters, not enclosing `let` values
-- [ ] Executables can't call into a library dependency: qualified `MyLib.Utils.f 21` lowers to `ret 0`, `open`ed call fails entry-point type check ("must return i32"); root cause not investigated
+- [x] (foundations f8ac6c7: backend looked up dotted name, declared mangled) Executables can't call into a library dependency: qualified `MyLib.Utils.f 21` lowers to `ret 0`, `open`ed call fails entry-point type check ("must return i32"); root cause not investigated
 - [ ] Library function named `main` with an empty module path would still emit symbol `main` (clashes with the runtime's C `main`); libraries always have a module path today
 - [ ] `furst build q.fu` (bare filename, no directory) crashes: `Directory.CreateDirectory("")` in `Commands.Build.run`
 - [ ] `furst check` doesn't run type inference — `let f = true + 1` reports OK; only `build` catches type errors
+- [x] (foundations 1a3f5a2) `let f () =` silently drops the `()` parameter: defines `f` with no params, so `f ()` fails "arity mismatch: expected 0 params, got 1". The `()` matches neither param parser, `letBlockParser` backtracks and the row falls to plain tokens
