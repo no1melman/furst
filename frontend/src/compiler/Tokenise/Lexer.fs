@@ -31,8 +31,15 @@ let typedParameterParser =
 let singleParameterParser =
   parameterTokenParser |>> List.singleton
 
+/// `()` as a parameter is the unit pattern, lexed as `(_: unit)`
+let unitParameterParser =
+  attempt (enclosementOpenOperatorTokenParser .>> pManyWhitespace .>>. enclosementClosedOperatorTokenParser)
+  |>> fun (openP, closeP) ->
+        let at token = { openP with Token = token; Length = TokenLength 1 }
+        [ openP; at (Parameter "_"); at TypeIdentifier; at (TypeDefinition Unit); closeP ]
+
 let parameterDefinitionParser =
-  sepEndBy1 (attempt singleParameterParser <|> typedParameterParser) pWhitespace
+  sepEndBy1 (attempt singleParameterParser <|> unitParameterParser <|> typedParameterParser) pWhitespace
   |>> List.collect id
 
 let letNameParser =

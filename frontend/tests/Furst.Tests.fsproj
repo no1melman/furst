@@ -41,6 +41,7 @@
     <Compile Include="Parse/Ast/WildcardErrorTests.fs" />
     <Compile Include="Parse/Ast/FieldSuffixTests.fs" />
     <Compile Include="Parse/Ast/FieldSuffixErrorTests.fs" />
+    <Compile Include="Parse/Ast/UnitParameterTests.fs" />
     <Compile Include="Parse/DebugAstTest.fs" />
     <Compile Include="Lower/LambdaLiftingTests.fs" />
     <Compile Include="Emit/RoundtripTests.fs" />

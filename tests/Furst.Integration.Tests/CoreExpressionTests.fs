@@ -191,3 +191,14 @@ let main args =
   f 1 42
 """
     Assert.Equal(42, result.ExitCode)
+
+[<Fact>]
+let ``Function with a unit parameter is called with unit`` () =
+    let result = run """
+let seven () =
+  7
+
+let main args =
+  seven ()
+"""
+    Assert.Equal(7, result.ExitCode)
