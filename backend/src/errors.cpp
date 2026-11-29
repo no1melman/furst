@@ -32,6 +32,10 @@ struct ErrorFormatter {
                e.actual + location_suffix(e.line, e.col);
     }
 
+    std::string operator()(const UndefinedFunction& e) const {
+        return "error: undefined function " + e.name + location_suffix(e.line, e.col);
+    }
+
     std::string operator()(const LinkError& e) const {
         auto message = "error: link failed: " + e.detail;
         if (!e.output.empty()) {

@@ -38,7 +38,7 @@ type ProjectFixture = {
     Name: string
 }
 
-let private newTempDir (prefix: string) =
+let newTempDir (prefix: string) =
     let dir = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString())
     Directory.CreateDirectory(dir) |> ignore
     dir

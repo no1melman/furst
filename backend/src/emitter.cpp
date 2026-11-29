@@ -763,6 +763,7 @@ static llvm::CallInst* emit_call(llvm::IRBuilder<>& builder, llvm::Module& mod, 
                                  const ast::SourceLocation& loc, std::optional<CompileError>* err) {
     auto* callee = mod.getFunction(callee_symbol(name_map, call.name));
     if (callee == nullptr) {
+        *err = UndefinedFunction{.name = call.name, .line = loc.start_line, .col = loc.start_col};
         return nullptr;
     }
     auto args = emit_arguments(builder, mod, names, dbg, name_map, structs, call, callee, loc, err);
@@ -953,7 +954,7 @@ static llvm::Type* type_from_string(llvm::LLVMContext& ctx, const std::string& s
 }
 
 static void declare_externals(llvm::LLVMContext& ctx, llvm::Module& mod,
-                              const std::vector<std::string>& manifests) {
+                              const std::vector<std::string>& manifests, NameMap& name_map) {
     for (const auto& manifest_path : manifests) {
         auto file = std::ifstream(manifest_path);
         if (!file.is_open()) {
@@ -979,7 +980,7 @@ static void declare_externals(llvm::LLVMContext& ctx, llvm::Module& mod,
                 }
             }
 
-            // skip if already declared
+            name_map[qualified_name] = mangled;
             if (mod.getFunction(mangled) != nullptr) {
                 continue;
             }
@@ -1256,9 +1257,6 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
     auto ctx = std::make_unique<llvm::LLVMContext>();
     auto llvm_mod = std::make_unique<llvm::Module>(module.source_file, *ctx);
 
-    // Declare external functions from dependency manifests
-    declare_externals(*ctx, *llvm_mod, manifests);
-
     // Set up debug info
     auto dib = llvm::DIBuilder{*llvm_mod};
     auto* di_file = dib.createFile(module.source_file, ".");
@@ -1276,6 +1274,7 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
     // Build name map: original name -> mangled name
     auto name_map =
         output_kind == OutputKind::Executable ? NameMap{{entry_name, entry_symbol}} : NameMap{};
+    declare_externals(*ctx, *llvm_mod, manifests, name_map);
     for (const auto& def : module.definitions) {
         if (!std::holds_alternative<ast::FunctionDef>(def)) {
             continue;

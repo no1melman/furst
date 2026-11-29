@@ -69,3 +69,44 @@ let main args =
     let result = runProject app
     cleanup { Dir = root; Name = "root" }
     Assert.True((result.ExitCode = 42), $"exit {result.ExitCode}: {result.Stdout}{result.Stderr}")
+
+let private runWithLibrary (librarySource: string) (appSource: string) =
+    let root = newTempDir ""
+    createProjectAt (Path.Combine(root, "mylib")) "mylib" "type: library\nlibrary:\n  name: MyLib" [ "utils.fu", librarySource ] |> ignore
+    let app = createProjectAt (Path.Combine(root, "app")) "app" "type: executable\ndependencies:\n  - path: ../mylib" [ "main.fu", appSource ]
+    let result = runProject app
+    cleanup { Dir = root; Name = "root" }
+    result
+
+let private increment = """
+let f x =
+  x + 1
+"""
+
+[<Fact>]
+let ``Executable calls a library function by qualified name`` () =
+    let result = runWithLibrary increment """
+let main args =
+  MyLib.Utils.f 21
+"""
+    Assert.True((result.ExitCode = 22), $"exit {result.ExitCode}: {result.Stdout}{result.Stderr}")
+
+[<Fact>]
+let ``Executable calls a library function from an opened module`` () =
+    let result = runWithLibrary increment """
+open MyLib.Utils
+
+let main args =
+  let y = f 21
+  y + 1
+"""
+    Assert.True((result.ExitCode = 23), $"exit {result.ExitCode}: {result.Stdout}{result.Stderr}")
+
+[<Fact>]
+let ``Calling a function the library does not export is a compile error`` () =
+    let result = runWithLibrary increment """
+let main args =
+  MyLib.Utils.missing 21
+"""
+    Assert.NotEqual(0, result.ExitCode)
+    Assert.Contains("MyLib.Utils.missing", result.Stdout + result.Stderr)

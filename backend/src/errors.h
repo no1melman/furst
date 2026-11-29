@@ -32,6 +32,12 @@ struct LinkError {
     std::string output;
 };
 
+struct UndefinedFunction {
+    std::string name;
+    int64_t line = 0;
+    int64_t col = 0;
+};
+
 struct TypeMismatch {
     std::string context;
     std::string expected;
@@ -40,8 +46,9 @@ struct TypeMismatch {
     int64_t col = 0;
 };
 
-using CompileError = std::variant<FileNotFound, InvalidHeader, MalformedProto,
-                                  UnsupportedExpression, TypeMismatch, LinkError>;
+using CompileError =
+    std::variant<FileNotFound, InvalidHeader, MalformedProto, UnsupportedExpression, TypeMismatch,
+                 UndefinedFunction, LinkError>;
 
 std::string format_error(const CompileError& error);
 
