@@ -18,7 +18,9 @@ type BlockScopeParserState =
 type Parser<'t> = Parser<'t, BlockScopeParserState>
 
 let isIdentifierChar c = c <> ' ' && (isLetter c || isDigit c)
-let wordParser = many1Satisfy2 isIdentifierChar isIdentifierChar
+let private wildcardParser : Parser<string> =
+  attempt (pstring "_" .>> notFollowedBy (satisfy (fun c -> isIdentifierChar c || c = '_')))
+let wordParser = many1Satisfy2 isIdentifierChar isIdentifierChar <|> wildcardParser
 
 // Helper to capture position metadata for tokens
 let withPosition (p: Parser<Tokens, _>) : Parser<TokenWithMetadata, _> =

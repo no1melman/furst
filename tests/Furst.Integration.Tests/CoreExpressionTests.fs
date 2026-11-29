@@ -176,3 +176,18 @@ let main args =
 """
     // true -> 1, 1 ||| (6 &&& 3) = 3
     Assert.Equal(4, result.ExitCode)
+
+[<Fact>]
+let ``Wildcard parameters and let bindings are ignored`` () =
+    let result = run """
+let f _ x =
+  x
+
+let g _ _ =
+  7
+
+let main args =
+  let _ = g 1 2
+  f 1 42
+"""
+    Assert.Equal(42, result.ExitCode)
