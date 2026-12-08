@@ -55,6 +55,8 @@ Items 1–6 done 2026-11-29.
 - [ ] Parallel lowering: since bf44386 files infer+lower serially in file order, each seeing earlier files' signatures. Options: (1) dependency-level scheduling (independent files in parallel, forward-ref rule guarantees a DAG); (2) top-level signatures on exports (Chunk 10, ADR-0002) make it fully parallel for free. Revisit if build times show it, or when Chunk 10 is decided
 - [ ] `then` block branches (`let` or several expressions inside a branch): left out in step 2 (continuation rows only). Revisit if the libraries need them; ADR-0012 §6 mentions "its own indented block"
 - [ ] `|` row indented deeper than the row above (aligned style) becomes its body and errors; only same-indent `|` rows work
+- [ ] Top-level constants as literals at use sites (F# `[<Literal>]`-style): fold the value into each reference, library constants carry their value in the `.fsi` manifest; removes the O0 call and the cross-library call. With the simplifier (ADR-0013.1p §1.4)
+- [ ] Aggregate constants (structs, later arrays/`b"..."`) as one `unnamed_addr` read-only global each, referenced by address so identical copies merge; with step 6 (byte strings need rodata globals anyway)
 - [ ] Rename AST `IfExpression` (and `.fso` proto, backend `if.then`/`if.else` blocks) to `then` wording: internal only, optional
 
 ## Parked design questions — `docs/discussions/adr-audit-2026-11-28.md`
@@ -76,9 +78,10 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] Epic 7: Core expressions & control flow (ADR-0012, awaiting EPICS tick) — bool, comparisons, if/elif/else (to be replaced by `then`), division, u8…u64, bitwise, conversions, `let rec`, guaranteed self tail calls
 - [x] 1. Finish `feat/frontend-foundations` (incl. executables calling libraries)
 - [x] 2. (3fc48bf) `then` replaces `if`/`elif`/`else` (ADR-0012 §6): `cond then a | b`, `|` continuation rows, no block branches; `if`/`elif`/`else` reserved with hint errors
-- [ ] 3. Top-level constant values in the backend, incl. field access on them (`origin.x`; moved from foundations item 5)
+- [x] 3. Top-level constant values in the backend, incl. field access on them (`origin.x`); `private let` honoured. Constant-only rule deferred to step 5
 - [ ] 4. EPICS 8.1 + 8.5 — generic types in annotations only
 - [ ] 5. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`
+  - [ ] Top-level values with effects: once `extern` exists, re-evaluating a top-level value on each use is observable (`let fd = open …`). Decide: ban calls in top-level values (constant-only; ~30 test harnesses use `let run = f x` and need rewriting) or evaluate once. Deferred from step 3
 - [ ] 6. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3
 - [ ] 7. Tree-sitter grammar for `.fu`: highlighting + indentation for the steps 1–6 syntax (offside rule needs an external scanner), so the BCL is readable in the editor
 - Then: features pulled by the libraries (roadmap "Milestone 2 onward"); library types (`String`, `List`, `Map`, `HashSet`, JSON, HTTP) each get their own ADR when designed
@@ -93,7 +96,7 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [ ] EPICS.md 6.7 (backend type ICEs) done per last handoff but unchecked — awaiting confirmation
 - [x] Lexer: keyword prefixes lex as keywords — identifiers like `left`, `model`, `letter`, `typeName` break (fix before BCL)
 - [x] (bf44386) Structs from another source file not visible (needs two-phase parse-then-lower; same root cause as cross-file function types)
-- [ ] Field access on top-level values (`let origin = ...` then `origin.x`) unsupported; top-level value refs unsupported in backend generally
+- [x] Field access on top-level values (`let origin = ...` then `origin.x`) unsupported; top-level value refs unsupported in backend generally
 - [x] Field access on call results `(make 1 2).x` doesn't lex (f3c0a2f)
 - [x] Library function named `main` also emitted as `furst_main` — only executables should rename (`furstc --library`)
 - [x] Missing-runtime link error reuses `UnsupportedExpression{linker}` — needs own error variant (`LinkError`)

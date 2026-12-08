@@ -63,12 +63,18 @@ type Known = {
 
 let noneKnown = { Structs = []; Functions = []; Opens = [] }
 
+/// A zero-parameter function is a top-level constant: its name has the value's type, as in `inferNode`
+let signatureType (paramTypes: TypeInference.InferType list) (returnType: TypeInference.InferType) =
+    match paramTypes with
+    | [] -> returnType
+    | _ -> TypeInference.TFun (paramTypes, returnType)
+
 let externalOf (fn: LoweredFunctionDef) : External option =
     let (ModulePath parts) = fn.ModulePath
     let paramTypes = fn.Parameters |> List.map (fun p -> TypeInference.fromTypeDefinition p.Type)
     match fn.Name.Contains '$', TypeInference.fromTypeDefinition fn.ReturnType with
     | false, Some returnType when paramTypes |> List.forall Option.isSome ->
-        Some { Path = parts @ [ fn.Name ]; Visibility = fn.Visibility; Type = TypeInference.TFun (List.choose id paramTypes, returnType) }
+        Some { Path = parts @ [ fn.Name ]; Visibility = fn.Visibility; Type = signatureType (List.choose id paramTypes) returnType }
     | _ -> None
 
 /// Externals by every name they can be called by here: fully qualified, or relative to this module or an open
@@ -311,10 +317,16 @@ let private toStructInfo (decl: StructResolver.StructDecl) : TypeInference.Struc
 let lowerWith (known: Known) (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
     let knownStructs = known.Structs |> List.rev |> List.map toStructDecl
     let opens = known.Opens @ (nodes |> List.choose (fun node -> match node.Expr with OpenDeclaration parts -> Some parts | _ -> None))
-    match StructResolver.resolveNodes knownStructs ctx.ModulePath nodes with
+    let externals = visibleExternals ctx.ModulePath opens known.Functions
+    let knownValues =
+        externals
+        |> Map.filter (fun _ externalType -> match externalType with TypeInference.TFun _ -> false | _ -> true)
+        |> Map.keys
+        |> Set.ofSeq
+    match StructResolver.resolveNodes knownStructs knownValues ctx.ModulePath nodes with
     | Error e -> Error e
     | Ok (nodes, structs) ->
-        match inferTypes ctx (structs |> List.map toStructInfo) (visibleExternals ctx.ModulePath opens known.Functions) nodes with
+        match inferTypes ctx (structs |> List.map toStructInfo) externals nodes with
         | Error e -> Error e
         | Ok result ->
             nodes

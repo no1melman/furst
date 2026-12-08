@@ -1,8 +1,9 @@
 /// Resolves struct-related names before inference:
 /// - struct declarations are registered under their fully qualified name (module path + name)
 /// - type annotations and construction type names are rewritten to fully qualified names
-/// - a dotted name whose first segment is a local value (parameter or let-bound) becomes a
-///   field access chain; any other dotted name stays a qualified module path
+/// - a dotted name whose first segment is a local value (parameter or let-bound), or whose leading
+///   segments name a top-level value, becomes a field access chain; any other dotted name stays a
+///   qualified module path
 module StructResolver
 
 open Types
@@ -17,6 +18,8 @@ type private Scope = {
     ModulePath: string list
     Opens: string list list
     Known: StructDecl list
+    /// Top-level values visible here, by every name they can be referred to by
+    Values: Set<string>
 }
 
 let private qualify (parts: string list) = System.String.Join(".", parts)
@@ -48,6 +51,22 @@ let private sequence (results: Result<'a, 'e> list) : Result<'a list, 'e> =
 
 let private dottedParts (name: string) = name.Split('.') |> Array.toList
 
+/// The value named by `value`, then a field access per remaining segment
+let private fieldChain (node: ExpressionNode) (value: string list) (fields: string list) : ExpressionNode =
+    let head = qualify value
+    let (Column startCol) = node.Location.StartCol
+    let headLocation = { node.Location with EndLine = node.Location.StartLine; EndCol = Column (startCol + int64 head.Length) }
+    fields
+    |> List.fold (fun target field -> nodeAt node.Location (FieldAccessExpression { Target = target; FieldName = field }))
+        (nodeAt headLocation (IdentifierExpression head))
+
+/// The longest leading segments naming a top-level value, and the fields after them
+let private splitValue (values: Set<string>) (parts: string list) : (string list * string list) option =
+    [ parts.Length - 1 .. -1 .. 1 ]
+    |> List.tryPick (fun count ->
+        let value, fields = List.splitAt count parts
+        if Set.contains (qualify value) values then Some (value, fields) else None)
+
 type private Located<'a> = Result<'a, SourceLocation * string>
 
 let private locate (location: SourceLocation) (result: Result<'a, string>) : Located<'a> =
@@ -59,14 +78,11 @@ let rec private resolveExpr (scope: Scope) (locals: Set<string>) (node: Expressi
     match node.Expr with
     | IdentifierExpression name ->
         match dottedParts name with
-        | head :: (_ :: _ as fields) when Set.contains head locals ->
-            let (Column startCol) = node.Location.StartCol
-            let headLocation = { node.Location with EndLine = node.Location.StartLine; EndCol = Column (startCol + int64 head.Length) }
-            fields
-            |> List.fold (fun target field -> nodeAt node.Location (FieldAccessExpression { Target = target; FieldName = field }))
-                (nodeAt headLocation (IdentifierExpression head))
-            |> Ok
-        | _ -> Ok node
+        | head :: (_ :: _ as fields) when Set.contains head locals -> Ok (fieldChain node [ head ] fields)
+        | parts ->
+            match splitValue scope.Values parts with
+            | Some (value, fields) -> Ok (fieldChain node value fields)
+            | None -> Ok node
     | FunctionCallExpression call ->
         match dottedParts call.FunctionName with
         | head :: _ :: _ when Set.contains head locals ->
@@ -167,14 +183,14 @@ let private declareStruct (scope: Scope) (structDef: StructDefinition) : Result<
 
 /// Resolve struct names in a group of nodes sharing one module path.
 /// `known` holds structs declared earlier (most recent first); the result includes them.
-let resolveNodes (known: StructDecl list) (ModulePath modulePath) (nodes: ExpressionNode list)
+let resolveNodes (known: StructDecl list) (knownValues: Set<string>) (ModulePath modulePath) (nodes: ExpressionNode list)
     : Result<ExpressionNode list * StructDecl list, string> =
     let opens = nodes |> List.choose (fun node -> match node.Expr with OpenDeclaration parts -> Some parts | _ -> None)
     let folder acc (node: ExpressionNode) =
         match acc with
         | Error e -> Error e
-        | Ok (resolved, structs) ->
-            let scope = { ModulePath = modulePath; Opens = opens; Known = structs }
+        | Ok (resolved, structs, values) ->
+            let scope = { ModulePath = modulePath; Opens = opens; Known = structs; Values = values }
             let result =
                 match node.Expr with
                 | StructExpression structDef ->
@@ -182,9 +198,13 @@ let resolveNodes (known: StructDecl list) (ModulePath modulePath) (nodes: Expres
                     |> Result.map (fun (def, decl) -> { node with Expr = StructExpression def }, decl :: structs)
                     |> locate node.Location
                 | _ -> resolveExpr scope Set.empty node |> Result.map (fun resolvedNode -> resolvedNode, structs)
+            let values' =
+                match node.Expr with
+                | LetBindingExpression binding -> values |> Set.add binding.Name |> Set.add (qualify (modulePath @ [ binding.Name ]))
+                | _ -> values
             match result with
-            | Ok (resolvedNode, structs') -> Ok (resolvedNode :: resolved, structs')
+            | Ok (resolvedNode, structs') -> Ok (resolvedNode :: resolved, structs', values')
             | Error (location, message) -> Error (formatError location message)
     nodes
-    |> List.fold folder (Ok ([], known))
-    |> Result.map (fun (resolved, structs) -> List.rev resolved, structs)
+    |> List.fold folder (Ok ([], known, knownValues))
+    |> Result.map (fun (resolved, structs, _) -> List.rev resolved, structs)

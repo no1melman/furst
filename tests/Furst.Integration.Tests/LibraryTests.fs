@@ -123,3 +123,14 @@ let main args =
   i32 y
 """
     Assert.True((result.ExitCode = 42), $"exit {result.ExitCode}: {result.Stdout}{result.Stderr}")
+
+[<Fact>]
+let ``Executable reads a library constant by qualified name`` () =
+    let library = """
+let answer = 42
+"""
+    let result = runWithLibrary library """
+let main args =
+  MyLib.Utils.answer
+"""
+    Assert.Equal(42, result.ExitCode)

@@ -3,7 +3,7 @@ module Furst.Tests.Compile.VisibilityErrorTests
 open Xunit
 open Furst.Tests.CompileHelper
 
-[<Fact(Skip = "Top-level values aren't in the symbol table yet: Milestone 1 step 3")>]
+[<Fact>]
 let ``Private function in another module is not accessible`` () =
     let result = compileSource [
         "internal.fu", """

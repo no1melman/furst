@@ -70,6 +70,7 @@ type BodyExpression = BodyExpression of ExpressionNode list
       Name: string
       Type: TypeDefinitions
       Value: ExpressionNode
+      Visibility: Visibility
     }
   and FunctionCall =
     {

@@ -113,7 +113,7 @@ and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Res
                             match registerSymbol funcName 0 [] state with
                             | POk ((), _, s) -> s
                             | _ -> state
-                        Ok ({ Expr = LetBindingExpression { Name = funcName; Type = annotation; Value = valExpr }
+                        Ok ({ Expr = LetBindingExpression { Name = funcName; Type = annotation; Value = valExpr; Visibility = visibility }
                               Location = loc }, state')
             | None ->
                 // function definition — tokens before `=` are parameters

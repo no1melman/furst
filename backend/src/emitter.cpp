@@ -774,6 +774,17 @@ static llvm::CallInst* emit_call(llvm::IRBuilder<>& builder, llvm::Module& mod, 
     return builder.CreateCall(callee, *args, callee->getReturnType()->isVoidTy() ? "" : "calltmp");
 }
 
+// A top-level constant is a zero-parameter function; a reference to it calls it.
+static llvm::Value* emit_constant_ref(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                      const NameMap& name_map, const std::string& name) {
+    auto* constant = mod.getFunction(callee_symbol(name_map, name));
+    if (constant == nullptr || constant->arg_size() != 0 ||
+        constant->getReturnType()->isVoidTy()) {
+        return nullptr;
+    }
+    return builder.CreateCall(constant, {}, name);
+}
+
 static llvm::Value* emit_condition(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                    NamedValues& names, const DebugCtx& dbg, const NameMap& name_map,
                                    const StructRegistry& structs, const ast::Expression& condition,
@@ -891,14 +902,14 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
     if (std::holds_alternative<std::string>(kind)) {
         const auto& name = std::get<std::string>(kind);
         auto it = names.find(name);
-        if (it != names.end()) {
-            auto* val = it->second;
-            if (auto* alloca = llvm::dyn_cast<llvm::AllocaInst>(val)) {
-                return builder.CreateLoad(alloca->getAllocatedType(), alloca, name);
-            }
-            return val;
+        if (it == names.end()) {
+            return emit_constant_ref(builder, mod, name_map, name);
         }
-        return nullptr;
+        auto* val = it->second;
+        if (auto* alloca = llvm::dyn_cast<llvm::AllocaInst>(val)) {
+            return builder.CreateLoad(alloca->getAllocatedType(), alloca, name);
+        }
+        return val;
     }
 
     // Binary operation

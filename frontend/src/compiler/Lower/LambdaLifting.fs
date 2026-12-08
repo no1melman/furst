@@ -145,7 +145,7 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                     Body = [ letBinding.Value ]
                     Location = node.Location
                     ModulePath = modulePath
-                    Visibility = Visibility.Public
+                    Visibility = letBinding.Visibility
                     RecursiveGroup = []
                 } ]
             | OpenDeclaration parts ->

@@ -158,7 +158,7 @@ let manifestExternals (path: string) : Pipeline.External list =
                 | Some returnType, paramTypes when paramTypes |> List.forall Option.isSome ->
                     Some { Pipeline.External.Path = qualifiedName.Split('.') |> Array.toList
                            Pipeline.External.Visibility = Visibility.Public
-                           Pipeline.External.Type = TypeInference.TFun (List.choose id paramTypes, returnType) }
+                           Pipeline.External.Type = Pipeline.signatureType (List.choose id paramTypes) returnType }
                 | _ -> None
             | _ -> None)
 
