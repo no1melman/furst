@@ -53,6 +53,9 @@ Items 1–6 done 2026-11-29.
 - [ ] LSP: size the effort. Cheapest first cut = diagnostics only, reusing `furst check` (needs inference wired into `check`, see Known issues) + per-expression positions (foundations item 1); hover/go-to-definition need a position-indexed symbol table
 - [ ] `bitwise T { }` scope: single-char `& | ^ << >> ~` inside the block; no bare `then`/`match` inside (clash on `|`). Decide after writing `Furst.Text.Utf8` with literal inference (7.18)
 - [ ] Parallel lowering: since bf44386 files infer+lower serially in file order, each seeing earlier files' signatures. Options: (1) dependency-level scheduling (independent files in parallel, forward-ref rule guarantees a DAG); (2) top-level signatures on exports (Chunk 10, ADR-0002) make it fully parallel for free. Revisit if build times show it, or when Chunk 10 is decided
+- [ ] `then` block branches (`let` or several expressions inside a branch): left out in step 2 (continuation rows only). Revisit if the libraries need them; ADR-0012 §6 mentions "its own indented block"
+- [ ] `|` row indented deeper than the row above (aligned style) becomes its body and errors; only same-indent `|` rows work
+- [ ] Rename AST `IfExpression` (and `.fso` proto, backend `if.then`/`if.else` blocks) to `then` wording: internal only, optional
 
 ## Parked design questions — `docs/discussions/adr-audit-2026-11-28.md`
 Not blocking Milestone 1; take up when the relevant epic starts. One topic per message.
@@ -72,7 +75,7 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] Epic 6 rest: structs (awaiting EPICS tick) — 6.8 type registration, 6.9 construction, 6.10 field access, 6.11 backend codegen, 6.12 tests
 - [x] Epic 7: Core expressions & control flow (ADR-0012, awaiting EPICS tick) — bool, comparisons, if/elif/else (to be replaced by `then`), division, u8…u64, bitwise, conversions, `let rec`, guaranteed self tail calls
 - [x] 1. Finish `feat/frontend-foundations` (incl. executables calling libraries)
-- [ ] 2. `then` replaces `if`/`elif`/`else` (ADR-0012 §6) — keywords removed, ~25 tests converted
+- [x] 2. (3fc48bf) `then` replaces `if`/`elif`/`else` (ADR-0012 §6): `cond then a | b`, `|` continuation rows, no block branches; `if`/`elif`/`else` reserved with hint errors
 - [ ] 3. Top-level constant values in the backend, incl. field access on them (`origin.x`; moved from foundations item 5)
 - [ ] 4. EPICS 8.1 + 8.5 — generic types in annotations only
 - [ ] 5. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`

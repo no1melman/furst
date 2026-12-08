@@ -1,18 +1,18 @@
 # Session Handoff
 
 ## What was worked on
-Finished Milestone 1 step 1: frontend-foundations items 4–6. Executables can call library functions (the backend had looked up the dotted name but declared the mangled one), and cross-file plus manifest types now reach inference: files lower serially in file order. Five lexer/parser fixes were made, each approved as a diff. A character the lexer can't match is now an error; before, the rest of the file was silently dropped. Also: the `_` wildcard, the camelCase error for `_` inside identifiers, `(f x).a.b`, and `()` parameters. The branch was rebased onto `feat/mvp-roadmap`, and the `foundations` branch and worktree were deleted.
+Milestone 1 step 2 is done (3fc48bf): `then` replaces `if`/`elif`/`else` (ADR-0012 §6). `cond then a | b` is the lowest-precedence expression (`pThen` in `Parse/ExpressionParser.fs`); the false branch nests right. A row starting with `|` joins onto the row above (`joinContinuations` in `Parse/RowParser.fs`). `if`/`elif`/`else` are still lexed as keywords, and using one is an error pointing at `then`. Every change went in as its own approved diff.
 
 ## Current state
-- Only worktree: `main` on `feat/mvp-roadmap` @ `caf0517`, not pushed. Green: backend 92, frontend 696 (1 skipped), integration 73.
+- Only worktree: `main` on `feat/mvp-roadmap` @ the sign-off commit after 3fc48bf, not pushed. Green: backend 92, frontend 694 (1 skipped), integration 72 (20 block-branch/`if`-only tests deleted, 17 added).
 - The remaining skipped test (private top-level value) waits for step 3.
 
 ## Next step
-Milestone 1 step 2: `then` replaces `if`/`elif`/`else` (ADR-0012 §6, EPICS 7.12). Read ADR-0012 §6 and the `if` parsing (`IfKeyword` in `Parse/ExpressionParser.fs` `pIf`, keywords at `Tokenise/Parsers.fs` `qualifiedNameParser`), then propose the first change as a diff.
+Milestone 1 step 3: top-level constant values in the backend, including field access on them (`origin.x`). This also unskips `VisibilityErrorTests` "Private function in another module is not accessible" and closes the Known issue "Field access on top-level values".
 
 ## Key decisions / constraints
-- **Parser/lexer edits need approval:** show the exact diff, one sub-change at a time, and edit only after a yes.
-- **Rebase, don't merge:** rebase the feature branch, then fast-forward.
-- `()` as a parameter lexes as `(_: unit)`. `(e).x` needs the `.x` to touch the `)`. `_` inside any identifier is a lex error. Unlexable characters error as `file:line:col: unexpected character 'c'`.
-- Literals don't take their type from context yet: `Math.wide 21` against `i64` is a type error, so write `i64 21` (ADR-0012.1p, Milestone 2).
-- Unchanged from before: ADRs are immutable (`.Vp` amendments). The MVP is language primitives only. Don't tick EPICS boxes or bump VERSION (0.66.0) without confirmation: Epics 6 (structs) and 7 still await their ticks.
+- **Show every change as a diff and wait for a yes**, one per message: the parser/lexer always, and every layer (tests, inference, backend) during a feature step.
+- `then` branches are single expressions: there are no indented-block branches. A `|` row must be at the same indent as the row above. Both are parked in tasks.md "Assess later".
+- The AST node is still `IfExpression` (and so are the `.fso` proto and the backend's `if.then`/`if.else` blocks); renaming it is optional and parked.
+- Integration tests need `nix develop .#default -c ./dev.sh publish` first, then `dotnet test tests/Furst.Integration.Tests`.
+- Unchanged: rebase, don't merge. ADRs are immutable. Don't tick EPICS boxes or bump VERSION (0.66.0) without confirmation: Epics 6 (structs) and 7 (incl. 7.12 `then`) still await their ticks.
