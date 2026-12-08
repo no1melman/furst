@@ -101,6 +101,14 @@ let private withFieldSuffix (target: ExpressionNode) (close: TokenWithMetadata) 
         | _ -> POk (target, tokens, state)
     | [] -> POk (target, tokens, state)
 
+/// `if`/`elif`/`else` stay reserved so old-style code gets a pointer to `then`
+let private notFurstSyntax (token: TokenWithMetadata) : CompileError option =
+    match token.Token with
+    | IfKeyword -> Some (errorAt token "'if' is not Furst syntax; write `cond then a | b`")
+    | ElifKeyword -> Some (errorAt token "'elif' is not Furst syntax; continue the chain with `| cond then b`")
+    | ElseKeyword -> Some (errorAt token "'else' is not Furst syntax; the false branch goes after `|`: `cond then a | b`")
+    | _ -> None
+
 /// Atom: literal, identifier, qualified name, or parenthesized expression
 let rec pAtom : TParser<ExpressionNode> =
     fun tokens state ->
@@ -141,42 +149,11 @@ let rec pAtom : TParser<ExpressionNode> =
                     | PError e -> PError e
                 | None ->
                     PError (errorAt t "Unmatched parenthesis")
-            | IfKeyword -> pIf t rest state
-            | _ -> PError (errorAt t $"Expected expression, got {t.Token}")
+            | _ ->
+                match notFurstSyntax t with
+                | Some e -> PError e
+                | None -> PError (errorAt t $"Expected expression, got {t.Token}")
         | [] -> PError (CompileError.Empty "Expected expression, got end of input")
-
-/// Condition and `then` of an `if`/`elif`, returning the condition and the tokens after `then`
-and pIfCondition : TParser<ExpressionNode> =
-    fun tokens state ->
-        match pExpr tokens state with
-        | PError e -> PError e
-        | POk (condition, t :: rest, state') when t.Token = ThenKeyword -> POk (condition, rest, state')
-        | POk (_, t :: _, _) -> PError (errorAt t $"Expected 'then' after the 'if' condition, got {t.Token}")
-        | POk (_, [], _) -> PError (CompileError.Empty "Expected 'then' after the 'if' condition")
-
-/// Single-line `if c then a [elif c then b] [else d]`, starting after the `if` keyword
-and pIf (keyword: TokenWithMetadata) : TParser<ExpressionNode> =
-    fun tokens state ->
-        match pIfCondition tokens state with
-        | PError e -> PError e
-        | POk (condition, afterThen, state') ->
-            match pExpr afterThen state' with
-            | PError e -> PError e
-            | POk (thenExpr, rest, state'') ->
-                let build (elseBody: ExpressionNode list) =
-                    let last = List.tryLast elseBody |> Option.defaultValue thenExpr
-                    nodeAt (span (tokenLocation keyword) last.Location)
-                        (IfExpression { Condition = condition; Then = [ thenExpr ]; Else = elseBody })
-                match rest with
-                | t :: afterElse when t.Token = ElseKeyword ->
-                    match pExpr afterElse state'' with
-                    | POk (elseExpr, rest', st) -> POk (build [ elseExpr ], rest', st)
-                    | PError e -> PError e
-                | t :: afterElif when t.Token = ElifKeyword ->
-                    match pIf t afterElif state'' with
-                    | POk (elifExpr, rest', st) -> POk (build [ elifExpr ], rest', st)
-                    | PError e -> PError e
-                | _ -> POk (build [], rest, state'')
 
 /// `TypeName { field = expr; ... }` — fields separated by `;` (the lexer turns newlines inside braces into `;`)
 and pStructConstruct (nameToken: TokenWithMetadata) (typeName: string) : TParser<ExpressionNode> =
@@ -306,13 +283,32 @@ and pOr : TParser<ExpressionNode> =
 and pUserOp : TParser<ExpressionNode> =
     fun tokens state -> chainl1 pOr userOperator tokens state
 
+/// `cond then a | b`: below every operator; the false branch takes everything to its right
+and pThen : TParser<ExpressionNode> =
+    fun tokens state ->
+        let branch (condition: ExpressionNode) (thenExpr: ExpressionNode) (elseBody: ExpressionNode list) =
+            let last = List.tryLast elseBody |> Option.defaultValue thenExpr
+            nodeAt (span condition.Location last.Location) (IfExpression { Condition = condition; Then = [ thenExpr ]; Else = elseBody })
+        match pUserOp tokens state with
+        | POk (condition, t :: afterThen, state') when t.Token = ThenKeyword ->
+            match pUserOp afterThen state' with
+            | PError e -> PError e
+            | POk (_, n :: _, _) when n.Token = ThenKeyword ->
+                PError (errorAt n "a 'then' inside a branch needs parentheses or its own indented block")
+            | POk (thenExpr, b :: afterBar, state'') when b.Token = Pipe ->
+                match pThen afterBar state'' with
+                | POk (elseExpr, rest, st) -> POk (branch condition thenExpr [ elseExpr ], rest, st)
+                | PError e -> PError e
+            | POk (thenExpr, rest, state'') -> POk (branch condition thenExpr [], rest, state'')
+        | result -> result
+
 /// Top-level expression parser
-and pExpr : TParser<ExpressionNode> = fun tokens state -> pUserOp tokens state
+and pExpr : TParser<ExpressionNode> = fun tokens state -> pThen tokens state
 
 /// Expression that must consume every token
 and pExprComplete : TParser<ExpressionNode> =
     fun tokens state ->
         match pExpr tokens state with
         | POk (expr, [], state') -> POk (expr, [], state')
-        | POk (_, t :: _, _) -> PError (errorAt t $"Unexpected {t.Token} in expression")
+        | POk (_, t :: _, _) -> PError (notFurstSyntax t |> Option.defaultValue (errorAt t $"Unexpected {t.Token} in expression"))
         | PError e -> PError e

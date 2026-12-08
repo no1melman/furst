@@ -65,11 +65,6 @@ let ``Discarded value is an error`` () =
     Assert.Contains("i32", error)
 
 [<Fact>]
-let ``Discarded value inside an if branch is an error`` () =
-    let error = typeError "let f (x: i32) =\n  if x > 0 then\n    x\n    1\n  else\n    2\n"
-    Assert.Contains("value is discarded", error)
-
-[<Fact>]
 let ``Entry point args is unit`` () =
     let fn = compileOk "let main args =\n  0\n" |> functionNamed "main"
     Assert.Equal<TypeDefinitions list>([ Unit ], fn.Parameters |> List.map _.Type)
@@ -83,106 +78,49 @@ let ``Entry point args used as i32 is an error`` () =
 let ``Entry point returning unit is an error`` () =
     Assert.Contains("must return i32", typeError "let main args =\n  ()\n")
 
-// -- if --
+// -- then --
 
 [<Fact>]
-let ``If branches unify`` () =
-    Assert.Equal<TypeDefinitions list * TypeDefinitions>(([ Bool; U8 ], U8), signatureOf "f" "let f c x =\n  if c then x else 1uy\n")
+let ``then branches unify`` () =
+    Assert.Equal<TypeDefinitions list * TypeDefinitions>(([ Bool; U8 ], U8), signatureOf "f" "let f c x =\n  c then x | 1uy\n")
 
 [<Fact>]
-let ``Elif chain unifies every branch`` () =
-    Assert.Equal(I64, snd (signatureOf "f" "let f n =\n  if n < 0 then -1L\n  elif n = 0 then 0L\n  else 1L\n"))
+let ``then chain unifies every branch`` () =
+    Assert.Equal(I64, snd (signatureOf "f" "let f n =\n  n < 0 then -1L\n  | n = 0 then 0L\n  | 1L\n"))
 
 [<Fact>]
-let ``If without else is unit`` () =
-    Assert.Equal(Unit, snd (signatureOf "f" "let f c =\n  if c then ()\n"))
+let ``then without a false branch is unit`` () =
+    Assert.Equal(Unit, snd (signatureOf "f" "let f c =\n  c then ()\n"))
 
 [<Fact>]
-let ``If condition must be bool`` () =
-    Assert.Contains("'if' condition needs bool, got i32", typeError "let f (x: i32) =\n  if x then 1 else 2\n")
+let ``then condition must be bool`` () =
+    Assert.Contains("'then' condition needs bool, got i32", typeError "let f (x: i32) =\n  x then 1 | 2\n")
 
 [<Fact>]
-let ``If branches with different types are an error`` () =
-    Assert.Contains("'if' branches must have the same type, got i32 and bool", typeError "let f c =\n  if c then 1 else true\n")
+let ``then branches with different types are an error`` () =
+    Assert.Contains("'then' branches must have the same type, got i32 and bool", typeError "let f c =\n  c then 1 | true\n")
 
 [<Fact>]
-let ``If without else needs a unit then branch`` () =
-    Assert.Contains("'if' without 'else' must have a unit 'then' branch, got i32", typeError "let f c =\n  if c then 1\n  ()\n")
-
-[<Fact>]
-let ``Let inside a branch gets its type`` () =
-    let source = """
-let f (n: i64) =
-  if n > 0L then
-    let doubled = n * 2L
-    doubled
-  else
-    0L
-"""
-    let fn = compileOk source |> functionNamed "f"
-    match fn.Body with
-    | [ { Expr = IfExpression { Then = [ { Expr = LetBindingExpression binding }; _ ] } } ] -> Assert.Equal(I64, binding.Type)
-    | other -> Assert.Fail($"unexpected body {other}")
-
-[<Fact>]
-let ``Same let name in sibling branches keeps each branch's type`` () =
-    let source = """
-let f (c: bool) =
-  if c then
-    let v = 1.5
-    i32 v
-  else
-    let v = 2
-    v
-"""
-    let fn = compileOk source |> functionNamed "f"
-    match fn.Body with
-    | [ { Expr = IfExpression { Then = [ { Expr = LetBindingExpression thenLet }; _ ]; Else = [ { Expr = LetBindingExpression elseLet }; _ ] } } ] ->
-        Assert.Equal(Double, thenLet.Type)
-        Assert.Equal(I32, elseLet.Type)
-    | other -> Assert.Fail($"unexpected body {other}")
-
-[<Fact>]
-let ``Same let name in sibling nested branches keeps each type`` () =
-    let source = """
-let f (c: bool) (d: bool) =
-  if c then
-    if d then
-      let v = 1L
-      i32 v
-    else
-      let v = 2uy
-      i32 v
-  else
-    let v = true
-    if v then 3 else 4
-"""
-    let lets =
-        let rec collect (node: ExpressionNode) =
-            match node.Expr with
-            | LetBindingExpression binding -> [ binding.Type ]
-            | expr -> children expr |> List.collect collect
-        (compileOk source |> functionNamed "f").Body |> List.collect collect
-    Assert.Equal<TypeDefinitions list>([ I64; U8; Bool ], lets)
-
+let ``then without a false branch needs a unit true branch`` () =
+    Assert.Contains("'then' without a '|' branch must be unit, got i32", typeError "let f c =\n  c then 1\n  ()\n")
 
 // -- let rec --
 
 [<Fact>]
 let ``Recursive function`` () =
-    let source = "let rec fib n =\n  if n < 2 then n else fib (n - 1) + fib (n - 2)\n"
+    let source = "let rec fib n =\n  n < 2 then n | fib (n - 1) + fib (n - 2)\n"
     Assert.Equal<TypeDefinitions list * TypeDefinitions>(([ I32 ], I32), signatureOf "fib" source)
 
 [<Fact>]
 let ``Recursive function return type flows from the base case`` () =
-    let source = "let rec loop (acc: i64) n =\n  if n = 0 then acc else loop (acc + 1L) (n - 1)\n"
+    let source = "let rec loop (acc: i64) n =\n  n = 0 then acc | loop (acc + 1L) (n - 1)\n"
     Assert.Equal<TypeDefinitions list * TypeDefinitions>(([ I64; I32 ], I64), signatureOf "loop" source)
 
 [<Fact>]
 let ``Mutually recursive functions`` () =
     let source = """
-let rec isEven n = if n = 0 then true else isOdd (n - 1)
-and isOdd n = if n = 0 then false else isEven (n - 1)
+let rec isEven n = n = 0 then true | isOdd (n - 1)
+and isOdd n = n = 0 then false | isEven (n - 1)
 """
     let defs = compileOk source
     Assert.Equal(Bool, (functionNamed "isEven" defs).ReturnType)
@@ -191,12 +129,12 @@ and isOdd n = if n = 0 then false else isEven (n - 1)
 
 [<Fact>]
 let ``Recursive call with the wrong argument type is an error`` () =
-    let error = typeError "let rec f (n: i32) =\n  if n = 0 then 0 else f true\n"
+    let error = typeError "let rec f (n: i32) =\n  n = 0 then 0 | f true\n"
     Assert.Contains("type mismatch", error)
 
 [<Fact>]
 let ``Self reference without rec is an error`` () =
-    let error = typeError "let countdown n =\n  if n = 0 then 0 else countdown (n - 1)\n"
+    let error = typeError "let countdown n =\n  n = 0 then 0 | countdown (n - 1)\n"
     Assert.Contains("undeclared symbol 'countdown'", error)
     Assert.Contains("'let rec'", error)
 
@@ -207,14 +145,14 @@ let ``Forward reference to a later function still needs and`` () =
 
 [<Fact>]
 let ``Nested self reference without rec is an error`` () =
-    let error = typeError "let outer x =\n  let inner n = if n = 0 then x else inner (n - 1)\n  inner 3\n"
+    let error = typeError "let outer x =\n  let inner n = n = 0 then x | inner (n - 1)\n  inner 3\n"
     Assert.Contains("undeclared symbol 'inner'", error)
 
 [<Fact>]
 let ``Nested functions get inferred types`` () =
     let source = """
 let outer (limit: i64) =
-  let rec isSmall n = if n = 0L then true else isSmall (n - 1L)
+  let rec isSmall n = n = 0L then true | isSmall (n - 1L)
   isSmall limit
 """
     let defs = compileOk source
@@ -228,8 +166,8 @@ let ``Nested recursive function passes captured variables on recursive calls`` (
     let source = """
 let outer (limit: u8) =
   let rec go acc n =
-    if n = limit then acc
-    else go (acc + n) (n + 1uy)
+    n = limit then acc
+    | go (acc + n) (n + 1uy)
   go 0uy 0uy
 """
     let defs = compileOk source
@@ -246,7 +184,7 @@ let outer (limit: u8) =
 let ``Nested mutual recursion shares captured variables`` () =
     let source = """
 let outer (x: i32) =
-  let rec ping n = if n = 0 then x else pong (n - 1)
+  let rec ping n = n = 0 then x | pong (n - 1)
   and pong n = ping n
   ping 3
 """

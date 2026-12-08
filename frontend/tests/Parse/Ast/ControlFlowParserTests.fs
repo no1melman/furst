@@ -42,92 +42,6 @@ let private parseError (source: string) =
     | Error e -> e
 
 [<Fact>]
-let ``Single-line if then else`` () =
-    Assert.Equal<string list>([ "(if (x < 0) then 1 else 2)" ], bodyOf "let f x =\n  if x < 0 then 1 else 2\n")
-
-[<Fact>]
-let ``Function with an inline body`` () =
-    Assert.Equal<string list>([ "(if (x < 0) then 0 else x)" ], bodyOf "let abs x = if x < 0 then 0 else x\n")
-
-[<Fact>]
-let ``Single-line elif chain nests in else`` () =
-    Assert.Equal<string list>(
-        [ "(if (n < 0) then 1 else (if (n = 0) then 2 else 3))" ],
-        bodyOf "let f n =\n  if n < 0 then 1 elif n = 0 then 2 else 3\n")
-
-[<Fact>]
-let ``If without else`` () =
-    Assert.Equal<string list>([ "(if c then (g 1))"; "0" ], bodyOf "let f c =\n  if c then g 1\n  0\n")
-
-[<Fact>]
-let ``Indented if elif else with four-space indentation`` () =
-    let source = """
-let classify n =
-    if n < 0 then
-        1
-    elif n = 0 then
-        2
-    else
-        3
-"""
-    Assert.Equal<string list>([ "(if (n < 0) then 1 else (if (n = 0) then 2 else 3))" ], bodyOf source)
-
-[<Fact>]
-let ``Indented branches hold several expressions`` () =
-    let source = """
-let f n =
-    if n > 0 then
-        let y = n * 2
-        y + 1
-    else
-        0
-"""
-    Assert.Equal<string list>([ "(if (n > 0) then let y = (n * 2); (y + 1) else 0)" ], bodyOf source)
-
-[<Fact>]
-let ``Inline then with else on the next row`` () =
-    Assert.Equal<string list>(
-        [ "(if c then 1 else (if d then 2 else 3))" ],
-        bodyOf "let f c d =\n  if c then 1\n  else if d then 2\n  else 3\n")
-
-[<Fact>]
-let ``Else if with indented branch`` () =
-    let source = """
-let f c d =
-    if c then 1
-    else if d then
-        2
-    else
-        3
-"""
-    Assert.Equal<string list>([ "(if c then 1 else (if d then 2 else 3))" ], bodyOf source)
-
-[<Fact>]
-let ``Nested if in a then branch`` () =
-    Assert.Equal<string list>(
-        [ "(if a then (if b then 1 else 2) else 3)" ],
-        bodyOf "let f a b =\n  if a then if b then 1 else 2 else 3\n")
-
-[<Fact>]
-let ``Parenthesised if as a function argument`` () =
-    Assert.Equal<string list>([ "(g (if c then 1 else 2) 3)" ], bodyOf "let f c =\n  g (if c then 1 else 2) 3\n")
-
-[<Fact>]
-let ``If as a let value`` () =
-    let source = """
-let f c =
-    let x = if c then 1 else 2
-    let y =
-        if c then
-            3
-        else
-            4
-    x + y
-"""
-    Assert.Equal<string list>(
-        [ "let x = (if c then 1 else 2)"; "let y = (if c then 3 else 4)"; "(x + y)" ], bodyOf source)
-
-[<Fact>]
 let ``Unit literal and unit argument`` () =
     Assert.Equal<string list>([ "(g ())"; "()" ], bodyOf "let f x =\n  g ()\n  ()\n")
 
@@ -142,8 +56,8 @@ let ``let rec marks the function recursive`` () =
 [<Fact>]
 let ``and joins the let rec group`` () =
     let source = """
-let rec isEven n = if n = 0 then true else isOdd (n - 1)
-and isOdd n = if n = 0 then false else isEven (n - 1)
+let rec isEven n = n = 0 then true | isOdd (n - 1)
+and isOdd n = n = 0 then false | isEven (n - 1)
 
 let other x = x
 """
@@ -155,7 +69,7 @@ let other x = x
 let ``and inside a function body`` () =
     let source = """
 let outer x =
-    let rec ping n = if n = 0 then x else pong (n - 1)
+    let rec ping n = n = 0 then x | pong (n - 1)
     and pong n = ping n
     ping 3
 """
@@ -175,13 +89,73 @@ let ``let rec on a value is an error`` () =
     Assert.Contains("only functions can be recursive", parseError "let rec x = 5\n")
 
 [<Fact>]
-let ``else without if is an error`` () =
-    Assert.Contains("'else' without a matching 'if'", parseError "let f x =\n  else 1\n")
+let ``then with a false branch`` () =
+    Assert.Equal<string list>([ "(if (x < 0) then 1 else 2)" ], bodyOf "let f x = x < 0 then 1 | 2\n")
 
 [<Fact>]
-let ``Second else is an error`` () =
-    Assert.Contains("already has an 'else' branch", parseError "let f c =\n  if c then 1 else 2\n  else 3\n")
+let ``then chain nests to the right`` () =
+    Assert.Equal<string list>(
+        [ "(if (n < 0) then -1 else (if (n = 0) then 0 else 1))" ],
+        bodyOf "let f n = n < 0 then -1 | n = 0 then 0 | 1\n")
 
 [<Fact>]
-let ``if without then is an error`` () =
-    Assert.Contains("Expected 'then'", parseError "let f c =\n  if c 1 else 2\n")
+let ``then has the lowest precedence`` () =
+    Assert.Equal<string list>([ "(if ((a + b) < c) then a else b)" ], bodyOf "let f a b c = a + b < c then a | b\n")
+
+[<Fact>]
+let ``then without a false branch`` () =
+    Assert.Equal<string list>([ "(if c then (g 1))"; "0" ], bodyOf "let f c =\n  c then g 1\n  0\n")
+
+[<Fact>]
+let ``then as a let value`` () =
+    Assert.Equal<string list>([ "let x = (if (a < b) then a else b)"; "x" ], bodyOf "let f a b =\n  let x = a < b then a | b\n  x\n")
+
+[<Fact>]
+let ``Parenthesised then as a function argument`` () =
+    Assert.Equal<string list>([ "(g (if c then 1 else 2))" ], bodyOf "let f c = g (c then 1 | 2)\n")
+
+[<Fact>]
+let ``Parenthesised then inside a then branch`` () =
+    Assert.Equal<string list>([ "(if a then (if b then 1 else 2) else 3)" ], bodyOf "let f a b = a then (b then 1 | 2) | 3\n")
+
+[<Fact>]
+let ``Bare then inside a then branch is an error`` () =
+    Assert.Contains("needs parentheses", parseError "let f a b = a then b then 1 | 2\n")
+
+[<Fact>]
+let ``then chain on continuation rows`` () =
+    Assert.Equal<string list>(
+        [ "(if (n < 0) then -1 else (if (n = 0) then 0 else 1))" ],
+        bodyOf "let f n =\n  n < 0 then -1\n  | n = 0 then 0\n  | 1\n")
+
+[<Fact>]
+let ``Row after a continuation is the next expression`` () =
+    Assert.Equal<string list>([ "(if c then (g 1) else (g 2))"; "0" ], bodyOf "let f c =\n  c then g 1\n  | g 2\n  0\n")
+
+[<Fact>]
+let ``let value continues onto a pipe row`` () =
+    Assert.Equal<string list>([ "let x = (if (a < b) then a else b)"; "x" ], bodyOf "let f a b =\n  let x = a < b then a\n  | b\n  x\n")
+
+[<Fact>]
+let ``Pipe row with an indented block is an error`` () =
+    Assert.Contains("can't be an indented block", parseError "let f c =\n  c then 1\n  |\n    2\n")
+
+[<Fact>]
+let ``Pipe row with nothing above is an error`` () =
+    Assert.Contains("must continue a 'then'", parseError "let f c =\n  | 1\n")
+
+[<Fact>]
+let ``Pipe row under an indented block is an error`` () =
+    Assert.Contains("row that has an indented block", parseError "let f c =\n  let x =\n    1\n  | 2\n")
+
+[<Fact>]
+let ``if is reserved and points at then`` () =
+    Assert.Contains("'if' is not Furst syntax; write `cond then a | b`", parseError "let f c =\n  let x = if c then 1 else 2\n  x\n")
+
+[<Fact>]
+let ``else after a then branch points at the pipe`` () =
+    Assert.Contains("'else' is not Furst syntax", parseError "let f x = x then 1 else 2\n")
+
+[<Fact>]
+let ``elif after a then branch points at the pipe`` () =
+    Assert.Contains("'elif' is not Furst syntax", parseError "let f x = x then 1 elif x then 2\n")

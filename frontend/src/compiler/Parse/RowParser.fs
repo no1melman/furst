@@ -206,7 +206,7 @@ and parseStructChain (row: Row) (state: ParseState) : Result<ExpressionNode * Pa
 and parseBody (bodyRows: Row list) (state: ParseState) : Result<ExpressionNode list * ParseState, CompileError> =
     parseRows bodyRows state
 
-/// Sibling rows: groups `if` rows with their `elif`/`else` rows and `let rec` rows with their `and` rows
+/// Sibling rows: groups `let rec` rows with their `and` rows
 and parseRows (rows: Row list) (state: ParseState) : Result<ExpressionNode list * ParseState, CompileError> =
     let rec loop (acc: ExpressionNode list) rows st =
         match rows with
@@ -217,74 +217,30 @@ and parseRows (rows: Row list) (state: ParseState) : Result<ExpressionNode list 
                 | Error e -> Error e
                 | Ok (node, rest', st') -> loop (node :: acc) rest' st'
             match r.Expressions with
-            | t :: afterIf when t.Token = IfKeyword ->
-                parseIfChain r t afterIf rest st |> next
-            | t :: _ when t.Token = ElseKeyword || t.Token = ElifKeyword ->
-                Error (rowError t (if t.Token = ElseKeyword then "'else' without a matching 'if'" else "'elif' without a matching 'if'"))
             | t :: _ when t.Token = AndKeyword ->
                 match acc with
                 | { Expr = FunctionDefinitionExpression (FunctionDefinition previous) } :: _ when previous.Recursion <> NonRecursive ->
                     parseLetOrFunc r st previous.Visibility |> Result.map (fun (node, st') -> node, rest, st') |> next
                 | _ -> Error (rowError t "'and' must follow a 'let rec' function")
             | _ -> parseRow r st |> Result.map (fun (node, st') -> node, rest, st') |> next
-    loop [] rows state
+    joinContinuations rows |> Result.bind (fun joined -> loop [] joined state)
 
 and private rowError (token: TokenWithMetadata) (message: string) : CompileError =
     { Message = message; Line = token.Line; Column = token.Column; Length = token.Length }
 
-/// `if`/`elif` row (tokens after the keyword) plus any following `elif`/`else` rows
-and private parseIfChain (row: Row) (keyword: TokenWithMetadata) (afterKeyword: TokenWithMetadata list) (following: Row list) (state: ParseState)
-    : Result<ExpressionNode * Row list * ParseState, CompileError> =
-    let rec attach (elseBody: ExpressionNode list) (node: ExpressionNode) : ExpressionNode option =
-        let extended = span node.Location (List.last elseBody).Location
-        match node.Expr with
-        | IfExpression ({ Else = [] } as ifExpr) -> Some (nodeAt extended (IfExpression { ifExpr with Else = elseBody }))
-        | IfExpression ({ Else = [ inner ] } as ifExpr) ->
-            attach elseBody inner |> Option.map (fun attached -> nodeAt extended (IfExpression { ifExpr with Else = [ attached ] }))
-        | _ -> None
-    let withElse (keyword: TokenWithMetadata) (node: ExpressionNode) (elseBody: ExpressionNode list, rest: Row list, st: ParseState) =
-        match attach elseBody node with
-        | Some attached -> Ok (attached, rest, st)
-        | None -> Error (rowError keyword "this 'if' already has an 'else' branch")
-    let header =
-        match row.Body with
-        | [] ->
-            match pIf keyword afterKeyword state with
-            | POk (expr, [], st) -> Ok (expr, st)
-            | POk (_, t :: _, _) -> Error (rowError t $"Unexpected {t.Token} in expression")
-            | PError e -> Error e
-        | body ->
-            match pIfCondition afterKeyword state with
-            | PError e -> Error e
-            | POk (_, t :: _, _) ->
-                Error (rowError t "a 'then' branch is either on the same line or an indented block, not both")
-            | POk (condition, [], st) ->
-                parseBody body st
-                |> Result.map (fun (thenBody, st') ->
-                    nodeAt (rowLocation row) (IfExpression { Condition = condition; Then = thenBody; Else = [] }), st')
-    match header with
-    | Error e -> Error e
-    | Ok (expr, st) ->
-        match following with
-        | r :: rest ->
-            match r.Expressions with
-            | t :: afterElif when t.Token = ElifKeyword ->
-                parseIfChain r t afterElif rest st
-                |> Result.bind (fun (elifExpr, rest', st') -> withElse t expr ([ elifExpr ], rest', st'))
-            | t :: i :: afterIf when t.Token = ElseKeyword && i.Token = IfKeyword ->
-                parseIfChain r i afterIf rest st
-                |> Result.bind (fun (elifExpr, rest', st') -> withElse t expr ([ elifExpr ], rest', st'))
-            | [ t ] when t.Token = ElseKeyword ->
-                match r.Body with
-                | [] -> Error (rowError t "Expected an expression after 'else'")
-                | body -> parseBody body st |> Result.bind (fun (elseBody, st') -> withElse t expr (elseBody, rest, st'))
-            | t :: inlineElse when t.Token = ElseKeyword ->
-                match r.Body, pExprComplete inlineElse st with
-                | _ :: _, _ -> Error (rowError t "an 'else' branch is either on the same line or an indented block, not both")
-                | [], PError e -> Error e
-                | [], POk (elseExpr, _, st') -> withElse t expr ([ elseExpr ], rest, st')
-            | _ -> Ok (expr, following, st)
-        | [] -> Ok (expr, [], st)
+/// A row starting with `|` continues the `then` chain on the row above: its tokens join that row
+and private joinContinuations (rows: Row list) : Result<Row list, CompileError> =
+    let step (acc: Result<Row list, CompileError>) (row: Row) =
+        match acc, row.Expressions with
+        | Error e, _ -> Error e
+        | Ok joined, t :: _ when t.Token = Pipe ->
+            match joined, row.Body with
+            | _, _ :: _ -> Error (rowError t "a '|' branch can't be an indented block; keep it on one row")
+            | [], [] -> Error (rowError t "a '|' row must continue a 'then' on the row above")
+            | above :: _, [] when not above.Body.IsEmpty -> Error (rowError t "a '|' row can't continue a row that has an indented block")
+            | above :: earlier, [] -> Ok ({ above with Expressions = above.Expressions @ row.Expressions } :: earlier)
+        | Ok joined, _ -> Ok (row :: joined)
+    rows |> List.fold step (Ok []) |> Result.map List.rev
 
 // --- Entry point ---
 

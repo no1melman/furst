@@ -32,10 +32,10 @@ let ``Wrong argument type points at the argument`` () =
     Assert.Contains("at line 5, column 7", e)
 
 [<Fact>]
-let ``If condition error points at the condition`` () =
-    let e = typeError "let f (a: i32) =\n  if a then 1 else 2\n"
-    Assert.Contains("'if' condition needs bool", e)
-    Assert.Contains("at line 2, column 6", e)
+let ``then condition error points at the condition`` () =
+    let e = typeError "let f (a: i32) =\n  a then 1 | 2\n"
+    Assert.Contains("'then' condition needs bool", e)
+    Assert.Contains("at line 2, column 3", e)
 
 [<Fact>]
 let ``Error in a nested function points inside it`` () =

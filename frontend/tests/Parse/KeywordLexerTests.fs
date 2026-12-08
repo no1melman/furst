@@ -115,7 +115,7 @@ let ``Unit type name lexes as a type`` () =
 
 [<Fact>]
 let ``Rows nest by relative indentation`` () =
-    let source = "let f x =\n    let y = x\n    if y then\n        1\n    else\n        2\n"
+    let source = "let f x =\n    let y = x\n    let g a =\n        1\n    let h b =\n        2\n"
     match rowsOf source with
     | [ fn ] ->
         Assert.Equal(3, fn.Body.Length)

@@ -145,7 +145,7 @@ let ``Captured lets pass through recursive calls and calls between nested functi
 let outer (n: i64) =
   let step = 3u
   let rec go acc i =
-    if i > n then acc else go (acc + step) (i + 1L)
+    i > n then acc | go (acc + step) (i + 1L)
   let twice v =
     go v 0L + go 0u 0L
   twice 1u
@@ -155,20 +155,6 @@ let outer (n: i64) =
     let go = functionNamed "outer$go" defs
     for args in go.Body |> List.collect (callsTo "outer$go") do
         Assert.Equal<Expression list>([ IdentifierExpression "n"; IdentifierExpression "step" ], args |> List.take 2 |> List.map _.Expr)
-
-[<Fact>]
-let ``Nested function captures a let bound in the same branch`` () =
-    let defs = lower """
-let outer (c: bool) =
-  if c then
-    let base = 10
-    let add y =
-      y + base
-    add 1
-  else
-    0
-"""
-    Assert.Equal<(string * TypeDefinitions) list>([ "base", I32; "y", I32 ], paramsOf (functionNamed "outer$add" defs))
 
 [<Fact>]
 let ``Let defined after a nested function is not captured`` () =

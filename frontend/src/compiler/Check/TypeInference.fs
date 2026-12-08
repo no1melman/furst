@@ -612,7 +612,7 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
         match infer structs env ifExpr.Condition with
         | Result.Error err -> Result.Error err
         | Ok (conditionType, conditionSubst) ->
-            match requireType TBool "'if' condition" conditionType |> withLocation ifExpr.Condition.Location with
+            match requireType TBool "'then' condition" conditionType |> withLocation ifExpr.Condition.Location with
             | Result.Error err -> Result.Error err
             | Ok boolSubst ->
                 let inferBranch (body: ExpressionNode list) (subst: Substitution) =
@@ -634,9 +634,9 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
                             let subst = composeSubst unifySubst elseSubst
                             Result.Ok (applySubst subst thenType', subst)
                         | Result.Error _ when ifExpr.Else.IsEmpty ->
-                            typeError $"'if' without 'else' must have a unit 'then' branch, got {formatType thenType'}" TUnit thenType'
+                            typeError $"'then' without a '|' branch must be unit, got {formatType thenType'}" TUnit thenType'
                         | Result.Error _ ->
-                            typeError $"'if' branches must have the same type, got {formatType thenType'} and {formatType elseType'}" thenType' elseType'
+                            typeError $"'then' branches must have the same type, got {formatType thenType'} and {formatType elseType'}" thenType' elseType'
 
     // Function definitions and structs are handled at top level, not here
     | FunctionDefinitionExpression _ -> Result.Ok (freshVar (), emptySubst)
