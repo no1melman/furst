@@ -27,6 +27,7 @@
     <Compile Include="Compile/CrossFileInferenceTests.fs" />
     <Compile Include="Compile/LetValueTests.fs" />
     <Compile Include="Compile/ConstantValueTests.fs" />
+    <Compile Include="Compile/IndentedRowTests.fs" />
     <Compile Include="Check/CoreExpressionInferenceTests.fs" />
     <Compile Include="Check/ControlFlowInferenceTests.fs" />
     <Compile Include="Check/ExpressionLocationTests.fs" />

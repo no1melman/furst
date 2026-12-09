@@ -18,9 +18,19 @@ let rec private rowLocation (row: Row) : SourceLocation =
 let runOnRow (parser: TParser<'a>) (row: Row) (state: ParseState) : ParseResult<'a> =
     parser row.Expressions state
 
+let private strayIndentedRow (row: Row) : TokenWithMetadata option =
+    match row.Expressions |> List.map _.Token with
+    | Mod :: _ | Let :: _ | Tokens.Private :: Let :: _ -> None
+    | _ -> row.Body |> List.tryPick (fun bodyRow -> List.tryHead bodyRow.Expressions)
+
 // --- Row-level dispatch ---
 
 let rec parseRow (row: Row) (state: ParseState) : Result<ExpressionNode * ParseState, CompileError> =
+    match strayIndentedRow row with
+    | Some token -> Error (rowError token "unexpected indented row; only `let` and `mod` rows open a block")
+    | None -> parseRowHead row state
+
+and private parseRowHead (row: Row) (state: ParseState) : Result<ExpressionNode * ParseState, CompileError> =
     let tokens = row.Expressions |> List.map _.Token
     let loc = rowLocation row
     match tokens with
