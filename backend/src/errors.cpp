@@ -31,6 +31,18 @@ struct ErrorFormatter {
         return "error: type mismatch in " + e.context + ": expected " + e.expected + ", got " +
                e.actual + location_suffix(e.line, e.col);
     }
+
+    std::string operator()(const UndefinedFunction& e) const {
+        return "error: undefined function " + e.name + location_suffix(e.line, e.col);
+    }
+
+    std::string operator()(const LinkError& e) const {
+        auto message = "error: link failed: " + e.detail;
+        if (!e.output.empty()) {
+            message += "\n" + e.output;
+        }
+        return message;
+    }
 };
 
 std::string format_error(const CompileError& error) {

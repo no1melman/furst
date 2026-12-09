@@ -11,10 +11,12 @@ let private convertType (context: string) (inferType: TypeInference.InferType) :
     | Error msg -> Error $"in '{context}': {msg}"
 
 /// Type map: function/binding name → (param types, return type)
-/// Body type map: function name → (local binding name → type)
+/// Body type map: function name → (name visible in its body → type), for captured variables
+/// Let types: each let binding's type, keyed by the binding's location
 type InferResult = {
     TypeMap: Map<string, TypeDefinitions list * TypeDefinitions>
     BodyTypes: Map<string, Map<string, TypeDefinitions>>
+    LetTypes: Map<SourceLocation, TypeDefinitions>
 }
 
 /// Convert local env to TypeDefinitions map, ignoring unconvertible entries
@@ -25,8 +27,10 @@ let private convertLocalEnv (fnName: string) (localEnv: TypeInference.TypeEnv) (
         | Error _ -> acc
         | Ok m ->
             // skip params and outer-scope names — only want body let bindings
-            if Set.contains name paramNames || Set.contains name outerNames then Ok m
-            else
+            match inferType with
+            | _ when Set.contains name paramNames || Set.contains name outerNames -> Ok m
+            | TypeInference.TFun (_ :: _, _) -> Ok m
+            | _ ->
                 match convertType fnName inferType with
                 | Ok td -> Ok (Map.add name td m)
                 | Error e -> Error e
@@ -43,79 +47,144 @@ type private FnInferInfo = {
 
 let [<Literal>] EntryPointName = "main"
 
+/// A function declared outside the nodes being lowered: in an earlier file, an earlier module group, or a dependency
+type External = {
+    Path: string list
+    Visibility: Visibility
+    Type: TypeInference.InferType
+}
+
+/// What lowering can see beyond its own nodes, oldest first
+type Known = {
+    Structs: LoweredStructDef list
+    Functions: External list
+    Opens: string list list
+}
+
+let noneKnown = { Structs = []; Functions = []; Opens = [] }
+
+/// A zero-parameter function is a top-level constant: its name has the value's type, as in `inferNode`
+let signatureType (paramTypes: TypeInference.InferType list) (returnType: TypeInference.InferType) =
+    match paramTypes with
+    | [] -> returnType
+    | _ -> TypeInference.TFun (paramTypes, returnType)
+
+let externalOf (fn: LoweredFunctionDef) : External option =
+    let (ModulePath parts) = fn.ModulePath
+    let paramTypes = fn.Parameters |> List.map (fun p -> TypeInference.fromTypeDefinition p.Type)
+    match fn.Name.Contains '$', TypeInference.fromTypeDefinition fn.ReturnType with
+    | false, Some returnType when paramTypes |> List.forall Option.isSome ->
+        Some { Path = parts @ [ fn.Name ]; Visibility = fn.Visibility; Type = signatureType (List.choose id paramTypes) returnType }
+    | _ -> None
+
+/// Externals by every name they can be called by here: fully qualified, or relative to this module or an open
+let private visibleExternals (ModulePath modulePath) (opens: string list list) (externals: External list) : TypeInference.TypeEnv =
+    let accessible external =
+        external.Visibility = Visibility.Public || List.take (external.Path.Length - 1) external.Path = modulePath
+    let relativeTo (path: string list) (prefix: string list) =
+        match prefix.Length < path.Length && List.take prefix.Length path = prefix with
+        | true -> Some (List.skip prefix.Length path)
+        | false -> None
+    externals
+    |> List.filter accessible
+    |> List.collect (fun external ->
+        external.Path :: List.choose (relativeTo external.Path) (modulePath :: opens)
+        |> List.map (fun name -> SymbolTable.qualifiedKey name, external.Type))
+    |> Map.ofList
+
+/// The entry point returns i32 and takes `args : unit` (ADR-0011 §5)
+let private entryPointSubst (details: FunctionDetails) (location: SourceLocation) (fnType: TypeInference.InferType)
+    : Result<TypeInference.Substitution, string> =
+    let error message expected actual =
+        let e : TypeInference.TypeError =
+            { Message = message; Expected = expected; Actual = actual; Location = Some location }
+        Error (TypeInference.formatTypeError e)
+    match fnType with
+    | TypeInference.TFun (paramTypes, returnType) ->
+        match returnType, paramTypes with
+        | (TypeInference.TVar _ | TypeInference.TCon "i32"), ([] | [ _ ]) ->
+            let argsSubst =
+                match paramTypes with
+                | [ argsType ] -> TypeInference.unify argsType TypeInference.tUnit
+                | _ -> Ok TypeInference.emptySubst
+            match argsSubst with
+            | Result.Error _ ->
+                error $"entry point '{details.Identifier}' takes `args : unit`, got {TypeInference.formatType paramTypes.Head}"
+                    TypeInference.tUnit paramTypes.Head
+            | Ok argsSubst ->
+                match TypeInference.unify (TypeInference.applySubst argsSubst returnType) TypeInference.tI32 with
+                | Ok returnSubst -> Ok (TypeInference.composeSubst returnSubst argsSubst)
+                | Result.Error _ -> Ok argsSubst
+        | (TypeInference.TVar _ | TypeInference.TCon "i32"), _ ->
+            error $"entry point '{details.Identifier}' takes a single `args` parameter" TypeInference.tUnit TypeInference.tUnit
+        | other, _ ->
+            error $"entry point '{details.Identifier}' must return i32" TypeInference.tI32 other
+    | _ -> Ok TypeInference.emptySubst
+
 /// Run type inference and build type maps.
 /// Two-phase: first infer all functions (keeping TVars), then convert to TypeDefinitions.
 /// This lets call sites constrain earlier functions' TVars before defaulting to i32.
-let inferTypes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<InferResult, string> =
+let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (externals: TypeInference.TypeEnv) (nodes: ExpressionNode list) : Result<InferResult, string> =
     TypeInference.resetVars ()
 
+    let nestedInfo (nested: TypeInference.NestedFunction) =
+        nested.Name,
+        { ParamTypes = nested.ParamTypes
+          ReturnType = nested.ReturnType
+          LocalEnv = nested.LocalEnv
+          ParamNames = Set.ofList nested.Parameters
+          OuterNames = Set.empty }
+
+    let isEntryPoint (details: FunctionDetails) = ctx.EntryPoint = Some details.Identifier
+
     // Phase 1: infer all function types, accumulating a global substitution
-    let phase1 =
-        nodes |> List.fold (fun acc node ->
+    let inferFunctions acc (group: ExpressionNode list) =
+        match acc with
+        | Error _ -> acc
+        | Ok (fnInfos, globalSubst, env) ->
+            let members = group |> List.choose (fun node -> functionDetailsOf node |> Option.map (fun details -> node, details))
+            // apply global substitution to env so call sites see solved types
+            let env' = env |> Map.map (fun _ t -> TypeInference.applySubst globalSubst t)
+            match TypeInference.inferGroup structs env' (members |> List.map (fun (_, details) -> details.Identifier, details)) |> TypeInference.withLocation group.Head.Location with
+            | Result.Error e ->
+                Error (TypeInference.formatTypeError e)
+            | Ok (inferred, groupSubst) ->
+                let nested = TypeInference.takeNestedFunctions () |> List.map nestedInfo
+                List.zip members inferred
+                |> List.fold (fun acc ((node, details), (fnType, localEnv)) ->
+                    match acc with
+                    | Error _ -> acc
+                    | Ok (fnInfos, subst, env) ->
+                        let entrySubst =
+                            if isEntryPoint details then entryPointSubst details node.Location (TypeInference.applySubst subst fnType)
+                            else Ok TypeInference.emptySubst
+                        match entrySubst with
+                        | Error e -> Error e
+                        | Ok entrySubst ->
+                            let subst' = TypeInference.composeSubst entrySubst subst
+                            let fnType = TypeInference.applySubst subst' fnType
+                            let localEnv = localEnv |> Map.map (fun _ t -> TypeInference.applySubst subst' t)
+                            match fnType with
+                            | TypeInference.TFun (paramTypes, returnType) ->
+                                let info = {
+                                    ParamTypes = paramTypes
+                                    ReturnType = returnType
+                                    LocalEnv = localEnv
+                                    ParamNames = details.Parameters |> List.map (fun p -> let (Word w) = p.Name in w) |> Set.ofList
+                                    OuterNames = env' |> Map.toSeq |> Seq.map fst |> Set.ofSeq
+                                }
+                                Ok ((details.Identifier, info) :: fnInfos, subst', Map.add details.Identifier fnType env)
+                            | _ -> Ok (fnInfos, subst', Map.add details.Identifier fnType env)
+                ) (Ok ((List.rev nested) @ fnInfos, TypeInference.composeSubst groupSubst globalSubst, env))
+
+    let inferNode acc (node: ExpressionNode) =
             match acc with
             | Error _ -> acc
             | Ok (fnInfos, globalSubst, env) ->
                 match node.Expr with
-                | FunctionDefinitionExpression funcDef ->
-                    let details = funcDetails funcDef
-                    // apply global substitution to env so call sites see solved types
-                    let env' = env |> Map.map (fun _ t -> TypeInference.applySubst globalSubst t)
-                    match TypeInference.inferFunction env' details with
-                    | Ok (fnType, substitution, localEnv) ->
-                        // entry point must return i32 (C runtime convention)
-                        let isEntryPoint = ctx.EntryPoint |> Option.map (fun ep -> ep = details.Identifier) |> Option.defaultValue false
-                        // entry point must return i32 — fail if body infers to incompatible type
-                        let entryPointError =
-                            if isEntryPoint then
-                                match fnType with
-                                | TypeInference.TFun (_, retType) ->
-                                    let applied = TypeInference.applySubst substitution retType
-                                    match applied with
-                                    | TypeInference.TVar _ | TypeInference.TInt -> None
-                                    | other ->
-                                        let e : TypeInference.TypeError =
-                                            { Message = $"entry point '{details.Identifier}' must return i32"
-                                              Expected = TypeInference.TInt
-                                              Actual = other
-                                              Location = Some node.Location }
-                                        Some (TypeInference.formatTypeError e)
-                                | _ -> None
-                            else None
-                        match entryPointError with
-                        | Some msg -> Error msg
-                        | None ->
-                        let substitution =
-                            if isEntryPoint then
-                                match fnType with
-                                | TypeInference.TFun (_, retType) ->
-                                    match TypeInference.unify retType TypeInference.TInt with
-                                    | Ok mainSubst -> TypeInference.composeSubst mainSubst substitution
-                                    | Result.Error _ -> substitution
-                                | _ -> substitution
-                            else substitution
-                        let fnType = if isEntryPoint then TypeInference.applySubst substitution fnType else fnType
-                        let localEnv = if isEntryPoint then localEnv |> Map.map (fun _ t -> TypeInference.applySubst substitution t) else localEnv
-                        let globalSubst' = TypeInference.composeSubst substitution globalSubst
-                        let env'' = Map.add details.Identifier fnType env
-                        match fnType with
-                        | TypeInference.TFun (paramTypes, returnType) ->
-                            let paramNames = details.Parameters |> List.map (fun p -> let (Word w) = p.Name in w) |> Set.ofList
-                            let outerNames = env |> Map.toSeq |> Seq.map fst |> Set.ofSeq
-                            let info = {
-                                ParamTypes = paramTypes
-                                ReturnType = returnType
-                                LocalEnv = localEnv
-                                ParamNames = paramNames
-                                OuterNames = outerNames
-                            }
-                            Ok ((details.Identifier, info) :: fnInfos, globalSubst', env'')
-                        | _ -> Ok (fnInfos, globalSubst', env'')
-                    | Result.Error e ->
-                        let e' = { e with TypeInference.TypeError.Location = Some node.Location }
-                        Error (TypeInference.formatTypeError e')
                 | LetBindingExpression letBinding ->
                     let env' = env |> Map.map (fun _ t -> TypeInference.applySubst globalSubst t)
-                    match TypeInference.infer env' letBinding.Value with
+                    match TypeInference.infer structs env' node with
                     | Ok (inferredType, subst) ->
                         let globalSubst' = TypeInference.composeSubst subst globalSubst
                         let env'' = Map.add letBinding.Name inferredType env
@@ -127,15 +196,46 @@ let inferTypes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<Infer
                             OuterNames = Set.empty
                         }
                         Ok ((letBinding.Name, info) :: fnInfos, globalSubst', env'')
-                    | Result.Error e ->
-                        let e' = { e with TypeInference.TypeError.Location = Some node.Location }
-                        Error (TypeInference.formatTypeError e')
+                    | Result.Error e -> Error (TypeInference.formatTypeError e)
                 | _ -> Ok (fnInfos, globalSubst, env)
-        ) (Ok ([], TypeInference.emptySubst, Map.empty))
+
+    let deferredChecks = ResizeArray<TypeInference.DeferredConstraint>()
+    let phase1 =
+        nodes
+        |> groupRecursive functionDetailsOf
+        |> List.fold (fun acc group ->
+            let result =
+                match group with
+                | [ node ] when (functionDetailsOf node).IsNone -> inferNode acc node
+                | _ -> inferFunctions acc group
+            deferredChecks.AddRange(TypeInference.takeDeferred ())
+            result
+        ) (Ok ([], TypeInference.emptySubst, externals))
+
+    let boundLets = TypeInference.takeLetTypes ()
+    let letTypes (globalSubst: TypeInference.Substitution) =
+        boundLets |> List.fold (fun acc (location, inferType) ->
+            match acc with
+            | Error _ -> acc
+            | Ok types ->
+                TypeInference.applySubst globalSubst inferType
+                |> convertType "let binding"
+                |> Result.map (fun typeDef -> Map.add location typeDef types)
+        ) (Ok Map.empty)
+
+    let deferredError (globalSubst: TypeInference.Substitution) =
+        deferredChecks
+        |> Seq.tryPick (fun deferred ->
+            match TypeInference.checkDeferred globalSubst deferred with
+            | Ok () -> None
+            | Error e -> Some (TypeInference.formatTypeError e))
 
     match phase1 with
     | Error e -> Error e
     | Ok (fnInfos, globalSubst, _) ->
+        match deferredError globalSubst with
+        | Some e -> Error e
+        | None ->
         // Phase 2: apply global substitution and convert to TypeDefinitions
         let fnInfos = List.rev fnInfos
         fnInfos |> List.fold (fun acc (name, info) ->
@@ -164,20 +264,17 @@ let inferTypes (ctx: CompileContext) (nodes: ExpressionNode list) : Result<Infer
                                     BodyTypes = Map.add name bodyTypes result.BodyTypes
                             }
                             Ok result'
-        ) (Ok { TypeMap = Map.empty; BodyTypes = Map.empty })
+        ) (letTypes globalSubst |> Result.map (fun lets -> { TypeMap = Map.empty; BodyTypes = Map.empty; LetTypes = lets }))
 
-/// Update let binding types in expression bodies using body type map
-let rec private applyBodyTypes (bodyTypes: Map<string, TypeDefinitions>) (expr: Expression) : Expression =
-    match expr with
-    | LetBindingExpression lb ->
-        let newType = Map.tryFind lb.Name bodyTypes |> Option.defaultValue lb.Type
-        LetBindingExpression { lb with Type = newType; Value = applyBodyTypes bodyTypes lb.Value }
-    | OperatorExpression op ->
-        OperatorExpression { op with Left = applyBodyTypes bodyTypes op.Left; Right = applyBodyTypes bodyTypes op.Right }
-    | FunctionCallExpression call ->
-        FunctionCallExpression { call with Arguments = call.Arguments |> List.map (applyBodyTypes bodyTypes) }
-    | NegateExpression inner -> NegateExpression (applyBodyTypes bodyTypes inner)
-    | _ -> expr
+/// Set each let binding's type from its own inferred type
+let rec private applyLetTypes (letTypes: Map<SourceLocation, TypeDefinitions>) (node: ExpressionNode) : ExpressionNode =
+    let expr =
+        match node.Expr with
+        | LetBindingExpression lb ->
+            let newType = Map.tryFind node.Location letTypes |> Option.defaultValue lb.Type
+            LetBindingExpression { lb with Type = newType; Value = applyLetTypes letTypes lb.Value }
+        | other -> mapChildren (applyLetTypes letTypes) other
+    { node with Expr = expr }
 
 /// Apply inferred types to a list of lowered definitions.
 /// Replaces Inferred parameter and return types with concrete types from the type map.
@@ -188,27 +285,57 @@ let private applyInferredTypes (result: InferResult) (defs: TopLevelDef list) : 
         | TopFunction functionDef ->
             match Map.tryFind functionDef.Name result.TypeMap with
             | Some (paramTypes, returnType) ->
-                let updatedParams =
-                    if paramTypes.Length = functionDef.Parameters.Length then
-                        List.zip functionDef.Parameters paramTypes
-                        |> List.map (fun (param, inferredType) -> { param with Type = inferredType })
-                    else functionDef.Parameters
                 let bodyTypes = Map.tryFind functionDef.Name result.BodyTypes |> Option.defaultValue Map.empty
-                let updatedBody = functionDef.Body |> List.map (applyBodyTypes bodyTypes)
+                // lambda-lifted functions take their captured variables first
+                let capturedCount = functionDef.Parameters.Length - paramTypes.Length
+                let updatedParams =
+                    if capturedCount < 0 then functionDef.Parameters
+                    else
+                        functionDef.Parameters
+                        |> List.mapi (fun index param ->
+                            if index < capturedCount then
+                                { param with Type = Map.tryFind param.Name bodyTypes |> Option.defaultValue param.Type }
+                            else { param with Type = paramTypes[index - capturedCount] })
+                let updatedBody = functionDef.Body |> List.map (applyLetTypes result.LetTypes)
                 TopFunction { functionDef with ReturnType = returnType; Parameters = updatedParams; Body = updatedBody }
             | None -> def
         | TopStruct _ | TopOpen _ -> def
     )
 
-/// Full lowering pipeline: Check -> Lower -> Apply types
-let lower (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
-    match inferTypes ctx nodes with
+let private toStructDecl (structDef: LoweredStructDef) : StructResolver.StructDecl =
+    let (ModulePath parts) = structDef.ModulePath
+    { FullName = SymbolTable.qualifiedKey (parts @ [ structDef.Name ]); Fields = structDef.Fields }
+
+let private toStructInfo (decl: StructResolver.StructDecl) : TypeInference.StructInfo =
+    let fields =
+        decl.Fields
+        |> List.map (fun (name, typeDef) ->
+            name, TypeInference.fromTypeDefinition typeDef |> Option.defaultValue (TypeInference.freshVar ()))
+    { Name = decl.FullName; Fields = fields }
+
+/// Full lowering pipeline: Resolve structs -> Check -> Lower -> Apply types.
+let lowerWith (known: Known) (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
+    let knownStructs = known.Structs |> List.rev |> List.map toStructDecl
+    let opens = known.Opens @ (nodes |> List.choose (fun node -> match node.Expr with OpenDeclaration parts -> Some parts | _ -> None))
+    let externals = visibleExternals ctx.ModulePath opens known.Functions
+    let knownValues =
+        externals
+        |> Map.filter (fun _ externalType -> match externalType with TypeInference.TFun _ -> false | _ -> true)
+        |> Map.keys
+        |> Set.ofSeq
+    match StructResolver.resolveNodes knownStructs knownValues ctx.ModulePath nodes with
     | Error e -> Error e
-    | Ok result ->
-        nodes
-        |> LambdaLifting.liftLambdas ctx.ModulePath
-        |> applyInferredTypes result
-        |> Ok
+    | Ok (nodes, structs) ->
+        match inferTypes ctx (structs |> List.map toStructInfo) externals nodes with
+        | Error e -> Error e
+        | Ok result ->
+            nodes
+            |> LambdaLifting.liftLambdas ctx.ModulePath
+            |> applyInferredTypes result
+            |> Ok
+
+let lower (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
+    lowerWith noneKnown ctx nodes
 
 /// Build symbol table from lowered defs, check for duplicates
 let buildSymbolTable (defs: TopLevelDef list) : Result<SymbolTable.SymbolTable, string> =
@@ -229,26 +356,30 @@ let buildSymbolTable (defs: TopLevelDef list) : Result<SymbolTable.SymbolTable, 
                 Ok (SymbolTable.addOpen openParts table)
     ) (Ok SymbolTable.empty)
 
-/// Collect all referenced identifiers from an expression tree
-let rec private collectRefs (expr: Expression) : Set<string> =
-    match expr with
-    | IdentifierExpression name -> Set.singleton name
-    | FunctionCallExpression call ->
-        let argRefs = call.Arguments |> List.map collectRefs |> Set.unionMany
-        Set.add call.FunctionName argRefs
-    | OperatorExpression op ->
-        Set.union (collectRefs op.Left) (collectRefs op.Right)
-    | LetBindingExpression lb ->
-        collectRefs lb.Value
-    | _ -> Set.empty
-
 /// Collect all let-bound names from a function body
-let private collectLetBindings (exprs: Expression list) : Set<string> =
-    exprs |> List.choose (fun expr ->
-        match expr with
+let private collectLetBindings (body: ExpressionNode list) : Set<string> =
+    body |> List.choose (fun node ->
+        match node.Expr with
         | LetBindingExpression lb -> Some lb.Name
         | _ -> None)
     |> Set.ofList
+
+/// Referenced identifiers and function names in an expression tree, with where they're used
+let rec private collectRefs (node: ExpressionNode) : (string * SourceLocation) list =
+    match node.Expr with
+    | IdentifierExpression name -> [ name, node.Location ]
+    | FunctionCallExpression call -> (call.FunctionName, node.Location) :: List.collect collectRefs call.Arguments
+    | IfExpression ifExpr ->
+        let branchRefs (body: ExpressionNode list) =
+            let locals = collectLetBindings body
+            body |> List.collect collectRefs |> List.filter (fun (name, _) -> not (Set.contains name locals))
+        collectRefs ifExpr.Condition @ branchRefs ifExpr.Then @ branchRefs ifExpr.Else
+    | expr -> children expr |> List.collect collectRefs
+
+let private formatLocation (location: SourceLocation) =
+    let (Line line) = location.StartLine
+    let (Column col) = location.StartCol
+    $"line {line}, column {col}"
 
 /// Check for forward references: each def's body can only reference symbols declared before it.
 /// Accepts an initial symbol table (e.g. pre-seeded with dependency symbols).
@@ -258,25 +389,27 @@ let checkForwardReferences (initialTable: SymbolTable.SymbolTable) (defs: TopLev
         match state with
         | Result.Error _ -> state
         | Ok table ->
-            // check body refs against current table (only prior defs)
             match def with
             | TopFunction fn ->
                 let paramNames = fn.Parameters |> List.map (fun p -> p.Name) |> Set.ofList
-                let letBindings = collectLetBindings fn.Body
-                let bodyRefs = fn.Body |> List.map collectRefs |> Set.unionMany
-                // exclude self-params, let-bound locals, and the function's own name
-                let externalRefs = bodyRefs - paramNames - letBindings |> Set.remove fn.Name
+                let locals = Set.unionMany [ paramNames; collectLetBindings fn.Body; Set.ofList fn.RecursiveGroup ]
                 let (ModulePath parts) = fn.ModulePath
                 // same-module symbols are reachable by short name
                 let tableWithModScope = SymbolTable.addOpen parts table
+                let resolves name = SymbolTable.resolveSymbolFrom parts name tableWithModScope |> Option.isSome
+                let isBuiltin name = name = IgnoreFunction && not (resolves name)
                 let forwardRef =
-                    externalRefs |> Set.toList |> List.tryFind (fun name ->
-                        SymbolTable.resolveSymbolFrom parts name tableWithModScope |> Option.isNone)
+                    fn.Body
+                    |> List.collect collectRefs
+                    |> List.tryFind (fun (name, _) -> not (Set.contains name locals || isBuiltin name || resolves name))
                 match forwardRef with
-                | Some name ->
-                    let (Line line) = fn.Location.StartLine
-                    let (Column col) = fn.Location.StartCol
-                    Result.Error $"forward reference to undeclared symbol '{name}' in '{fn.Name}' at line {line}, column {col}"
+                | Some (name, location) ->
+                    let ownName = fn.Name.Split('$') |> Array.last
+                    match name = ownName with
+                    | true ->
+                        Result.Error $"undeclared symbol '{name}' in '{fn.Name}' at {formatLocation location}: a function can only refer to itself when defined with 'let rec'"
+                    | false ->
+                        Result.Error $"forward reference to undeclared symbol '{name}' in '{fn.Name}' at {formatLocation location}"
                 | None ->
                     let fullPath = parts @ [fn.Name]
                     SymbolTable.addSymbol fullPath fn.Visibility fn.Parameters.Length table
@@ -290,30 +423,43 @@ let checkForwardReferences (initialTable: SymbolTable.SymbolTable) (defs: TopLev
 
 /// Resolve qualified names in lowered function bodies using symbol table + opens
 let resolveNames (symTable: SymbolTable.SymbolTable) (defs: TopLevelDef list) : TopLevelDef list =
-    let resolveExprFrom (callerMod: string list) =
-        let rec resolveExpr (expr: Expression) : Expression =
-            match expr with
-            | FunctionCallExpression call ->
-                let resolvedName =
-                    match SymbolTable.resolveSymbolFrom callerMod call.FunctionName symTable with
-                    | Some info -> SymbolTable.qualifiedKey info.FullPath
-                    | None -> call.FunctionName
-                FunctionCallExpression { call with FunctionName = resolvedName; Arguments = call.Arguments |> List.map resolveExpr }
-            | IdentifierExpression name ->
-                match SymbolTable.resolveSymbolFrom callerMod name symTable with
-                | Some info -> IdentifierExpression (SymbolTable.qualifiedKey info.FullPath)
-                | None -> expr
-            | OperatorExpression op ->
-                OperatorExpression { op with Left = resolveExpr op.Left; Right = resolveExpr op.Right }
-            | LetBindingExpression lb ->
-                LetBindingExpression { lb with Value = resolveExpr lb.Value }
-            | _ -> expr
-        resolveExpr
+    let resolveFrom (callerMod: string list) =
+        let qualified name =
+            SymbolTable.resolveSymbolFrom callerMod name symTable
+            |> Option.map (fun info -> SymbolTable.qualifiedKey info.FullPath)
+        let rec resolve (node: ExpressionNode) : ExpressionNode =
+            let expr =
+                match node.Expr with
+                | FunctionCallExpression call ->
+                    FunctionCallExpression {
+                        FunctionName = qualified call.FunctionName |> Option.defaultValue call.FunctionName
+                        Arguments = List.map resolve call.Arguments }
+                | IdentifierExpression name ->
+                    qualified name |> Option.map IdentifierExpression |> Option.defaultValue node.Expr
+                | other -> mapChildren resolve other
+            { node with Expr = expr }
+        resolve
 
     defs |> List.map (fun def ->
         match def with
         | TopFunction fn ->
             let (ModulePath parts) = fn.ModulePath
-            TopFunction { fn with Body = fn.Body |> List.map (resolveExprFrom parts) }
+            TopFunction { fn with Body = fn.Body |> List.map (resolveFrom parts) }
         | other -> other
     )
+
+let rec private unshadowNode (shadowed: Set<string>) (node: ExpressionNode) : ExpressionNode =
+    let recurse = unshadowNode shadowed
+    let expr =
+        match node.Expr with
+        | ConversionExpression (target, arg) when Set.contains (typeName target) shadowed ->
+            FunctionCallExpression { FunctionName = typeName target; Arguments = [ recurse arg ] }
+        | other -> mapChildren recurse other
+    { node with Expr = expr }
+
+/// A user definition named like a primitive type (e.g. `let double x = ...`) shadows the
+/// built-in conversion, as in F#. Turns the parser's conversion back into a call for those names.
+let unshadowConversions (shadowed: Set<string>) (nodes: ExpressionNode list) : ExpressionNode list =
+    match shadowed.IsEmpty with
+    | true -> nodes
+    | false -> nodes |> List.map (unshadowNode shadowed)

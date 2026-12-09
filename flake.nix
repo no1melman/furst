@@ -36,9 +36,41 @@
           clang-tools
           ccache
         ]);
+        version = pkgs.lib.fileContents ./VERSION;
+
+        furstc = pkgs.callPackage ./nix/furstc.nix {
+          inherit (pkgs.llvmPackages_20) stdenv;
+          inherit llvm version;
+          src = self;
+        };
+
+        furst = pkgs.callPackage ./nix/furst.nix {
+          inherit furstc version;
+          src = self;
+        };
+
+        tree-sitter-furst = pkgs.callPackage ./nix/tree-sitter-furst.nix {
+          inherit version;
+          src = self;
+        };
+
+        furst-nvim = pkgs.callPackage ./nix/furst-nvim.nix {
+          inherit tree-sitter-furst version;
+          src = self;
+        };
       in
       {
+        packages = {
+          inherit furstc furst tree-sitter-furst furst-nvim;
+          default = furst;
+        };
+
         devShells = {
+          treesitter = pkgs.mkShell {
+            name = "furst-treesitter";
+            packages = [ pkgs.tree-sitter pkgs.nodejs clang ];
+          };
+
           frontend = pkgs.mkShell {
             name = "furst-frontend";
             packages = frontendPkgs;
@@ -62,7 +94,7 @@
               }
 
               build() { cmake --build build "$@"; }
-              test()  { ctest --test-dir build --output-on-failure "$@"; }
+              test()  { "$(git rev-parse --show-toplevel)/dev.sh" ensure-fixtures && ctest --test-dir build --output-on-failure "$@"; }
               fmt()   { cmake --build build --target format; }
               lint()  { cmake --build build --target lint; }
               clean() { rm -rf build; }
@@ -83,7 +115,7 @@
               echo "    configure release      -DCMAKE_BUILD_TYPE=Release"
               echo "    configure asan         Debug + AddressSanitizer + UBSan"
               echo "  build [args]       build all targets       (build --target furst_backend)"
-              echo "  test [args]        run tests               (test -R Smoke)"
+              echo "  test [args]        run tests, regenerating missing/stale fixtures (test -R Smoke)"
               echo "  fmt                clang-format all src"
               echo "  lint               clang-tidy all src"
               echo "  clean              rm -rf build"
@@ -114,6 +146,7 @@
                 cd "''${root}/backend"
                 cmake -B build -G Ninja && cmake --build build
                 cp build/furstc "''${root}/build/furstc"
+                cp build/libfurst_rt.a "''${root}/build/libfurst_rt.a"
                 cd "''${root}"
 
                 echo "==> Publishing furstp..."
@@ -142,5 +175,13 @@
             '';
           };
         };
-      });
+      }) // {
+        templates.default = {
+          path = ./nix/template;
+          description = "A Furst project with a devshell providing the furst CLI";
+          welcomeText = ''
+            Run `nix develop` (or `direnv allow`), then `furst new -n <name>` and `furst run` inside it.
+          '';
+        };
+      };
 }

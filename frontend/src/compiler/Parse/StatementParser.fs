@@ -43,8 +43,8 @@ let pParams : TParser<ParameterExpression list> =
     many pParam
 
 /// Parse a let binding value (tokens after `=`)
-let pLetBinding (name: string) : TParser<Expression> =
-    expect Assignment >>. pExpr
+let pLetBinding (name: string) : TParser<ExpressionNode> =
+    expect Assignment >>. pExprComplete
 
 /// lib declaration: lib Name or lib Qualified.Name
 let pLibDecl : TParser<string list> =

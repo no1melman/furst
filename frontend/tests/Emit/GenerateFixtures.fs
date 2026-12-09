@@ -11,7 +11,7 @@ open Lowered
 let private fixtureDir =
     Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", "backend", "tests", "fixtures")
 
-let private lowerWithPath (modPath: string list) (source: string) =
+let private lowerInContext (ctx: Types.CompileContext) (source: string) =
     let fileName = "test.fu"
     match Lexer.tokenise fileName source with
     | Error e -> failwith $"Parse error: {e}"
@@ -20,10 +20,12 @@ let private lowerWithPath (modPath: string list) (source: string) =
             match RowParser.parseFile rows emptyState with
             | Error e -> failwith $"AST error: {e.Message}"
             | Ok (nodes, _) -> nodes
-        let ctx: Types.CompileContext = { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath modPath }
         match Pipeline.lower ctx nodes with
         | Ok defs -> defs
         | Error e -> failwith $"Type error: {e}"
+
+let private lowerWithPath (modPath: string list) (source: string) =
+    lowerInContext { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath modPath } source
 
 let private lower (source: string) = lowerWithPath [] source
 
@@ -116,8 +118,8 @@ let compute a =
     y + 2
   step1 a
 
-let main n =
-  compute n
+let main args =
+  compute 7
 """
 
 [<Fact>]
@@ -146,3 +148,311 @@ let add x y =
 private let helper x =
   x + 1
 """
+
+[<Fact>]
+let ``Generate fixture: bool_literal`` () =
+    writeFixture "bool_literal" """
+let yes =
+  true
+
+let no =
+  false
+"""
+
+[<Fact>]
+let ``Generate fixture: compare_ops`` () =
+    writeFixture "compare_ops" """
+let lessSigned (a: i32) (b: i32) =
+  a < b
+
+let lessUnsigned (a: u32) (b: u32) =
+  a < b
+
+let lessFloat (a: double) (b: double) =
+  a < b
+
+let atLeastByte (a: u8) (b: u8) =
+  a >= b
+
+let same (a: i64) (b: i64) =
+  a = b
+
+let differ (a: char) (b: char) =
+  a <> b
+"""
+
+[<Fact>]
+let ``Generate fixture: logical_ops`` () =
+    writeFixture "logical_ops" """
+let both (a: bool) (b: bool) =
+  a && b
+
+let either (a: bool) (b: bool) =
+  a || b
+
+let negate (a: bool) =
+  not a
+"""
+
+[<Fact>]
+let ``Generate fixture: div_ops`` () =
+    writeFixture "div_ops" """
+let divSigned (a: i32) (b: i32) =
+  a / b
+
+let remSigned (a: i64) (b: i64) =
+  a % b
+
+let divUnsigned (a: u16) (b: u16) =
+  a / b
+
+let remUnsigned (a: u64) (b: u64) =
+  a % b
+
+let divFloat (a: double) (b: double) =
+  a / b
+"""
+
+[<Fact>]
+let ``Generate fixture: int_widths`` () =
+    writeFixture "int_widths" """
+let byte =
+  200uy
+
+let signedByte =
+  -128y
+
+let short =
+  -300s
+
+let ushort =
+  65535us
+
+let word =
+  4000000000u
+
+let long =
+  9000000000L
+
+let ulong =
+  18446744073709551615UL
+
+let single =
+  1.5f
+
+let hex =
+  0xFFFF_FFFF
+
+let bin =
+  0b1010_0101uy
+"""
+
+[<Fact>]
+let ``Generate fixture: bitwise_ops`` () =
+    writeFixture "bitwise_ops" """
+let mask (a: u8) (b: u8) =
+  a &&& b
+
+let combine (a: i32) (b: i32) =
+  a ||| b
+
+let flip (a: i16) (b: i16) =
+  a ^^^ b
+
+let invert (a: u32) =
+  ~~~a
+
+let shiftLeft (a: u8) (n: u8) =
+  a <<< n
+
+let shiftUnsigned (a: u8) (n: u8) =
+  a >>> n
+
+let shiftSigned (a: i8) (n: i8) =
+  a >>> n
+"""
+
+[<Fact>]
+let ``Generate fixture: conversions`` () =
+    writeFixture "conversions" """
+let narrow (a: i32) =
+  u8 a
+
+let widenSigned (a: i8) =
+  i64 a
+
+let widenUnsigned (a: u8) =
+  i64 a
+
+let toDouble (a: i32) =
+  double a
+
+let unsignedToFloat (a: u32) =
+  float a
+
+let toSigned (a: double) =
+  i32 a
+
+let toUnsigned (a: double) =
+  u16 a
+
+let widenFloat (a: float) =
+  double a
+
+let fromBool (a: bool) =
+  i32 a
+
+let fromChar (a: char) =
+  u8 a
+
+let toChar (a: i32) =
+  char a
+"""
+
+[<Fact>]
+let ``Generate fixture: char_literal`` () =
+    writeFixture "char_literal" """
+let letter =
+  'a'
+
+let emoji =
+  '\u{1F600}'
+
+let newline =
+  '\n'
+"""
+
+[<Fact>]
+let ``Generate fixture: core_expr_run`` () =
+    writeFixture "core_expr_run" """
+let isSmall (x: u8) =
+  x < 10uy
+
+let main args =
+  let mask = (0xFFuy >>> 4uy) &&& 0x0Fuy
+  let ok = isSmall 5uy && not (isSmall 200uy) || 1 / 0 = 3
+  i32 mask + i32 ok + i32 (85u / 2u) + i32 (-7 % 3) + i32 (i8 200.0)
+"""
+
+[<Fact>]
+let ``Generate fixture: div_by_zero`` () =
+    writeFixture "div_by_zero" """
+let div a b =
+  a / b
+
+let main args =
+  div 7 0
+"""
+
+[<Fact>]
+let ``Generate fixture: struct_basic`` () =
+    writeFixture "struct_basic" """
+struct Point {
+  x: i32
+  y: i32
+}
+
+let make (a: i32) (b: i32) : Point =
+  Point { x = a; y = b }
+
+let sum (p: Point) =
+  p.x + p.y
+
+let main args =
+  let p = make 20 22
+  sum p
+"""
+
+[<Fact>]
+let ``Generate fixture: struct_nested`` () =
+    writeFixture "struct_nested" """
+struct Point {
+  x: i32
+  y: i32
+}
+
+struct Segment {
+  start: Point
+  finish: Point
+}
+
+let main args =
+  let s = Segment {
+    start = Point { x = 1; y = 2 }
+    finish = Point {
+      x = 30
+      y = 9
+    }
+  }
+  s.start.y + s.finish.x + s.finish.y
+"""
+
+[<Fact>]
+let ``Generate fixture: struct_module`` () =
+    writeFixtureWithPath "struct_module" ["Geo"] """
+struct Point {
+  x: i32
+  y: i32
+}
+
+let origin (n: i32) =
+  Point { x = n; y = n }
+
+let getY (p: Point) =
+  p.y
+"""
+
+[<Fact>]
+let ``Generate fixture: if_else`` () =
+    writeFixture "if_else" """
+let pick (c: bool) (a: i32) (b: i32) =
+  let r = c then a | b
+  r
+
+let choose (c: bool) =
+  c then 1 | 2
+"""
+
+[<Fact>]
+let ``Generate fixture: tail_loop`` () =
+    writeFixture "tail_loop" """
+let rec sumTo (acc: i32) (n: i32) =
+  let next = acc + n
+  n = 0 then acc | sumTo next (n - 1)
+"""
+
+[<Fact>]
+let ``Generate fixture: mutual_recursion`` () =
+    writeFixture "mutual_recursion" """
+let rec isEven (n: i32) = n = 0 then true | isOdd (n - 1)
+and isOdd (n: i32) = n = 0 then false | isEven (n - 1)
+"""
+
+[<Fact>]
+let ``Generate fixture: unit_function`` () =
+    writeFixture "unit_function" """
+let noop (x: i32) =
+  ()
+
+let twice (x: i32) =
+  noop x
+  noop x
+
+let main args =
+  twice 1
+  ignore 5
+  0
+"""
+
+[<Fact>]
+let ``Generate fixture: library_main`` () =
+    Directory.CreateDirectory(fixtureDir) |> ignore
+    let ctx: Types.CompileContext = { ProjectType = Types.Library; EntryPoint = None; ModulePath = Types.ModulePath [ "Lib" ] }
+    let defs = lowerInContext ctx """
+let main (x: i32) =
+  x + 1
+
+let run (x: i32) =
+  main x
+"""
+    FsoWriter.writeFso (Path.Combine(fixtureDir, "library_main.fso")) "library_main.fu" defs

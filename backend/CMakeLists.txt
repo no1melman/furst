@@ -53,6 +53,10 @@ set(PROTO_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../proto")
 protobuf_generate_cpp(PROTO_SRCS PROTO_HDRS "${PROTO_SRC_DIR}/furst_ast.proto")
 set_source_files_properties(${PROTO_SRCS} PROPERTIES COMPILE_FLAGS "-Wno-error")
 
+# --- Runtime (libfurst_rt.a, linked into every Furst executable) ---
+set(ROOT_BUILD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../build")
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../runtime runtime)
+
 # --- Backend library (shared between exe and tests) ---
 add_library(furst_backend STATIC
     src/backend.cpp
@@ -71,6 +75,13 @@ target_link_libraries(furst_backend PUBLIC
     absl::strings
     ${LLVM_LIBS}
 )
+add_dependencies(furst_backend furst_rt)
+set(FURST_RT_INSTALL_PATH "" CACHE FILEPATH "Where furstc looks for libfurst_rt.a when it isn't next to furstc (packaging)")
+if(FURST_RT_INSTALL_PATH)
+    target_compile_definitions(furst_backend PRIVATE FURST_RT_FALLBACK_PATH="${FURST_RT_INSTALL_PATH}")
+else()
+    target_compile_definitions(furst_backend PRIVATE FURST_RT_FALLBACK_PATH="$<TARGET_FILE:furst_rt>")
+endif()
 
 # --- Backend CLI binary ---
 add_executable(furstc
@@ -80,7 +91,6 @@ target_link_libraries(furstc PRIVATE furst_backend)
 target_compile_definitions(furstc PRIVATE FURST_VERSION="${FURST_VERSION}")
 
 # Copy binary to root build/ dir after building
-set(ROOT_BUILD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../build")
 add_custom_command(TARGET furstc POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory ${ROOT_BUILD_DIR}
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:furstc> ${ROOT_BUILD_DIR}/
@@ -97,9 +107,12 @@ add_executable(backend_tests
     tests/test_emitter.cpp
     tests/test_ice.cpp
     tests/test_integration.cpp
+    tests/test_panic_emit.cpp
+    tests/test_runtime.cpp
 )
 target_link_libraries(backend_tests PRIVATE
     furst_backend
+    furst_rt_core
     GTest::gtest_main
 )
 include(GoogleTest)
@@ -115,6 +128,8 @@ if(CLANG_FORMAT)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/src/*.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/include/*.h"
     )
     add_custom_target(format
         COMMAND ${CLANG_FORMAT} -i ${ALL_CXX_SOURCES}

@@ -29,7 +29,7 @@ let add a b =
                 match func.Body with
                 | BodyExpression exprs ->
                     Assert.Single(exprs) |> ignore
-                    match exprs.Head with
+                    match exprs.Head.Expr with
                     | OperatorExpression binOp ->
                         Assert.Equal(Operator.Add, binOp.Operator)
                     | _ -> Assert.Fail("Expected OperatorExpression in body")
@@ -62,7 +62,7 @@ let outer a =
                     Assert.Equal(2, bodyExprs.Length)
 
                     // First expression: nested function definition
-                    match bodyExprs.[0] with
+                    match bodyExprs.[0].Expr with
                     | FunctionDefinitionExpression (FunctionDefinition innerFunc) ->
                         Assert.Equal("inner", innerFunc.Identifier)
                         Assert.Single(innerFunc.Parameters) |> ignore
@@ -70,18 +70,18 @@ let outer a =
                         match innerFunc.Body with
                         | BodyExpression innerBody ->
                             Assert.Single(innerBody) |> ignore
-                            match innerBody.[0] with
+                            match innerBody.[0].Expr with
                             | OperatorExpression binOp ->
                                 Assert.Equal(Operator.Add, binOp.Operator)
                             | _ -> Assert.Fail("Expected OperatorExpression in inner body")
                     | _ -> Assert.Fail("Expected nested FunctionDefinitionExpression")
 
                     // Second expression: function call
-                    match bodyExprs.[1] with
+                    match bodyExprs.[1].Expr with
                     | FunctionCallExpression call ->
                         Assert.Equal("inner", call.FunctionName)
                         Assert.Single(call.Arguments) |> ignore
-                        match call.Arguments.[0] with
+                        match call.Arguments.[0].Expr with
                         | IdentifierExpression "a" -> ()
                         | _ -> Assert.Fail("Expected identifier 'a' as argument")
                     | _ -> Assert.Fail("Expected FunctionCallExpression")
@@ -107,13 +107,13 @@ let x b =
                 match func.Body with
                 | BodyExpression exprs ->
                     Assert.Single(exprs) |> ignore
-                    match exprs.[0] with
+                    match exprs.[0].Expr with
                     | OperatorExpression binOp ->
                         Assert.Equal(Operator.Add, binOp.Operator)
-                        match binOp.Left with
+                        match binOp.Left.Expr with
                         | LiteralExpression (IntLiteral 5) -> ()
                         | _ -> Assert.Fail("Expected left to be IntLiteral 5")
-                        match binOp.Right with
+                        match binOp.Right.Expr with
                         | IdentifierExpression "b" -> ()
                         | _ -> Assert.Fail("Expected right to be 'b'")
                     | _ -> Assert.Fail("Expected OperatorExpression in body")
@@ -230,7 +230,7 @@ let add (a: i32) b =
                 Assert.Equal(Inferred, func.Parameters.[1].Type)
             | _ -> Assert.Fail("Expected FunctionDefinitionExpression")
 
-[<Fact(Skip = "Return type annotations not yet supported")>]
+[<Fact>]
 let ``Function with return type annotation should parse`` () =
     let source = """
 let add (a: i32) (b: i32) : i32 =
@@ -269,10 +269,10 @@ let f a =
                 match func.Body with
                 | BodyExpression exprs ->
                     Assert.Equal(2, exprs.Length)
-                    match exprs.[0] with
+                    match exprs.[0].Expr with
                     | LetBindingExpression binding -> Assert.Equal("x", binding.Name)
                     | _ -> Assert.Fail("Expected LetBindingExpression as first body expr")
-                    match exprs.[1] with
+                    match exprs.[1].Expr with
                     | OperatorExpression _ -> ()
                     | _ -> Assert.Fail("Expected OperatorExpression as second body expr")
             | _ -> Assert.Fail("Expected FunctionDefinitionExpression")

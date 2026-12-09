@@ -18,7 +18,8 @@ type BlockScopeParserState =
 type Parser<'t> = Parser<'t, BlockScopeParserState>
 
 let isIdentifierChar c = c <> ' ' && (isLetter c || isDigit c)
-let wordParser = many1Satisfy2 isIdentifierChar isIdentifierChar
+/// Words lex with `_` so a misplaced one is reported with the whole word; only a lone `_` is valid (Lexer.underscoreError)
+let wordParser = many1Satisfy (fun c -> isIdentifierChar c || c = '_')
 
 // Helper to capture position metadata for tokens
 let withPosition (p: Parser<Tokens, _>) : Parser<TokenWithMetadata, _> =
@@ -29,18 +30,17 @@ let withPosition (p: Parser<Tokens, _>) : Parser<TokenWithMetadata, _> =
       Length = TokenLength length
       Token = token })
 
-let i32Type = "i32"
-let i64Type = "i64"
-let doubleType = "double"
-let floatType = "float"
-let stringType = "string"
+let private keyword (word: string) : Parser<string> =
+  attempt (pstring word .>> notFollowedBy (satisfy (fun c -> isIdentifierChar c || c = '_')))
 
-let modWordTokenParser : Parser<_> = withPosition (pstring "mod" >>% Mod)
-let openWordTokenParser : Parser<_> = withPosition (pstring "open" >>% Open)
-let libWordTokenParser : Parser<_> = withPosition (pstring "lib" >>% Lib)
-let privateWordTokenParser : Parser<_> = withPosition (pstring "private" >>% Private)
-let letWordTokenParser : Parser<_> = withPosition (pstring "let" >>% Let)
-let structWordTokenParser : Parser<_> = withPosition (pstring "struct" <?> "Expecting struct" >>% Struct)
+let modWordTokenParser : Parser<_> = withPosition (keyword "mod" >>% Mod)
+let openWordTokenParser : Parser<_> = withPosition (keyword "open" >>% Open)
+let libWordTokenParser : Parser<_> = withPosition (keyword "lib" >>% Lib)
+let privateWordTokenParser : Parser<_> = withPosition (keyword "private" >>% Private)
+let letWordTokenParser : Parser<_> = withPosition (keyword "let" >>% Let)
+let recWordTokenParser : Parser<_> = withPosition (keyword "rec" >>% RecKeyword)
+let andWordTokenParser : Parser<_> = withPosition (keyword "and" >>% AndKeyword)
+let structWordTokenParser : Parser<_> = withPosition (keyword "struct" <?> "Expecting struct" >>% Struct)
 let openBracesTokenParser : Parser<_> = withPosition (pstring "{" >>% OpenBrace)
 let closedBracesTokenParser : Parser<_> = withPosition (pstring "}" >>% ClosedBrace)
 let gotoSymbolTokenParser : Parser<_>  = withPosition (pstring "->" >>% Goto)
@@ -54,17 +54,68 @@ let multiplySymbolTokenParser : Parser<_>  = withPosition (pchar '*' >>% Multipl
 let semiColonSymbolTokenParser : Parser<_> = withPosition (pstring ";" >>% SemiColonTerminator)
 let greaterThanSymbolTokenParser : Parser<_>  = withPosition (pstring ">" >>% GreaterThan)
 let lessThanSymbolTokenParser : Parser<_> = withPosition (pstring "<" >>% LessThan)
-let matchWordTokenParser : Parser<_> = withPosition (pstring "match" >>% Match)
-let typeWordTokenParser : Parser<_> = withPosition (pstring "type" >>% Type)
-let typeChoicesTokenParser : Parser<_> = withPosition (choice [
-    pstring i32Type >>. preturn (I32 |> TypeDefinition)
-    pstring i64Type >>. preturn (I64 |> TypeDefinition)
-    pstring doubleType >>. preturn (Double |> TypeDefinition)
-    pstring floatType >>. preturn (Float |> TypeDefinition)
-    pstring stringType >>. preturn (String |> TypeDefinition)
-    wordParser |>> (UserDefined >> TypeDefinition)
-])
+let matchWordTokenParser : Parser<_> = withPosition (keyword "match" >>% Match)
+let typeWordTokenParser : Parser<_> = withPosition (keyword "type" >>% Type)
+let slashSymbolTokenParser : Parser<_> = withPosition (pchar '/' >>% Slash)
+let percentSymbolTokenParser : Parser<_> = withPosition (pchar '%' >>% Percent)
+let barBarBarSymbolTokenParser : Parser<_> = withPosition (pstring "|||" >>% BarBarBar)
+let barBarSymbolTokenParser : Parser<_> = withPosition (pstring "||" >>% BarBar)
+let ampAmpAmpSymbolTokenParser : Parser<_> = withPosition (pstring "&&&" >>% AmpAmpAmp)
+let ampAmpSymbolTokenParser : Parser<_> = withPosition (pstring "&&" >>% AmpAmp)
+let hatHatHatSymbolTokenParser : Parser<_> = withPosition (pstring "^^^" >>% HatHatHat)
+let tildeTildeTildeSymbolTokenParser : Parser<_> = withPosition (pstring "~~~" >>% TildeTildeTilde)
+let lessLessLessSymbolTokenParser : Parser<_> = withPosition (pstring "<<<" >>% LessLessLess)
+let greaterGreaterGreaterSymbolTokenParser : Parser<_> = withPosition (pstring ">>>" >>% GreaterGreaterGreater)
+let lessGreaterSymbolTokenParser : Parser<_> = withPosition (pstring "<>" >>% LessGreater)
+let lessEqualSymbolTokenParser : Parser<_> = withPosition (pstring "<=" >>% LessEqual)
+let greaterEqualSymbolTokenParser : Parser<_> = withPosition (pstring ">=" >>% GreaterEqual)
+let private namedType (parts: string list) : TypeDefinitions =
+    match parts with
+    | [ "_" ] -> Inferred
+    | [ word ] ->
+        match tryPrimitiveType word with
+        | Some primitive -> primitive
+        | None when isTypeParamName word -> TypeParam word
+        | None -> UserDefined word
+    | _ -> UserDefined (String.concat "." parts)
+
+/// Never fails once `<` is read: a malformed type becomes an error value, reported after lexing
+/// (a parse failure here would be swallowed by the `attempt` around the whole `let` header)
+let private typeExpression, private typeExpressionRef = createParserForwardedToRef<Result<TypeDefinitions, string>, BlockScopeParserState> ()
+
+let private typeArguments : Parser<Result<TypeDefinitions list, string>> =
+    let inlineSpaces = skipManySatisfy (fun c -> c = ' ')
+    let argument = inlineSpaces >>. (typeExpression <|> preturn (Result.Error "expected a type")) .>> inlineSpaces
+    let empty = pchar '>' >>% Result.Error "a type argument can't be empty; use `_` to infer it, e.g. `List<_>`"
+    let closed (args: Result<TypeDefinitions, string> list) =
+        let collected = args |> List.fold (fun acc arg -> Result.bind (fun xs -> Result.map (fun x -> xs @ [ x ]) arg) acc) (Result.Ok [])
+        (pchar '>' >>% collected) <|> preturn (Result.bind (fun _ -> Result.Error "expected `,` or `>` in the type argument list") collected)
+    pchar '<' >>. inlineSpaces >>. (empty <|> (sepBy1 argument (pchar ',') >>= closed))
+
+typeExpressionRef.Value <-
+    sepBy1 wordParser (pchar '.') .>>. opt typeArguments |>> fun (parts, args) ->
+        match args with
+        | None -> Result.Ok (namedType parts)
+        | Some args -> args |> Result.map (fun args -> Applied (namedType parts, args))
+
+let typeChoicesTokenParser : Parser<_> =
+    withPosition (typeExpression |>> function Result.Ok t -> TypeDefinition t | Result.Error message -> MalformedType message)
 let typeIdentifierTokenParser : Parser<_> = withPosition (pchar ':' >>% TypeIdentifier)
+
+/// `<T, TKey>` after a function or struct name; like types, a bad list becomes a MalformedType token
+let typeParamListTokenParser : Parser<_> =
+    let inlineSpaces = skipManySatisfy (fun c -> c = ' ')
+    let name = inlineSpaces >>. (wordParser <|> preturn "") .>> inlineSpaces
+    let check (names: string list) =
+        let duplicate = names |> List.countBy id |> List.tryFind (fun (_, count) -> count > 1)
+        match names |> List.tryFind (isTypeParamName >> not), duplicate with
+        | Some "", _ -> MalformedType "expected a type parameter name"
+        | Some bad, _ -> MalformedType $"`{bad}` isn't a type-parameter name; use a single capital (`T`) or `T` followed by a capital (`TKey`)"
+        | None, Some (name, _) -> MalformedType $"type parameter `{name}` is declared twice"
+        | None, None -> TypeParamList names
+    let empty = pchar '>' >>% MalformedType "a type parameter list can't be empty"
+    let closed names = (pchar '>' >>% check names) <|> preturn (MalformedType "expected `,` or `>` in the type parameter list")
+    withPosition (pchar '<' >>. inlineSpaces >>. (empty <|> (sepBy1 name (pchar ',') >>= closed)))
 
 let isOperatorSymbolChar c = c = '|' || c = '>' || c = '<' || c = '+' || c = '-' || c = '*'
 
@@ -100,22 +151,114 @@ let qualifiedNameParser : Parser<_> =
         sepBy1 wordParser (pchar '.')
         |>> fun parts ->
             match parts with
+            | [ "true" ] -> BooleanLiteral true
+            | [ "false" ] -> BooleanLiteral false
+            | [ "not" ] -> NotKeyword
+            | [ "if" ] -> IfKeyword
+            | [ "then" ] -> ThenKeyword
+            | [ "else" ] -> ElseKeyword
+            | [ "elif" ] -> ElifKeyword
+            | [ "rec" ] -> RecKeyword
+            | [ "and" ] -> AndKeyword
             | [single] -> single |> Word |> Name
             | parts -> QualifiedName parts)
+/// `.a.b` straight after `)`: field access on a parenthesised expression, `(f x).a`
+let fieldSuffixTokenParser : Parser<_> =
+    withPosition (pchar '.' >>. sepBy1 wordParser (pchar '.') |>> FieldSuffix)
 let wordTokenParser : Parser<_> = withPosition (wordParser |>> (Word >> Name))
 let parameterTokenParser : Parser<_> = withPosition (wordParser |>> Parameter)
+
+let private integerSuffixes =
+    [ "y", I8; "s", I16; "uy", U8; "us", U16; "u", U32; "L", I64; "UL", U64; "uL", U64 ]
+
+let private digitsWithSeparators (isValidDigit: char -> bool) (label: string) : Parser<string> =
+    many1Satisfy2L isValidDigit (fun c -> isValidDigit c || c = '_') label
+    >>= fun digits ->
+        if digits.EndsWith "_" then fail "numeric separator '_' must be followed by a digit"
+        else preturn (digits.Replace("_", ""))
+
+let private radixValue (radix: int) (digits: string) : bigint =
+    digits |> Seq.fold (fun acc c -> acc * bigint radix + bigint (System.Convert.ToInt32(string c, 16))) 0I
+
+// hex/binary literals denote bit patterns, so 0xFFy is -1y (as in F#)
+let private reinterpretBits (kind: TypeDefinitions) (value: bigint) : bigint =
+    match integerBits kind with
+    | Some bits when isSignedInteger kind && value >= (1I <<< (bits - 1)) && value < (1I <<< bits) ->
+        value - (1I <<< bits)
+    | _ -> value
+
+let private integerSuffix (suffix: string) : Parser<TypeDefinitions> =
+    match suffix with
+    | "" -> preturn I32
+    | _ ->
+        match integerSuffixes |> List.tryFind (fun (s, _) -> s = suffix) with
+        | Some (_, kind) -> preturn kind
+        | None when suffix = "f" || suffix = "F" -> fail "float suffix 'f' needs a decimal point, e.g. 1.0f"
+        | None -> fail $"invalid numeric literal suffix '{suffix}'"
+
 let numberLiteralTokenParser : Parser<_> =
-    let numberFormat =     NumberLiteralOptions.AllowMinusSign
-                       ||| NumberLiteralOptions.AllowFraction
-                       ||| NumberLiteralOptions.AllowExponent
-    withPosition (numberLiteral numberFormat "number" |>> fun nl ->
-        (match nl.IsInteger with
-        | true  -> nl.String |> int   |> IntValue
-        | false -> nl.String |> float |> FloatValue)
-        |> NumberLiteral)
+    let suffix = manySatisfy isIdentifierChar
+    let radixLiteral (prefix: string) (radix: int) (isValidDigit: char -> bool) (label: string) =
+        attempt (pstringCI prefix) >>. digitsWithSeparators isValidDigit label .>>. suffix
+        >>= fun (digits, suffixText) ->
+            integerSuffix suffixText
+            |>> fun kind -> IntValue (reinterpretBits kind (radixValue radix digits), kind)
+    let fraction = attempt (pchar '.' >>. digitsWithSeparators isDigit "fraction digits")
+    let exponent =
+        attempt (anyOf "eE" >>. opt (anyOf "+-") .>>. many1Satisfy isDigit)
+        |>> fun (sign, digits) -> "e" + (sign |> Option.map string |> Option.defaultValue "") + digits
+    let decimalLiteral =
+        pipe4 (digitsWithSeparators isDigit "digits") (opt fraction) (opt exponent) suffix
+            (fun whole frac exp suffixText -> (whole, frac, exp, suffixText))
+        >>= fun (whole, frac, exp, suffixText) ->
+            match frac, exp with
+            | None, None ->
+                integerSuffix suffixText |>> fun kind -> IntValue (bigint.Parse whole, kind)
+            | _ ->
+                let text = whole + (frac |> Option.map ((+) ".") |> Option.defaultValue "") + (exp |> Option.defaultValue "")
+                let value = System.Double.Parse(text, System.Globalization.CultureInfo.InvariantCulture)
+                match suffixText with
+                | "" -> preturn (FloatValue (value, Double))
+                | "f" | "F" -> preturn (FloatValue (value, Float))
+                | _ -> fail $"invalid float literal suffix '{suffixText}'"
+    withPosition (
+        choice [
+            radixLiteral "0x" 16 isHex "hex digits"
+            radixLiteral "0b" 2 (fun c -> c = '0' || c = '1') "binary digits"
+            decimalLiteral
+        ] |>> NumberLiteral)
 
-
-
+let charLiteralTokenParser : Parser<_> =
+    let scalar (codePoint: int) : Parser<int> =
+        if codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF) then
+            fail $"'\\u{{%X{codePoint}}}' is not a Unicode scalar value"
+        else preturn codePoint
+    let unicodeEscape =
+        pchar 'u' >>. between (pchar '{') (pchar '}') (many1SatisfyL isHex "hex digits")
+        >>= fun hex ->
+            if hex.Length > 6 then fail "unicode escape has more than 6 hex digits"
+            else scalar (System.Convert.ToInt32(hex, 16))
+    let escape =
+        pchar '\\' >>. choice [
+            pchar 'n' >>% 10
+            pchar 't' >>% 9
+            pchar 'r' >>% 13
+            pchar '0' >>% 0
+            pchar '\\' >>% int '\\'
+            pchar '\'' >>% int '\''
+            pchar '"' >>% int '"'
+            unicodeEscape
+        ]
+    let plain =
+        satisfyL (fun c -> c <> '\'' && c <> '\\' && c <> '\n') "a character"
+        >>= fun c ->
+            if System.Char.IsHighSurrogate c then
+                satisfyL System.Char.IsLowSurrogate "low surrogate" |>> fun low -> System.Char.ConvertToUtf32(c, low)
+            elif System.Char.IsLowSurrogate c then fail "unpaired surrogate in char literal"
+            else preturn (int c)
+    withPosition (
+        pchar '\'' >>. (escape <|> plain) .>> (pchar '\'' <?> "closing ' of char literal")
+        |>> CharacterLiteral)
 
 let allSpaces : Parser<_> =
   (fun stream ->

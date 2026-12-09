@@ -1,19 +1,19 @@
 # Session Handoff
 
 ## What was worked on
-Completed Epic 6 (6.7 + 6.8). Added backend type ICEs (binary op/call arity/call arg type/return type mismatch → abort with source locations). Built 7 end-to-end integration tests for typed/inferred/mixed params, let bindings, double arithmetic, and entry point return type validation. Fixed parser bug where multiline let bindings were incorrectly parsed as zero-param functions. Added `CompileContext` threaded through the pipeline (carries ProjectType, EntryPoint, ModulePath). Entry point `main` now requires a parameter (`let main args = ...`) and must return i32. Created `dev.sh` to replace broken nix shell hooks.
+Milestone 1 step 3 is done (cb69bc7): top-level constant values. A top-level `let` stays a zero-param function and a reference calls it (backend `emit_constant_ref`, used when a name isn't a local). Externals from other files/libraries with no params are typed as their value (`Pipeline.signatureType`). `StructResolver` splits a dotted name at the longest prefix naming a visible top-level value, so `origin.x`, `Mod.origin.x`, `seg.start.x` are field access. `private let` is honoured (`LetBinding.Visibility`).
 
 ## Current state
-VERSION 0.66.0. Epic 6 fully complete. All changes unstaged on `feat/type-system`. Frontend: 122 pass, 3 skip. Backend: 45 pass. Integration: 17 pass, 1 skip. Two skipped tests are for forward-ref checking on let binding values (exposed by parser fix, not yet addressed).
+- Only worktree: `main` on `feat/mvp-roadmap` @ the sign-off commit after cb69bc7, not pushed. Green: backend 92, frontend 695 (0 skipped), integration 81.
 
 ## Next step
-Epic 7 — Type Contracts & Polymorphic Operators (trait/protocol system). Needed before Epic 8 (Drop trait) and Epic 9 (Copyable trait).
+Milestone 1 step 4: EPICS 8.1 + 8.5, generic types in annotations only (type application representation, `<…>` in type position).
 
-## Key decisions
-- Backend type checks are ICEs (abort), not user errors — frontend owns validation, backend trusts it
-- `main` is a function (`let main args = ...`), not a let binding — entry point constrained to return i32
-- `CompileContext` record threaded through pipeline instead of individual params — extensible for future needs
-- `dev.sh` replaces nix shell hooks for reliable CI/tooling (`nix develop .#backend -c ./dev.sh cycle`)
-- Multiline `let x = \n  expr` is a let binding, not a zero-param function — parser fixed
-- Operators stay as AST nodes, not desugared to function calls (confirmed from prior session)
-- No type coercion — type mismatches are always errors
+## Key decisions / constraints
+- Top-level values: option A (zero-param function) chosen over LLVM globals. The constant-only rule is **deferred to step 5** (FFI), when re-evaluation becomes observable; ~30 test harnesses use `let run = f x` and would need rewriting if calls are banned. Parked under step 5 in tasks.md.
+- Parked in "Assess later": constants as literals at use sites (`[<Literal>]`-style, value in `.fsi`), and aggregate constants as `unnamed_addr` rodata globals (with step 6).
+- Library struct constants don't work yet: `.fsi` writes struct types as `i32` (existing Known issue).
+- `.claude/tasks.md` is a stale legacy list; the live list is root `tasks.md`.
+- **Show every change as a diff and wait for a yes**, one per message, every layer during a feature step.
+- Integration tests must run inside the devshell: `nix develop .#default -c ./dev.sh publish`, then `nix develop .#default -c dotnet test tests/Furst.Integration.Tests` (outside it, `cc` is missing and everything exits 1).
+- Unchanged: rebase, don't merge. ADRs are immutable. Don't tick EPICS boxes or bump VERSION (0.66.0) without confirmation: Epics 6 and 7 still await their ticks.

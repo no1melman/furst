@@ -1,0 +1,206 @@
+================================================================================
+Value
+================================================================================
+
+let answer = 42
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (integer)))
+
+================================================================================
+Private value
+================================================================================
+
+private let origin = 0
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (visibility_modifier)
+    (identifier)
+    (integer)))
+
+================================================================================
+Function with an indented body
+================================================================================
+
+let add x y =
+  x + y
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (parameter)
+      (parameter))
+    (block
+      (expression_statement
+        (binary_expression
+          (identifier)
+          (identifier))))))
+
+================================================================================
+Typed parameters and return type
+================================================================================
+
+let f (a: i32) (b: Geo.Point) : bool = true
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (typed_parameter
+        (parameter)
+        (type_identifier))
+      (typed_parameter
+        (parameter)
+        (type_identifier)))
+    (type_identifier)
+    (boolean)))
+
+================================================================================
+Unit and wildcard parameters
+================================================================================
+
+let seven () = 7
+let one _ = 1
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (unit))
+    (integer))
+  (let_definition
+    (identifier)
+    (parameters
+      (wildcard))
+    (integer)))
+
+================================================================================
+Recursive group
+================================================================================
+
+let rec isEven n = n = 0 then true | isOdd (n - 1)
+and isOdd n = n = 0 then false | isEven (n - 1)
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (rec_modifier)
+    (identifier)
+    (parameters
+      (parameter))
+    (then_expression
+      (binary_expression
+        (identifier)
+        (integer))
+      (boolean)
+      (application
+        (identifier)
+        (parenthesized_expression
+          (binary_expression
+            (identifier)
+            (integer))))))
+  (let_definition
+    (identifier)
+    (parameters
+      (parameter))
+    (then_expression
+      (binary_expression
+        (identifier)
+        (integer))
+      (boolean)
+      (application
+        (identifier)
+        (parenthesized_expression
+          (binary_expression
+            (identifier)
+            (integer)))))))
+
+================================================================================
+Operator definition
+================================================================================
+
+let (<+>) a b = a + b
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (operator_name)
+    (parameters
+      (parameter)
+      (parameter))
+    (binary_expression
+      (identifier)
+      (identifier))))
+
+================================================================================
+Explicit type parameters
+================================================================================
+
+let pick<T, TKey> (a: T) (k: TKey) = a
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (type_parameters
+      (type_identifier)
+      (type_identifier))
+    (parameters
+      (typed_parameter
+        (parameter)
+        (type_identifier))
+      (typed_parameter
+        (parameter)
+        (type_identifier)))
+    (identifier)))
+
+================================================================================
+Nested functions and dedent to top level
+================================================================================
+
+let compute a =
+  let step x =
+    x + 1
+  step a
+
+let main args =
+  compute 10
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (parameter))
+    (block
+      (let_definition
+        (identifier)
+        (parameters
+          (parameter))
+        (block
+          (expression_statement
+            (binary_expression
+              (identifier)
+              (integer)))))
+      (expression_statement
+        (application
+          (identifier)
+          (identifier)))))
+  (let_definition
+    (identifier)
+    (parameters
+      (parameter))
+    (block
+      (expression_statement
+        (application
+          (identifier)
+          (integer))))))

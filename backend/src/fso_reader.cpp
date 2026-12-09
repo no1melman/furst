@@ -30,6 +30,22 @@ static ast::BuiltinKind map_builtin_kind(::furst::BuiltinType_Kind kind) {
         return ast::BuiltinKind::String;
     case ::furst::BuiltinType_Kind_VOID:
         return ast::BuiltinKind::Void;
+    case ::furst::BuiltinType_Kind_BOOL:
+        return ast::BuiltinKind::Bool;
+    case ::furst::BuiltinType_Kind_I8:
+        return ast::BuiltinKind::I8;
+    case ::furst::BuiltinType_Kind_I16:
+        return ast::BuiltinKind::I16;
+    case ::furst::BuiltinType_Kind_U8:
+        return ast::BuiltinKind::U8;
+    case ::furst::BuiltinType_Kind_U16:
+        return ast::BuiltinKind::U16;
+    case ::furst::BuiltinType_Kind_U32:
+        return ast::BuiltinKind::U32;
+    case ::furst::BuiltinType_Kind_U64:
+        return ast::BuiltinKind::U64;
+    case ::furst::BuiltinType_Kind_CHAR:
+        return ast::BuiltinKind::Char;
     default:
         std::cerr << "fatal: unknown builtin kind: " << kind << "\n";
         std::abort();
@@ -65,6 +81,36 @@ static ast::Operator map_operator(::furst::Operator op) {
         return ast::Operator::Subtract;
     case ::furst::OP_MULTIPLY:
         return ast::Operator::Multiply;
+    case ::furst::OP_DIVIDE:
+        return ast::Operator::Divide;
+    case ::furst::OP_REMAINDER:
+        return ast::Operator::Remainder;
+    case ::furst::OP_EQ:
+        return ast::Operator::Eq;
+    case ::furst::OP_NE:
+        return ast::Operator::Ne;
+    case ::furst::OP_LT:
+        return ast::Operator::Lt;
+    case ::furst::OP_GT:
+        return ast::Operator::Gt;
+    case ::furst::OP_LE:
+        return ast::Operator::Le;
+    case ::furst::OP_GE:
+        return ast::Operator::Ge;
+    case ::furst::OP_AND:
+        return ast::Operator::And;
+    case ::furst::OP_OR:
+        return ast::Operator::Or;
+    case ::furst::OP_BAND:
+        return ast::Operator::BitAnd;
+    case ::furst::OP_BOR:
+        return ast::Operator::BitOr;
+    case ::furst::OP_BXOR:
+        return ast::Operator::BitXor;
+    case ::furst::OP_SHL:
+        return ast::Operator::Shl;
+    case ::furst::OP_SHR:
+        return ast::Operator::Shr;
     default:
         std::cerr << "fatal: unknown operator: " << op << "\n";
         std::abort();
@@ -101,6 +147,74 @@ static ast::Operation map_operation(const ::furst::Operation& proto) {
     };
 }
 
+static ast::UnaryOperator map_unary_operator(::furst::UnaryOperation_Kind kind) {
+    switch (kind) {
+    case ::furst::UnaryOperation_Kind_NEGATE:
+        return ast::UnaryOperator::Negate;
+    case ::furst::UnaryOperation_Kind_NOT:
+        return ast::UnaryOperator::Not;
+    case ::furst::UnaryOperation_Kind_BITWISE_NOT:
+        return ast::UnaryOperator::BitwiseNot;
+    default:
+        std::cerr << "fatal: unknown unary operator: " << kind << "\n";
+        std::abort();
+    }
+}
+
+static ast::UnaryOperation map_unary(const ::furst::UnaryOperation& proto) {
+    return ast::UnaryOperation{
+        .op = map_unary_operator(proto.op()),
+        .operand = map_expression(proto.operand()),
+    };
+}
+
+static ast::Conversion map_conversion(const ::furst::Conversion& proto) {
+    return ast::Conversion{
+        .target = map_type_ref(proto.target()),
+        .operand = map_expression(proto.operand()),
+    };
+}
+
+static ast::StructConstruct map_struct_construct(const ::furst::StructConstruct& proto) {
+    auto fields = std::vector<ast::StructFieldInit>{};
+    fields.reserve(proto.fields_size());
+    for (const auto& f : proto.fields()) {
+        fields.push_back(ast::StructFieldInit{
+            .name = f.name(),
+            .value = map_expression(f.value()),
+        });
+    }
+    return ast::StructConstruct{
+        .struct_name = proto.struct_name(),
+        .fields = std::move(fields),
+    };
+}
+
+static ast::FieldAccess map_field_access(const ::furst::FieldAccess& proto) {
+    return ast::FieldAccess{
+        .target = map_expression(proto.target()),
+        .field_name = proto.field_name(),
+    };
+}
+
+static std::vector<ast::Expression>
+map_body(const google::protobuf::RepeatedPtrField<::furst::Expression>& proto) {
+    auto body = std::vector<ast::Expression>{};
+    body.reserve(proto.size());
+    for (const auto& e : proto) {
+        body.push_back(map_expression(e));
+    }
+    return body;
+}
+
+static ast::IfExpression map_if(const ::furst::IfExpression& proto) {
+    return ast::IfExpression{
+        .condition = map_expression(proto.condition()),
+        .then_body = map_body(proto.then_body()),
+        .else_body = map_body(proto.else_body()),
+    };
+}
+
 static ast::Expression map_expression(const ::furst::Expression& proto) {
     auto kind = std::make_unique<ast::ExpressionKind>();
 
@@ -110,6 +224,10 @@ static ast::Expression map_expression(const ::furst::Expression& proto) {
         *kind = map_function_call(proto.function_call());
     } else if (proto.has_operation()) {
         *kind = map_operation(proto.operation());
+    } else if (proto.has_struct_construct()) {
+        *kind = map_struct_construct(proto.struct_construct());
+    } else if (proto.has_field_access()) {
+        *kind = map_field_access(proto.field_access());
     } else if (proto.has_identifier()) {
         *kind = proto.identifier();
     } else if (proto.has_literal()) {
@@ -120,7 +238,23 @@ static ast::Expression map_expression(const ::furst::Expression& proto) {
             *kind = ast::LiteralValue{lit.float_literal()};
         } else if (lit.has_string_literal()) {
             *kind = ast::LiteralValue{lit.string_literal()};
+        } else if (lit.has_bool_literal()) {
+            *kind = ast::LiteralValue{lit.bool_literal()};
+        } else if (lit.has_int64_literal()) {
+            *kind = ast::LiteralValue{static_cast<int64_t>(lit.int64_literal())};
+        } else if (lit.has_uint64_literal()) {
+            *kind = ast::LiteralValue{static_cast<uint64_t>(lit.uint64_literal())};
+        } else if (lit.has_char_literal()) {
+            *kind = ast::LiteralValue{static_cast<char32_t>(lit.char_literal())};
         }
+    } else if (proto.has_unary()) {
+        *kind = map_unary(proto.unary());
+    } else if (proto.has_if_expr()) {
+        *kind = map_if(proto.if_expr());
+    } else if (proto.has_unit()) {
+        *kind = ast::Unit{};
+    } else if (proto.has_conversion()) {
+        *kind = map_conversion(proto.conversion());
     }
 
     return ast::Expression{

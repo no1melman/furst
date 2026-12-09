@@ -28,3 +28,23 @@ TEST(Errors, TypeMismatchFormatsAll) {
         furst::TypeMismatch{.context = "add", .expected = "i32", .actual = "float"};
     EXPECT_EQ(furst::format_error(err), "error: type mismatch in add: expected i32, got float");
 }
+
+TEST(Errors, UndefinedFunctionFormatsNameAndLocation) {
+    furst::CompileError err =
+        furst::UndefinedFunction{.name = "MyLib.Utils.f", .line = 2, .col = 3};
+    EXPECT_EQ(furst::format_error(err), "error: undefined function MyLib.Utils.f at 2:3");
+}
+
+TEST(Errors, LinkErrorFormatsDetail) {
+    furst::CompileError err =
+        furst::LinkError{.detail = "runtime library libfurst_rt.a not found", .output = {}};
+    EXPECT_EQ(furst::format_error(err),
+              "error: link failed: runtime library libfurst_rt.a not found");
+}
+
+TEST(Errors, LinkErrorAppendsLinkerOutput) {
+    furst::CompileError err =
+        furst::LinkError{.detail = "cc exited with status 1", .output = "undefined reference"};
+    EXPECT_EQ(furst::format_error(err),
+              "error: link failed: cc exited with status 1\nundefined reference");
+}

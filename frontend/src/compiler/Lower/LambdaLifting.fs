@@ -4,116 +4,120 @@ open Types
 open Ast
 open Lowered
 
+let private loweredParams (details: FunctionDetails) =
+    details.Parameters |> List.map (fun param -> let (Word word) = param.Name in { Name = word; Type = param.Type })
+
+let private bodyOf (details: FunctionDetails) =
+    let (BodyExpression body) = details.Body
+    body
+
+let rec private collectIdents (nodes: ExpressionNode list) : Set<string> =
+    nodes |> List.fold (fun acc node ->
+        match node.Expr with
+        | IdentifierExpression name -> Set.add name acc
+        | FunctionCallExpression functionCall ->
+            Set.add functionCall.FunctionName acc |> Set.union (collectIdents functionCall.Arguments)
+        | expr -> collectIdents (children expr) |> Set.union acc
+    ) Set.empty
+
 let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevelDef list =
     let mutable hoisted : LoweredFunctionDef list = []
-    // tracks original name -> mangled name for call site rewriting
+    // nested function name -> mangled name, for the scope being lifted
     let mutable nameRewrites : Map<string, string> = Map.empty
+    // mangled name -> enclosing variables it captures, passed before its own arguments
+    let mutable captures : Map<string, LoweredParam list> = Map.empty
 
-    let rec collectParams (exprs: Expression list) : string list =
-        exprs |> List.collect (fun expr ->
-            match expr with
-            | IdentifierExpression name -> [ name ]
-            | _ -> [])
+    let scoped (lift: unit -> 'a) : 'a =
+        let saved = nameRewrites
+        let result = lift ()
+        nameRewrites <- saved
+        result
 
-    let rec liftExpr (parentName: string) (outerParams: LoweredParam list) (expr: Expression) : Expression =
-        match expr with
-        | FunctionDefinitionExpression funcDef ->
-            let details = funcDetails funcDef
-            let mangledName = parentName + "$" + details.Identifier
-            let (BodyExpression bodyExprs) = details.Body
+    let rec liftBody (parentName: string) (scope: LoweredParam list) (body: ExpressionNode list) : ExpressionNode list =
+        match body with
+        | [] -> []
+        | { Expr = FunctionDefinitionExpression _ } :: _ ->
+            let group, rest = takeRecursiveGroup functionDetailsOf body
+            let lifted = liftGroup parentName scope group
+            lifted @ liftBody parentName scope rest
+        | ({ Expr = LetBindingExpression letBinding } as node) :: rest ->
+            let bound = { Name = letBinding.Name; Type = letBinding.Type }
+            let scope' = (scope |> List.filter (fun param -> param.Name <> letBinding.Name)) @ [ bound ]
+            liftNode parentName scope node :: liftBody parentName scope' rest
+        | node :: rest -> liftNode parentName scope node :: liftBody parentName scope rest
 
-            nameRewrites <- nameRewrites |> Map.add details.Identifier mangledName
+    /// Hoist a nested function, or a `let rec ... and ...` group. Group members share one set of
+    /// captured variables so that calls between them can pass it along.
+    and liftGroup (parentName: string) (scope: LoweredParam list) (group: ExpressionNode list) : ExpressionNode list =
+        let members = group |> List.choose (fun node -> functionDetailsOf node |> Option.map (fun details -> node, details))
+        let mangled (details: FunctionDetails) = parentName + "$" + details.Identifier
+        let recursive = members |> List.exists (fun (_, details) -> details.Recursion <> NonRecursive)
+        let registerNames () =
+            for _, details in members do
+                nameRewrites <- Map.add details.Identifier (mangled details) nameRewrites
+        if recursive then registerNames ()
 
-            let bodyIdents = collectIdents bodyExprs
-            let captured =
-                outerParams
-                |> List.filter (fun param -> Set.contains param.Name bodyIdents)
+        let idents = members |> List.map (snd >> bodyOf >> collectIdents) |> Set.unionMany
+        let capturedByCallees =
+            idents
+            |> Seq.choose (fun name -> Map.tryFind name nameRewrites |> Option.bind (fun m -> Map.tryFind m captures))
+            |> Seq.collect (List.map _.Name)
+            |> Set.ofSeq
+        let captured =
+            scope |> List.filter (fun param -> Set.contains param.Name idents || Set.contains param.Name capturedByCallees)
+        for _, details in members do
+            captures <- Map.add (mangled details) captured captures
 
-            let ownParams =
-                details.Parameters
-                |> List.map (fun param -> let (Word word) = param.Name in { Name = word; Type = param.Type })
-
-            let allParams = captured @ ownParams
-
-            let liftedBody = bodyExprs |> List.map (liftExpr mangledName allParams)
-
+        for node, details in members do
+            let allParams = captured @ loweredParams details
+            let liftedBody = scoped (fun () -> liftBody (mangled details) allParams (bodyOf details))
             hoisted <- {
-                Name = mangledName
+                Name = mangled details
                 ReturnType = details.Type
                 Parameters = allParams
                 Body = liftedBody
-                Location = { StartLine = Line 0L; StartCol = Column 0L; EndLine = Line 0L; EndCol = Column 0L }
+                Location = node.Location
                 ModulePath = modulePath
                 Visibility = Visibility.Private
+                RecursiveGroup = if recursive then members |> List.map (snd >> mangled) else []
             } :: hoisted
 
-            IdentifierExpression mangledName
+        if not recursive then registerNames ()
+        members |> List.map (fun (node, details) -> nodeAt node.Location (IdentifierExpression (mangled details)))
 
-        | LetBindingExpression letBinding ->
-            let liftedValue = liftExpr parentName outerParams letBinding.Value
-            LetBindingExpression { letBinding with Value = liftedValue }
-
+    and liftNode (parentName: string) (scope: LoweredParam list) (node: ExpressionNode) : ExpressionNode =
+        let lift = liftNode parentName scope
+        match node.Expr with
+        | FunctionDefinitionExpression _ -> liftGroup parentName scope [ node ] |> List.head
         | FunctionCallExpression functionCall ->
-            let rewrittenName =
-                match nameRewrites |> Map.tryFind functionCall.FunctionName with
-                | Some mangled -> mangled
-                | None -> functionCall.FunctionName
-            let liftedArgs = functionCall.Arguments |> List.map (liftExpr parentName outerParams)
-            // prepend captured params as extra args for lambda-lifted calls
+            let rewrittenName = Map.tryFind functionCall.FunctionName nameRewrites |> Option.defaultValue functionCall.FunctionName
             let extraArgs =
-                match hoisted |> List.tryFind (fun h -> h.Name = rewrittenName) with
-                | Some lifted ->
-                    let capturedCount = lifted.Parameters.Length - functionCall.Arguments.Length
-                    lifted.Parameters
-                    |> List.take (max 0 capturedCount)
-                    |> List.map (fun param -> IdentifierExpression param.Name)
-                | None -> []
-            FunctionCallExpression { functionCall with FunctionName = rewrittenName; Arguments = extraArgs @ liftedArgs }
-
-        | OperatorExpression operation ->
-            let left = liftExpr parentName outerParams operation.Left
-            let right = liftExpr parentName outerParams operation.Right
-            OperatorExpression { operation with Left = left; Right = right }
-
-        | NegateExpression inner ->
-            NegateExpression (liftExpr parentName outerParams inner)
-
-        | other -> other
-
-    and collectIdents (exprs: Expression list) : Set<string> =
-        exprs |> List.fold (fun acc expr ->
-            match expr with
-            | IdentifierExpression name -> Set.add name acc
-            | FunctionCallExpression functionCall ->
-                let argIdents = collectIdents functionCall.Arguments
-                Set.add functionCall.FunctionName acc |> Set.union argIdents
-            | OperatorExpression operation ->
-                collectIdents [ operation.Left; operation.Right ] |> Set.union acc
-            | LetBindingExpression letBinding ->
-                collectIdents [ letBinding.Value ] |> Set.union acc
-            | FunctionDefinitionExpression funcDef ->
-                let details = funcDetails funcDef
-                let (BodyExpression body) = details.Body
-                collectIdents body |> Set.union acc
-            | NegateExpression inner ->
-                collectIdents [ inner ] |> Set.union acc
-            | LiteralExpression _ -> acc
-            | StructExpression _ -> acc
-            | ModuleDeclaration _ -> acc
-            | LibDeclaration _ -> acc
-            | OpenDeclaration _ -> acc
-        ) Set.empty
+                Map.tryFind rewrittenName captures
+                |> Option.defaultValue []
+                |> List.map (fun param -> nodeAt node.Location (IdentifierExpression param.Name))
+            { node with Expr = FunctionCallExpression { FunctionName = rewrittenName; Arguments = extraArgs @ List.map lift functionCall.Arguments } }
+        | IfExpression ifExpr ->
+            { node with
+                Expr = IfExpression {
+                    Condition = lift ifExpr.Condition
+                    Then = scoped (fun () -> liftBody parentName scope ifExpr.Then)
+                    Else = scoped (fun () -> liftBody parentName scope ifExpr.Else) } }
+        | other -> { node with Expr = mapChildren lift other }
 
     let topDefs =
-        nodes |> List.collect (fun node ->
+        nodes
+        |> groupRecursive functionDetailsOf
+        |> List.collect (fun group ->
+            let recursiveGroup =
+                match group |> List.choose functionDetailsOf with
+                | first :: _ as members when first.Recursion = Recursive -> members |> List.map _.Identifier
+                | _ -> []
+            group |> List.collect (fun node ->
             match node.Expr with
             | FunctionDefinitionExpression funcDef ->
                 let details = funcDetails funcDef
-                let ownParams =
-                    details.Parameters
-                    |> List.map (fun param -> let (Word word) = param.Name in { Name = word; Type = param.Type })
-                let (BodyExpression bodyExprs) = details.Body
-                let liftedBody = bodyExprs |> List.map (liftExpr details.Identifier ownParams)
+                let ownParams = loweredParams details
+                let liftedBody = scoped (fun () -> liftBody details.Identifier ownParams (bodyOf details))
                 let lowered = {
                     Name = details.Identifier
                     ReturnType = details.Type
@@ -122,6 +126,7 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                     Location = node.Location
                     ModulePath = modulePath
                     Visibility = details.Visibility
+                    RecursiveGroup = recursiveGroup
                 }
                 [ TopFunction lowered ]
             | StructExpression structDef ->
@@ -140,24 +145,25 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                     Body = [ letBinding.Value ]
                     Location = node.Location
                     ModulePath = modulePath
-                    Visibility = Visibility.Public
+                    Visibility = letBinding.Visibility
+                    RecursiveGroup = []
                 } ]
             | OpenDeclaration parts ->
                 [ TopOpen parts ]
             | ModuleDeclaration _ | LibDeclaration _ ->
                 [] // declarations don't produce lowered defs
-            | other ->
+            | _ ->
                 // top-level expression -> wrap in anonymous
                 [ TopFunction {
                     Name = "_main"
                     ReturnType = Inferred
                     Parameters = []
-                    Body = [ other ]
+                    Body = [ node ]
                     Location = node.Location
                     ModulePath = modulePath
                     Visibility = Visibility.Public
-                } ]
-        )
+                    RecursiveGroup = []
+                } ]))
 
     // hoisted fns come first (dependencies before dependents)
     (hoisted |> List.rev |> List.map TopFunction) @ topDefs

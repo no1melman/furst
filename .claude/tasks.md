@@ -26,12 +26,12 @@
 ## Todo
 
 ### Epic 6 (continued)
-- [ ] 6.7 Type errors in backend — reject type mismatches with source locations from .fso
-- [ ] 6.8 Struct type registration — register struct types in type environment
-- [ ] 6.9 Struct construction expression — `Point { x = 1, y = 2 }` syntax
-- [ ] 6.10 Field access expression — `p.x` syntax
-- [ ] 6.11 Backend struct codegen — LLVM named struct types, stack alloca, GEP
-- [ ] 6.12 Tests — type inference roundtrips, mixed-type errors, struct construction and field access
+- [x] 6.7 Type errors in backend — reject type mismatches with source locations from .fso
+- [x] 6.8 Struct type registration — register struct types in type environment
+- [x] 6.9 Struct construction expression — `Point { x = 1, y = 2 }` syntax
+- [x] 6.10 Field access expression — `p.x` syntax
+- [x] 6.11 Backend struct codegen — LLVM named struct types, stack alloca, GEP
+- [x] 6.12 Tests — type inference roundtrips, mixed-type errors, struct construction and field access
 
 ### Epic 7+
-- [ ] Type contracts, memory model, resource management, strings/collections, algebraic types, async
+- [ ] See root `tasks.md` and `EPICS.md` — Epics 7–19 re-planned toward BCL MVP (docs/roadmap-mvp.md)

@@ -27,7 +27,7 @@ let ``Simple variable binding should parse to AST`` () =
             | LetBindingExpression binding ->
                 Assert.Equal("x", binding.Name)
                 Assert.Equal(Inferred, binding.Type)
-                match binding.Value with
+                match binding.Value.Expr with
                 | LiteralExpression (IntLiteral 5) -> ()
                 | _ -> Assert.Fail("Expected IntLiteral(5)")
             | _ -> Assert.Fail("Expected LetBindingExpression")
@@ -45,7 +45,7 @@ let ``Variable binding with identifier should parse to AST`` () =
             match exprNode.Expr with
             | LetBindingExpression binding ->
                 Assert.Equal("x", binding.Name)
-                match binding.Value with
+                match binding.Value.Expr with
                 | IdentifierExpression "y" -> ()
                 | _ -> Assert.Fail("Expected IdentifierExpression 'y'")
             | _ -> Assert.Fail("Expected LetBindingExpression")
@@ -63,13 +63,13 @@ let ``Variable binding with binary op should parse to AST`` () =
             match exprNode.Expr with
             | LetBindingExpression binding ->
                 Assert.Equal("result", binding.Name)
-                match binding.Value with
+                match binding.Value.Expr with
                 | OperatorExpression binOp ->
                     Assert.Equal(Operator.Add, binOp.Operator)
-                    match binOp.Left with
+                    match binOp.Left.Expr with
                     | IdentifierExpression "a" -> ()
                     | _ -> Assert.Fail("Expected left to be 'a'")
-                    match binOp.Right with
+                    match binOp.Right.Expr with
                     | IdentifierExpression "b" -> ()
                     | _ -> Assert.Fail("Expected right to be 'b'")
                 | _ -> Assert.Fail("Expected OperatorExpression")
@@ -99,7 +99,7 @@ let ``Float literal should parse to AST`` () =
         | Ok (exprNode, _) ->
             match exprNode.Expr with
             | LetBindingExpression binding ->
-                match binding.Value with
+                match binding.Value.Expr with
                 | LiteralExpression (FloatLiteral f) ->
                     Assert.Equal(3.14, f, 3)
                 | _ -> Assert.Fail("Expected FloatLiteral")
@@ -118,11 +118,11 @@ let ``Binding with function call value should parse`` () =
             match exprNode.Expr with
             | LetBindingExpression binding ->
                 Assert.Equal("x", binding.Name)
-                match binding.Value with
+                match binding.Value.Expr with
                 | FunctionCallExpression call ->
                     Assert.Equal("f", call.FunctionName)
                     Assert.Single(call.Arguments) |> ignore
-                    match call.Arguments.[0] with
+                    match call.Arguments.[0].Expr with
                     | IdentifierExpression "a" -> ()
                     | _ -> Assert.Fail("Expected argument 'a'")
                 | _ -> Assert.Fail("Expected FunctionCallExpression")
@@ -140,7 +140,7 @@ let ``Negative integer literal should parse`` () =
         | Ok (exprNode, _) ->
             match exprNode.Expr with
             | LetBindingExpression binding ->
-                match binding.Value with
+                match binding.Value.Expr with
                 | LiteralExpression (IntLiteral n) ->
                     Assert.Equal(-42, n)
                 | _ -> Assert.Fail("Expected IntLiteral(-42)")
@@ -158,10 +158,10 @@ let ``Negative integer in binary op should parse`` () =
         | Ok (exprNode, _) ->
             match exprNode.Expr with
             | LetBindingExpression binding ->
-                match binding.Value with
+                match binding.Value.Expr with
                 | OperatorExpression binOp ->
                     Assert.Equal(Operator.Add, binOp.Operator)
-                    match binOp.Right with
+                    match binOp.Right.Expr with
                     | LiteralExpression (IntLiteral n) -> Assert.Equal(-1, n)
                     | _ -> Assert.Fail("Expected IntLiteral(-1)")
                 | _ -> Assert.Fail("Expected OperatorExpression")
@@ -179,13 +179,13 @@ let ``f -1 parses as subtraction not function call (same as F#)`` () =
         | Ok (exprNode, _) ->
             match exprNode.Expr with
             | LetBindingExpression binding ->
-                match binding.Value with
+                match binding.Value.Expr with
                 | OperatorExpression binOp ->
                     Assert.Equal(Operator.Subtract, binOp.Operator)
-                    match binOp.Left with
+                    match binOp.Left.Expr with
                     | IdentifierExpression "f" -> ()
                     | _ -> Assert.Fail("Expected left 'f'")
-                    match binOp.Right with
+                    match binOp.Right.Expr with
                     | LiteralExpression (IntLiteral 1) -> ()
                     | _ -> Assert.Fail("Expected right IntLiteral(1)")
                 | _ -> Assert.Fail("Expected OperatorExpression")
@@ -203,11 +203,11 @@ let ``Negative literal as function arg requires parens`` () =
         | Ok (exprNode, _) ->
             match exprNode.Expr with
             | LetBindingExpression binding ->
-                match binding.Value with
+                match binding.Value.Expr with
                 | FunctionCallExpression call ->
                     Assert.Equal("f", call.FunctionName)
                     Assert.Single(call.Arguments) |> ignore
-                    match call.Arguments.[0] with
+                    match call.Arguments.[0].Expr with
                     | LiteralExpression (IntLiteral n) -> Assert.Equal(-1, n)
                     | _ -> Assert.Fail("Expected IntLiteral(-1)")
                 | _ -> Assert.Fail("Expected FunctionCallExpression")
@@ -225,7 +225,7 @@ let ``Negative float literal should parse`` () =
         | Ok (exprNode, _) ->
             match exprNode.Expr with
             | LetBindingExpression binding ->
-                match binding.Value with
+                match binding.Value.Expr with
                 | LiteralExpression (FloatLiteral f) ->
                     Assert.Equal(-3.14, f, 3)
                 | _ -> Assert.Fail("Expected FloatLiteral(-3.14)")
@@ -264,7 +264,7 @@ let ``Binding type is always Inferred (no typed let bindings yet)`` () =
                 Assert.Equal(Inferred, binding.Type)
             | _ -> Assert.Fail("Expected LetBindingExpression")
 
-[<Fact(Skip = "Typed let bindings not yet supported in AST builder")>]
+[<Fact>]
 let ``Typed let binding should parse with explicit type`` () =
     let source = "let x: i32 = 5"
 

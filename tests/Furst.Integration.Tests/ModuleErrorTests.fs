@@ -21,7 +21,7 @@ let main args =
     cleanup fixture
     Assert.NotEqual(0, result.ExitCode)
 
-[<Fact(Skip = "Needs forward-ref checking for let bindings after parser fix")>]
+[<Fact>]
 let ``Private cross-module access fails build`` () =
     let fixture = createProject "privxmod" "executable" [
         "secret.fu", """

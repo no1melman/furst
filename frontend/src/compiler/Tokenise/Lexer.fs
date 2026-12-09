@@ -31,30 +31,49 @@ let typedParameterParser =
 let singleParameterParser =
   parameterTokenParser |>> List.singleton
 
+/// `()` as a parameter is the unit pattern, lexed as `(_: unit)`
+let unitParameterParser =
+  attempt (enclosementOpenOperatorTokenParser .>> pManyWhitespace .>>. enclosementClosedOperatorTokenParser)
+  |>> fun (openP, closeP) ->
+        let at token = { openP with Token = token; Length = TokenLength 1 }
+        [ openP; at (Parameter "_"); at TypeIdentifier; at (TypeDefinition Unit); closeP ]
+
 let parameterDefinitionParser =
-  sepEndBy1 (attempt singleParameterParser <|> typedParameterParser) pWhitespace
+  sepEndBy1 (attempt singleParameterParser <|> unitParameterParser <|> typedParameterParser) pWhitespace
   |>> List.collect id
 
 let letNameParser =
-  (attempt operatorNameParser) <|> (wordTokenParser <?> "Expecting variable identifier")
+  (attempt operatorNameParser |>> List.singleton)
+  <|> (wordTokenParser <?> "Expecting variable identifier" .>>. opt typeParamListTokenParser
+       |>> fun (name, typeParams) -> name :: Option.toList typeParams)
+
+let private bindingHeadParser (introducer: Parser<TokenWithMetadata list>) =
+  pipe5
+    (introducer .>> pManyWhitespace)
+    (letNameParser .>> pManyWhitespace)
+    (opt (parameterDefinitionParser .>> pManyWhitespace))
+    (opt (typeIdentifierTokenParser .>> pManyWhitespace1 .>>. typeChoicesTokenParser .>> pManyWhitespace1 |>> List.fromPair ) .>> pManyWhitespace)
+    assignmentSymbolTokenParser
+    (fun introducerTokens variableName maybeParameters maybeVariableType assignment ->
+        let variableType = maybeVariableType |> Option.defaultValue []
+        let parameters = maybeParameters |> Option.defaultValue []
+        [ yield! introducerTokens; yield! variableName; yield! parameters; yield! variableType; assignment ])
 
 let letBlockParser =
+  let letIntroducer =
+    (letWordTokenParser <?> "Expecting let keyword" .>> pManyWhitespace)
+    .>>. opt (recWordTokenParser .>> pManyWhitespace1)
+    |>> fun (letToken, recToken) -> letToken :: Option.toList recToken
   pipe2
     (opt (privateWordTokenParser .>> pManyWhitespace))
-    (pipe5
-      (letWordTokenParser <?> "Expecting let keyword" .>> pManyWhitespace)
-      (letNameParser .>> pManyWhitespace)
-      (opt (parameterDefinitionParser .>> pManyWhitespace))
-      (opt (typeIdentifierTokenParser .>> pManyWhitespace1 .>>. typeChoicesTokenParser .>> pManyWhitespace1 |>> List.fromPair ) .>> pManyWhitespace)
-      assignmentSymbolTokenParser
-      (fun letToken variableName maybeParameters maybeVariableType assignment ->
-          let variableType = maybeVariableType |> Option.defaultValue []
-          let parameters = maybeParameters |> Option.defaultValue []
-          [ letToken; variableName; yield! parameters; yield! variableType; assignment ]))
+    (bindingHeadParser letIntroducer)
     (fun maybePrivate tokens ->
         match maybePrivate with
         | Some privateToken -> [ privateToken; yield! tokens ]
         | None -> tokens)
+
+let andBlockParser =
+  bindingHeadParser (andWordTokenParser .>> pManyWhitespace1 |>> List.singleton)
 
 let fieldParser =
   pipe3
@@ -80,9 +99,9 @@ let structParser =
   let structName = wordTokenParser <?> "Expecting a struct name"
   pipe3
     structWordTokenParser
-    (spaces1 >>. structName .>> spaces1)
+    (spaces1 >>. structName .>>. opt typeParamListTokenParser .>> spaces1 |>> fun (name, typeParams) -> name :: Option.toList typeParams)
     (attempt emptyBraces <|> structContent)
-    (fun a b c -> [ a; b; yield! c ])
+    (fun a b c -> [ a; yield! b; yield! c ])
 
 let indentTokenParser =
   manySatisfy (fun c -> c = ' ' || c = '\t') |>> fun spaces -> spaces.Length
@@ -135,23 +154,60 @@ let tokenParser =
     enclosementOpenOperatorTokenParser
     enclosementClosedOperatorTokenParser
     attempt userOperatorTokenParser
+    barBarBarSymbolTokenParser
+    barBarSymbolTokenParser
     pipeSymbolTokenParser
+    ampAmpAmpSymbolTokenParser
+    ampAmpSymbolTokenParser
+    hatHatHatSymbolTokenParser
+    tildeTildeTildeSymbolTokenParser
+    lessLessLessSymbolTokenParser
+    greaterGreaterGreaterSymbolTokenParser
+    lessGreaterSymbolTokenParser
+    lessEqualSymbolTokenParser
+    greaterEqualSymbolTokenParser
     additionSymbolTokenParser
     subtractionSymbolTokenParser
     multiplySymbolTokenParser
+    slashSymbolTokenParser
+    percentSymbolTokenParser
     semiColonSymbolTokenParser
     greaterThanSymbolTokenParser
     lessThanSymbolTokenParser
     matchWordTokenParser
     typeWordTokenParser
     numberLiteralTokenParser
+    charLiteralTokenParser
+    fieldSuffixTokenParser
     qualifiedNameParser
   ]
 
 let (<!>) (p: Parser<_,_>) _label : Parser<_,_> = p
 
+/// Newlines inside `{ }` separate fields, so they lex as `;`.
+let private braceLineBreakParser : Parser<TokenWithMetadata> =
+  withPosition (many1 (attempt (pManyWhitespace >>. newline)) >>. pManyWhitespace >>% SemiColonTerminator)
+
+let braceGroupParser, private braceGroupParserRef = createParserForwardedToRef<TokenWithMetadata list, BlockScopeParserState> ()
+
+braceGroupParserRef.Value <-
+  let item =
+    choice [
+      braceLineBreakParser |>> List.singleton
+      braceGroupParser .>> pManyWhitespace
+      notFollowedBy (pchar '}') >>. tokenParser .>> pManyWhitespace |>> List.singleton
+    ]
+  pipe3
+    (openBracesTokenParser .>> pManyWhitespace)
+    (many item)
+    (closedBracesTokenParser <?> "Expecting '}'")
+    (fun openB inner closeB -> [ openB; yield! List.collect id inner; closeB ])
+
 let pPotentialExpr =
-  (attempt letBlockParser <!> "let block") <|> (tokenParser |>> List.singleton <!> "Token parser")
+  (attempt letBlockParser <!> "let block")
+  <|> attempt andBlockParser
+  <|> braceGroupParser
+  <|> (tokenParser |>> List.singleton <!> "Token parser")
 
 let alwaysSome _ : TokenWithMetadata list option =
   Some []
@@ -172,40 +228,82 @@ let pLineExpr =
                     |> Option.map (fun e -> { Indent = indent; Expressions = e; Body = [] })
   ) newline
 
+/// Every character must lex; otherwise the rest of the file would be silently dropped
+let private pEndOfInput : Parser<unit> =
+  eof <|> (lookAhead anyChar >>= fun c -> fail $"unexpected character '{c}'")
 
 let nestRows (items: Row list) =
-    let rec sortViaIndent indent items =
-      match items with
-      | [ _ ] | [  ] -> items
-      | _ ->
-        // start of with blockScope
-        ([], [])
-        |> List.foldBack (fun item (currentScope, completeScope) ->
-              // while the indents are not at the current level
-              if item.Indent <> indent then
-                  // store them in the current scope
-                  item :: currentScope, completeScope
-              else
-                  // when we hit the next item with same indent
-                  // everything from the completeScope should now be nested in its body
-                  [], { item with Body = currentScope @ item.Body } :: completeScope ) items
-        |> snd
-        |> List.map (fun item ->
-             // keep drilling down until or nested bodies have been sorted.
-             { item with Body = sortViaIndent (indent + 2) item.Body })
+    let rec nest (rows: Row list) =
+        match rows with
+        | [] -> []
+        | head :: rest ->
+            let body = rest |> List.takeWhile (fun row -> row.Indent > head.Indent)
+            { head with Body = nest body } :: nest (List.skip body.Length rest)
+    nest items
 
-    sortViaIndent 0 items
+let private camelCase (name: string) =
+  match name.Split('_', System.StringSplitOptions.RemoveEmptyEntries) |> Array.toList with
+  | [] -> name
+  | first :: rest -> first + (rest |> List.map (fun part -> string (System.Char.ToUpper part.[0]) + part.[1..]) |> String.concat "")
+
+let rec private typeWords (typeDef: TypeDefinitions) : string list =
+  match typeDef with
+  | UserDefined name -> name.Split('.') |> Array.toList
+  | Applied (head, args) -> typeWords head @ List.collect typeWords args
+  | _ -> []
+
+let private wordsOf (token: Tokens) : string list =
+  match token with
+  | Name (Word w) -> [ w ]
+  | Parameter p -> [ p ]
+  | QualifiedName parts -> parts
+  | FieldSuffix fields -> fields
+  | TypeDefinition typeDef -> typeWords typeDef
+  | _ -> []
+
+/// `_` is only the wildcard on its own (ADR-0014.1p)
+let private underscoreError (docName: string) (rows: Row list) : string option =
+  let rec tokens (row: Row) = row.Expressions @ List.collect tokens row.Body
+  rows
+  |> List.collect tokens
+  |> List.tryPick (fun token ->
+       wordsOf token.Token
+       |> List.tryFind (fun word -> word <> "_" && word.Contains '_')
+       |> Option.map (fun word ->
+            let (Line line), (Column col) = token.Line, token.Column
+            $"{docName}:{line}:{col}: identifiers can't contain '_'; write `{camelCase word}`"))
+
+let private malformedTypeError (docName: string) (rows: Row list) : string option =
+  let rec tokens (row: Row) = row.Expressions @ List.collect tokens row.Body
+  rows
+  |> List.collect tokens
+  |> List.tryPick (fun token ->
+       match token.Token with
+       | MalformedType message ->
+           let (Line line), (Column col) = token.Line, token.Column
+           Some $"{docName}:{line}:{col}: {message}"
+       | _ -> None)
 
 let tokenise docName code =
-  runParserOnString pLineExpr BlockScopeParserState.Default docName code
+  runParserOnString (pLineExpr .>> pEndOfInput) BlockScopeParserState.Default docName code
   |> function
      | Success (lines, _, _) ->
          let parsedLines =
            lines
            |> List.choose id
-         Result.Ok (parsedLines |> nestRows)
-     | Failure (e,_,_) ->
-         Result.Error e
+         let rows = parsedLines |> nestRows
+         match malformedTypeError docName rows |> Option.orElseWith (fun () -> underscoreError docName rows) with
+         | Some error -> Result.Error error
+         | None -> Result.Ok rows
+     | Failure (e, error, _) ->
+         let unexpected =
+           ErrorMessageList.ToSortedArray error.Messages
+           |> Array.tryPick (function
+                | :? ErrorMessage.Message as m when m.String.StartsWith "unexpected character" -> Some m.String
+                | _ -> None)
+         match unexpected with
+         | Some message -> Result.Error $"{docName}:{error.Position.Line}:{error.Position.Column}: {message}"
+         | None -> Result.Error e
 
 
 let rec printRow (row: Row) : unit =
@@ -233,12 +331,37 @@ let rec printRow (row: Row) : unit =
        | Match
        | TypeIdentifier
        | Type as t -> sprintf "%s " (t.ToString().ToLowerInvariant()) |> append
-       | TypeDefinition t -> sprintf "%s " (t.ToString().ToLowerInvariant()) |> append
+       | Slash -> "/ " |> append
+       | Percent -> "% " |> append
+       | LessGreater -> "<> " |> append
+       | LessEqual -> "<= " |> append
+       | GreaterEqual -> ">= " |> append
+       | AmpAmp -> "&& " |> append
+       | BarBar -> "|| " |> append
+       | AmpAmpAmp -> "&&& " |> append
+       | BarBarBar -> "||| " |> append
+       | HatHatHat -> "^^^ " |> append
+       | TildeTildeTilde -> "~~~ " |> append
+       | LessLessLess -> "<<< " |> append
+       | GreaterGreaterGreater -> ">>> " |> append
+       | NotKeyword -> "not " |> append
+       | IfKeyword -> "if " |> append
+       | ThenKeyword -> "then " |> append
+       | ElseKeyword -> "else " |> append
+       | ElifKeyword -> "elif " |> append
+       | RecKeyword -> "rec " |> append
+       | AndKeyword -> "and " |> append
+       | TypeDefinition t -> sprintf "%s " (typeName t) |> append
+       | MalformedType message -> sprintf "(MalformedType %s) " message |> append
+       | TypeParamList names -> sprintf "<%s> " (String.concat ", " names) |> append
        | Parameter p -> sprintf "(Parameter %s) " p |> append
        | Name (Word w) -> sprintf "%s " w |> append
        | QualifiedName parts -> sprintf "%s " (System.String.Join(".", parts)) |> append
-       | NumberLiteral (IntValue i)   -> sprintf "%d " i |> append
-       | NumberLiteral (FloatValue f) -> sprintf "%g " f |> append
+       | FieldSuffix fields -> sprintf ".%s " (System.String.Join(".", fields)) |> append
+       | NumberLiteral (IntValue (i, kind)) -> sprintf "%O%s " i (typeName kind) |> append
+       | NumberLiteral (FloatValue (f, kind)) -> sprintf "%g%s " f (typeName kind) |> append
+       | BooleanLiteral b -> sprintf "%b " b |> append
+       | CharacterLiteral c -> sprintf "'%s' " (System.Char.ConvertFromUtf32 c) |> append
        | OperatorName n -> sprintf "%s " n |> append
        | OperatorUse n -> sprintf "%s " n |> append
        | NoToken -> ()

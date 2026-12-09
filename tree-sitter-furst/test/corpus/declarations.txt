@@ -1,0 +1,127 @@
+================================================================================
+Module, open and lib
+================================================================================
+
+mod Geometry.Shapes
+open Math
+lib Shapes
+--------------------------------------------------------------------------------
+
+(source_file
+  (module_declaration
+    (qualified_name
+      (identifier)
+      (identifier)))
+  (open_declaration
+    (identifier))
+  (library_declaration
+    (identifier)))
+
+================================================================================
+Module with a body
+================================================================================
+
+mod Math
+  let double x =
+    x + x
+--------------------------------------------------------------------------------
+
+(source_file
+  (module_declaration
+    (identifier)
+    (block
+      (let_definition
+        (identifier)
+        (parameters
+          (parameter))
+        (block
+          (expression_statement
+            (binary_expression
+              (identifier)
+              (identifier))))))))
+
+================================================================================
+Struct declaration
+================================================================================
+
+struct Point {
+  x: i32
+  y: i32
+}
+--------------------------------------------------------------------------------
+
+(source_file
+  (struct_declaration
+    (type_identifier)
+    (field_declaration_list
+      (field_declaration
+        (field_identifier)
+        (type_identifier))
+      (field_declaration
+        (field_identifier)
+        (type_identifier)))))
+
+================================================================================
+Struct declaration on one line with type parameters
+================================================================================
+
+struct Pair<A, B> { first: A; second: B }
+--------------------------------------------------------------------------------
+
+(source_file
+  (struct_declaration
+    (type_identifier)
+    (type_parameters
+      (type_identifier)
+      (type_identifier))
+    (field_declaration_list
+      (field_declaration
+        (field_identifier)
+        (type_identifier))
+      (field_declaration
+        (field_identifier)
+        (type_identifier)))))
+
+================================================================================
+Struct construction
+================================================================================
+
+let p = Point { x = 1; y = 2 }
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (struct_expression
+      (type_identifier)
+      (field_initializer
+        (field_identifier)
+        (integer))
+      (field_initializer
+        (field_identifier)
+        (integer)))))
+
+================================================================================
+Multi-line struct construction
+================================================================================
+
+let p =
+  Point {
+    x = 1
+    y = 2
+  }
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (block
+      (expression_statement
+        (struct_expression
+          (type_identifier)
+          (field_initializer
+            (field_identifier)
+            (integer))
+          (field_initializer
+            (field_identifier)
+            (integer)))))))

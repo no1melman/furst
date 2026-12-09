@@ -46,6 +46,18 @@ let main args =
     cleanup fixture
     Assert.Equal(42, result.ExitCode)
 
+[<Fact>]
+let ``Executable builds and runs from a directory with spaces`` () =
+    let fixture = createProjectAt (createSpacedTempDir ()) "spaced" "type: executable" [
+        "main.fu", """
+let main args =
+  42
+"""
+    ]
+    let result = runProject fixture
+    cleanup fixture
+    Assert.Equal(42, result.ExitCode)
+
 // -- Type system: typed parameters --
 
 [<Fact>]

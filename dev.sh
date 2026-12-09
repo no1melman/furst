@@ -17,15 +17,37 @@ configure() {
 }
 
 build()   { cmake --build build "$@"; }
-test()    { ctest --test-dir build --output-on-failure "$@"; }
+test()    { ensure-fixtures && ctest --test-dir build --output-on-failure "$@"; }
 fmt()     { cmake --build build --target format; }
 lint()    { cmake --build build --target lint; }
 clean()   { rm -rf build; }
 rebuild() { clean && configure "$@" && build; }
 cycle()   { fmt && build && test; }
 
+FIXTURE_GEN="${ROOT}/frontend/tests/Emit/GenerateFixtures.fs"
+FIXTURE_DIR="${ROOT}/backend/tests/fixtures"
+
 gen-fixtures() {
     dotnet test "${ROOT}/frontend" --filter 'GenerateFixtures' --verbosity quiet
+}
+
+fixtures-stale() {
+    local name fixture oldest=""
+    for name in $(grep -o 'Generate fixture: [a-z0-9_]*' "${FIXTURE_GEN}" | cut -d' ' -f3); do
+        fixture="${FIXTURE_DIR}/${name}.fso"
+        [[ -f "${fixture}" ]] || return 0
+        if [[ -z "${oldest}" || "${fixture}" -ot "${oldest}" ]]; then oldest="${fixture}"; fi
+    done
+    [[ -n "$(find "${ROOT}/frontend/src" "${ROOT}/frontend/tests/Emit" "${ROOT}/proto" \
+        \( -name bin -o -name obj \) -prune -o \
+        -type f \( -name '*.fs' -o -name '*.fsproj' -o -name '*.proto' \) -newer "${oldest}" -print -quit)" ]]
+}
+
+ensure-fixtures() {
+    if fixtures-stale; then
+        echo "==> .fso fixtures missing or older than frontend sources, regenerating..."
+        gen-fixtures
+    fi
 }
 
 preflight() { gen-fixtures && cycle; }
@@ -37,6 +59,7 @@ publish() {
     echo "==> Building backend (furstc)..."
     cmake -B build -G Ninja && cmake --build build
     cp build/furstc "${ROOT}/build/furstc"
+    cp build/libfurst_rt.a "${ROOT}/build/libfurst_rt.a"
 
     echo "==> Publishing furstp..."
     dotnet publish "${ROOT}/frontend/src/furstp/Furst.Furstp.fsproj" \
@@ -53,17 +76,25 @@ publish() {
     echo "  build/furst    — furst CLI (build, run, new, ...)"
     echo "  build/furstp   — frontend compiler (.fu -> .fso)"
     echo "  build/furstc   — backend compiler (.fso -> native)"
+    echo "  build/libfurst_rt.a — runtime linked into executables"
 }
 
 # Frontend commands
 fe-test()  { cd "${ROOT}/frontend" && dotnet test "$@"; }
 fe-build() { cd "${ROOT}/frontend" && dotnet build "$@"; }
 
+# Tree-sitter commands (nix develop .#treesitter)
+TS_DIR="${ROOT}/tree-sitter-furst"
+export TREE_SITTER_LIBDIR="${TS_DIR}/build"
+ts-generate() { mkdir -p "${TREE_SITTER_LIBDIR}" && cd "${TS_DIR}" && tree-sitter generate "$@"; }
+ts-test()     { ts-generate && tree-sitter test "$@" && tree-sitter parse --quiet "${ROOT}"/examples/*.fu; }
+ts-parse()    { ts-generate && tree-sitter parse "$@"; }
+
 cmd="${1:-help}"
 shift || true
 
 case "$cmd" in
-    configure|build|test|fmt|lint|clean|rebuild|cycle|gen-fixtures|preflight|publish|fe-test|fe-build)
+    configure|build|test|fmt|lint|clean|rebuild|cycle|gen-fixtures|ensure-fixtures|preflight|publish|fe-test|fe-build|ts-generate|ts-test|ts-parse)
         "$cmd" "$@"
         ;;
     help|*)
@@ -72,18 +103,25 @@ case "$cmd" in
         echo "backend:"
         echo "  configure [mode]   cmake configure (debug|release|asan)"
         echo "  build [args]       build all targets"
-        echo "  test [args]        run tests"
+        echo "  test [args]        run tests (runs ensure-fixtures first)"
         echo "  fmt                clang-format"
         echo "  lint               clang-tidy"
         echo "  clean              rm -rf build"
         echo "  rebuild [mode]     clean + configure + build"
         echo "  cycle              fmt + build + test"
         echo "  gen-fixtures       regenerate .fso test fixtures"
+        echo "  ensure-fixtures    gen-fixtures if any .fso fixture is missing or older than"
+        echo "                     frontend sources (.fso is gitignored; fresh checkouts have none)"
         echo "  preflight          gen-fixtures + cycle"
         echo ""
         echo "frontend:"
         echo "  fe-test [args]     dotnet test"
         echo "  fe-build [args]    dotnet build"
+        echo ""
+        echo "tree-sitter (nix develop .#treesitter):"
+        echo "  ts-generate        tree-sitter generate"
+        echo "  ts-test [args]     generate + corpus tests"
+        echo "  ts-parse <file>    generate + print the parse tree"
         echo ""
         echo "full:"
         echo "  publish            build everything into build/"

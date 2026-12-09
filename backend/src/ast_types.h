@@ -10,13 +10,49 @@ namespace furst::ast {
 
 // -- Types --
 
-enum class BuiltinKind { I32, I64, Float, Double, String, Void };
+enum class BuiltinKind {
+    I32,
+    I64,
+    Float,
+    Double,
+    String,
+    Void,
+    Bool,
+    I8,
+    I16,
+    U8,
+    U16,
+    U32,
+    U64,
+    Char
+};
 
 using TypeRef = std::variant<BuiltinKind, std::string>;
 
 // -- Operators --
 
-enum class Operator { Add, Subtract, Multiply };
+enum class Operator {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+    Eq,
+    Ne,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+    And,
+    Or,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Shl,
+    Shr,
+};
+
+enum class UnaryOperator { Negate, Not, BitwiseNot };
 
 // -- Source locations --
 
@@ -29,15 +65,24 @@ struct SourceLocation {
 
 // -- Literals --
 
-using LiteralValue = std::variant<int32_t, double, std::string>;
+// int64_t holds i8/i16/i64, uint64_t holds u8..u64; the width comes from resolved_type
+using LiteralValue = std::variant<int32_t, double, std::string, bool, int64_t, uint64_t, char32_t>;
 
 // -- Expressions --
 
 struct LetBinding;
 struct FunctionCall;
 struct Operation;
+struct UnaryOperation;
+struct Conversion;
+struct StructConstruct;
+struct FieldAccess;
+struct IfExpression;
+struct Unit {};
 
-using ExpressionKind = std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue>;
+using ExpressionKind =
+    std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue, UnaryOperation,
+                 Conversion, StructConstruct, FieldAccess, IfExpression, Unit>;
 
 struct Expression {
     std::unique_ptr<ExpressionKind> kind;
@@ -60,6 +105,38 @@ struct Operation {
     Expression left;
     Operator op = Operator::Add;
     Expression right;
+};
+
+struct UnaryOperation {
+    UnaryOperator op = UnaryOperator::Negate;
+    Expression operand;
+};
+
+struct Conversion {
+    TypeRef target = BuiltinKind::Void;
+    Expression operand;
+};
+
+struct StructFieldInit {
+    std::string name;
+    Expression value;
+};
+
+struct StructConstruct {
+    std::string struct_name; // fully qualified
+    std::vector<StructFieldInit> fields;
+};
+
+struct FieldAccess {
+    Expression target;
+    std::string field_name;
+};
+
+// An empty else_body means there is no `else` and the expression is unit
+struct IfExpression {
+    Expression condition;
+    std::vector<Expression> then_body;
+    std::vector<Expression> else_body;
 };
 
 // -- Top-level definitions --
