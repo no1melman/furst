@@ -22,9 +22,9 @@ let ``Discarded value points at the discarded expression`` () =
 
 [<Fact>]
 let ``Struct field mismatch points at the field value`` () =
-    let e = typeError "struct P {\n  x: i32\n}\n\nlet f (a: bool) =\n  P { x = a }\n"
-    Assert.Contains("field 'x' of 'Main.P' expects i32, got bool", e)
-    Assert.Contains("at line 6, column 11", e)
+    let e = typeError "struct Pt {\n  x: i32\n}\n\nlet f (a: bool) =\n  Pt { x = a }\n"
+    Assert.Contains("field 'x' of 'Main.Pt' expects i32, got bool", e)
+    Assert.Contains("at line 6, column 12", e)
 
 [<Fact>]
 let ``Wrong argument type points at the argument`` () =

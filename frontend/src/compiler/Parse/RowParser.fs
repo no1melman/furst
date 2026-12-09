@@ -70,6 +70,10 @@ and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Res
             Error { Message = $"Expected name after let, got {nameToken.Token}"
                     Line = nameToken.Line; Column = nameToken.Column; Length = nameToken.Length }
         | Some funcName ->
+            let typeParams, rest =
+                match rest with
+                | { Token = TypeParamList names } :: afterParams -> names, afterParams
+                | _ -> [], rest
             // let binding vs function: if `=` (optionally after `: type`) is immediately after name,
             // it's a let binding. if there are params before `=`, it's a function definition.
             let letBinding =
@@ -81,6 +85,9 @@ and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Res
                     | _ -> None
                 | _ -> None
             match letBinding with
+            | Some _ when not typeParams.IsEmpty ->
+                Error { Message = $"'{funcName}' is not a function; only functions can have type parameters"
+                        Line = nameToken.Line; Column = nameToken.Column; Length = nameToken.Length }
             | Some _ when recursion <> NonRecursive ->
                 Error { Message = $"'{funcName}' is not a function; only functions can be recursive ('let rec' / 'and')"
                         Line = nameToken.Line; Column = nameToken.Column; Length = nameToken.Length }
@@ -117,11 +124,11 @@ and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Res
                               Location = loc }, state')
             | None ->
                 // function definition — tokens before `=` are parameters
-                parseFunctionDef funcName rest row.Body visibility recursion loc state
+                parseFunctionDef funcName typeParams rest row.Body visibility recursion loc state
     | [] ->
         Error (CompileError.Empty "Expected name after let")
 
-and parseFunctionDef (name: string) (afterName: TokenWithMetadata list) (bodyRows: Row list)
+and parseFunctionDef (name: string) (typeParams: string list) (afterName: TokenWithMetadata list) (bodyRows: Row list)
                      (visibility: Visibility) (recursion: Recursion) (loc: SourceLocation) (state: ParseState)
                      : Result<ExpressionNode * ParseState, CompileError> =
     let beforeAssign = afterName |> List.takeWhile (fun t -> t.Token <> Assignment)
@@ -157,6 +164,7 @@ and parseFunctionDef (name: string) (afterName: TokenWithMetadata list) (bodyRow
                 Body = BodyExpression bodyExprs
                 Visibility = visibility
                 Recursion = recursion
+                TypeParams = typeParams
             }
             Ok ({ Expr = FunctionDefinitionExpression (FunctionDefinition details); Location = loc }, state''')
 
@@ -192,7 +200,15 @@ and parseStructChain (row: Row) (state: ParseState) : Result<ExpressionNode * Pa
     let loc = rowLocation row
     match runOnRow (expect Struct >>. expectName) row state with
     | PError e -> Error e
+    | POk (name, _, _) when isTypeParamName name ->
+        let nameToken = row.Expressions.[1]
+        Error { Message = $"`{name}` is a type-parameter name and can't name a struct (ADR-0010.1p)"
+                Line = nameToken.Line; Column = nameToken.Column; Length = nameToken.Length }
     | POk (name, afterName, state') ->
+        let typeParams, afterName =
+            match afterName with
+            | { Token = TypeParamList names } :: rest -> names, rest
+            | _ -> [], afterName
         // register type before parsing body (allows self-referential structs)
         let state' =
             match registerType name [] state' with
@@ -201,7 +217,7 @@ and parseStructChain (row: Row) (state: ParseState) : Result<ExpressionNode * Pa
         match pStructBody afterName state' with
         | PError e -> Error e
         | POk (fields, _, state'') ->
-            Ok (nodeAt loc (StructExpression { Name = name; Fields = fields }), state'')
+            Ok (nodeAt loc (StructExpression { Name = name; Fields = fields; TypeParams = typeParams }), state'')
 
 and parseBody (bodyRows: Row list) (state: ParseState) : Result<ExpressionNode list * ParseState, CompileError> =
     parseRows bodyRows state

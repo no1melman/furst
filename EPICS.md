@@ -129,12 +129,12 @@ Deferred:
 - [x] 6.4 Operator definition — `let (+) a b = ...` syntax for user-defined operators, infix usage desugars to function call
 - [x] 6.5 Precedence and associativity — builtin precedence table, user operators default to lowest precedence
 - [x] 6.6 Backend type-aware codegen — emit `fadd`/`fsub` for floats, `add`/`sub` for ints based on inferred types
-- [ ] 6.7 Type errors in backend — reject type mismatches with source locations from .fso
-- [ ] 6.8 Struct type registration — register struct types in type environment, fields as typed records
-- [ ] 6.9 Struct construction expression — `Point { x = 1, y = 2 }` syntax, type-checked against definition
-- [ ] 6.10 Field access expression — `p.x` syntax, resolves to field index + type
-- [ ] 6.11 Backend struct codegen — bare minimum: LLVM named struct types, stack alloca, GEP for construction and field access. No heap/arena — just enough to prove structs work before memory model ADR
-- [ ] 6.12 Tests — type inference roundtrips, mixed-type errors, struct construction and field access
+- [x] 6.7 Type errors in backend — reject type mismatches with source locations from .fso
+- [x] 6.8 Struct type registration — register struct types in type environment, fields as typed records
+- [x] 6.9 Struct construction expression — `Point { x = 1, y = 2 }` syntax, type-checked against definition
+- [x] 6.10 Field access expression — `p.x` syntax, resolves to field index + type
+- [x] 6.11 Backend struct codegen — bare minimum: LLVM named struct types, stack alloca, GEP for construction and field access. No heap/arena — just enough to prove structs work before memory model ADR
+- [x] 6.12 Tests — type inference roundtrips, mixed-type errors, struct construction and field access
 
 Unresolved questions:
 - user-declarable precedence (`infixl 6 +`) or fixed table?
@@ -149,20 +149,20 @@ Unresolved questions:
 >
 > No dependencies. Unblocks byte-level code, branching and loops-by-recursion.
 
-- [ ] 7.1 `bool` type — `true`/`false` literals, `TBool` in inference, proto `BOOL`, LLVM `i1`
-- [ ] 7.2 Comparison operators — `= <> < > <= >=`, same-type operands, `bool` result, signed/unsigned/float `icmp`/`fcmp`
-- [ ] 7.3 Logical operators — `&&`, `||` (short-circuit via basic blocks), `not`
-- [ ] 7.4 Division & remainder — `/`, `%`, zero check before `sdiv`/`udiv`/`srem`/`urem` → `furst_panic`; float division follows IEEE (inf/NaN)
-- [ ] 7.5 Integer widths — `i8 i16 u8 u16 u32 u64` through lexer, inference, proto, emitter; unsigned picks `udiv`/`lshr`/`icmp u*`
-- [ ] 7.6 Literal suffixes, hex & binary — `42uy 42L 42UL 3.14f 0xFF 0b1010 1_000`, range-checked at compile time
-- [ ] 7.7 Bitwise operators — `&&& ||| ^^^ ~~~ <<< >>>`, shift amount masked to width
-- [ ] 7.8 Precedence table — full ADR-0012 §3 table in `ExpressionParser`, tests for every level pair
-- [ ] 7.9 Conversions — `i8 … u64 float double char` as conversion functions, trunc/ext/`fptosi.sat`
-- [ ] 7.10 `char` type — `'a'`, escapes, `'\u{…}'`, LLVM `i32`
-- [ ] 7.11 `unit` type — `()` literal, `ignore`, non-final body expressions must be `unit`
-- [ ] 7.12 `then` branching (bool shorthand) — `cond then a | b`, chains `a then x | b then y | z`, unit-only form without false branch, lowest precedence, emitted as blocks + `phi`; `if`/`elif`/`else` removed (ADR-0012 §6)
-- [ ] 7.13 `let rec` & `and` — self-reference only with `rec`, mutual recursion groups, symbol table + inference support
-- [ ] 7.14 Guaranteed self tail calls — tail-position detection, self tail call → jump to entry block (holds at `-O0`); other tail calls marked `tail`
+- [x] 7.1 `bool` type — `true`/`false` literals, `TBool` in inference, proto `BOOL`, LLVM `i1`
+- [x] 7.2 Comparison operators — `= <> < > <= >=`, same-type operands, `bool` result, signed/unsigned/float `icmp`/`fcmp`
+- [x] 7.3 Logical operators — `&&`, `||` (short-circuit via basic blocks), `not`
+- [x] 7.4 Division & remainder — `/`, `%`, zero check before `sdiv`/`udiv`/`srem`/`urem` → `furst_panic`; float division follows IEEE (inf/NaN)
+- [x] 7.5 Integer widths — `i8 i16 u8 u16 u32 u64` through lexer, inference, proto, emitter; unsigned picks `udiv`/`lshr`/`icmp u*`
+- [x] 7.6 Literal suffixes, hex & binary — `42uy 42L 42UL 3.14f 0xFF 0b1010 1_000`, range-checked at compile time
+- [x] 7.7 Bitwise operators — `&&& ||| ^^^ ~~~ <<< >>>`, shift amount masked to width
+- [x] 7.8 Precedence table — full ADR-0012 §3 table in `ExpressionParser`, tests for every level pair
+- [x] 7.9 Conversions — `i8 … u64 float double char` as conversion functions, trunc/ext/`fptosi.sat`
+- [x] 7.10 `char` type — `'a'`, escapes, `'\u{…}'`, LLVM `i32`
+- [x] 7.11 `unit` type — `()` literal, `ignore`, non-final body expressions must be `unit`
+- [x] 7.12 `then` branching (bool shorthand) — `cond then a | b`, chains `a then x | b then y | z`, unit-only form without false branch, lowest precedence, emitted as blocks + `phi`; `if`/`elif`/`else` removed (ADR-0012 §6)
+- [x] 7.13 `let rec` & `and` — self-reference only with `rec`, mutual recursion groups, symbol table + inference support
+- [x] 7.14 Guaranteed self tail calls — tail-position detection, self tail call → jump to entry block (holds at `-O0`); other tail calls marked `tail`
 - [ ] 7.15 Tests — inference, emitted IR, integration programs (fib, gcd, UTF-8 byte-mask examples, deep recursion that would overflow without 7.14)
 - [ ] 7.16 Minus spacing — `f -1` is a compile error with fix-it (`f (-1)` / `f - 1`); fix misnamed `LetBindingTests` "f -1 parses as subtraction" test (it tests `f - 1`)
 - [ ] 7.17 Pipe operators — `[<Inline>] let (|>) x f = f x` and `<|` in the standard library (ADR-0013.1p); needs function-typed parameters (Epic 13) and the frontend simplifier
@@ -174,11 +174,11 @@ Unresolved questions:
 >
 > Depends on Epic 7 (needs `bool` and `then` for meaningful generic tests). Structs (6.8–6.11) should land first so generic structs can be built.
 
-- [ ] 8.1 Curried type representation — replace `InferType` cases with `TCon`/`TApp`/`TFun`/`TVar`, primitives as `TCon`, all existing tests pass unchanged
+- [x] 8.1 Curried type representation — replace `InferType` cases with `TCon`/`TApp`/`TFun`/`TVar`, primitives as `TCon`, all existing tests pass unchanged
 - [ ] 8.2 Constructor arity table — type environment records arity per constructor, "`List` expects 1 type argument" errors
 - [ ] 8.3 Type schemes — environment maps names to `∀vars. type`, `generalize`, `instantiate`
 - [ ] 8.4 Let-polymorphism — generalise top-level and local function lets, value restriction for non-functions, `let rec` monomorphic in own body
-- [ ] 8.5 Generic syntax in type position — `<A, B>` in annotations, struct declarations and after function names; implicit params from uppercase unknown names
+- [x] 8.5 Generic syntax in type position — `<A, B>` in annotations, struct declarations and after function names; implicit params from uppercase unknown names
 - [ ] 8.6 HKT guard — parser accepts `f<a>` on type variables and bare constructors in `impl`; checker rejects with "higher-kinded types are not supported yet"
 - [ ] 8.7 Generic structs — `struct Pair<A, B>`, construction and field access instantiate type args
 - [ ] 8.8 Monomorphisation pass — reachability walk from entry/public roots, specialise each generic function per concrete type args, mangle `name$T1$T2`, `.fso` contains only concrete defs

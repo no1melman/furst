@@ -43,7 +43,9 @@ let parameterDefinitionParser =
   |>> List.collect id
 
 let letNameParser =
-  (attempt operatorNameParser) <|> (wordTokenParser <?> "Expecting variable identifier")
+  (attempt operatorNameParser |>> List.singleton)
+  <|> (wordTokenParser <?> "Expecting variable identifier" .>>. opt typeParamListTokenParser
+       |>> fun (name, typeParams) -> name :: Option.toList typeParams)
 
 let private bindingHeadParser (introducer: Parser<TokenWithMetadata list>) =
   pipe5
@@ -55,7 +57,7 @@ let private bindingHeadParser (introducer: Parser<TokenWithMetadata list>) =
     (fun introducerTokens variableName maybeParameters maybeVariableType assignment ->
         let variableType = maybeVariableType |> Option.defaultValue []
         let parameters = maybeParameters |> Option.defaultValue []
-        [ yield! introducerTokens; variableName; yield! parameters; yield! variableType; assignment ])
+        [ yield! introducerTokens; yield! variableName; yield! parameters; yield! variableType; assignment ])
 
 let letBlockParser =
   let letIntroducer =
@@ -97,9 +99,9 @@ let structParser =
   let structName = wordTokenParser <?> "Expecting a struct name"
   pipe3
     structWordTokenParser
-    (spaces1 >>. structName .>> spaces1)
+    (spaces1 >>. structName .>>. opt typeParamListTokenParser .>> spaces1 |>> fun (name, typeParams) -> name :: Option.toList typeParams)
     (attempt emptyBraces <|> structContent)
-    (fun a b c -> [ a; b; yield! c ])
+    (fun a b c -> [ a; yield! b; yield! c ])
 
 let indentTokenParser =
   manySatisfy (fun c -> c = ' ' || c = '\t') |>> fun spaces -> spaces.Length
@@ -244,13 +246,19 @@ let private camelCase (name: string) =
   | [] -> name
   | first :: rest -> first + (rest |> List.map (fun part -> string (System.Char.ToUpper part.[0]) + part.[1..]) |> String.concat "")
 
+let rec private typeWords (typeDef: TypeDefinitions) : string list =
+  match typeDef with
+  | UserDefined name -> name.Split('.') |> Array.toList
+  | Applied (head, args) -> typeWords head @ List.collect typeWords args
+  | _ -> []
+
 let private wordsOf (token: Tokens) : string list =
   match token with
   | Name (Word w) -> [ w ]
   | Parameter p -> [ p ]
   | QualifiedName parts -> parts
   | FieldSuffix fields -> fields
-  | TypeDefinition (UserDefined name) -> name.Split('.') |> Array.toList
+  | TypeDefinition typeDef -> typeWords typeDef
   | _ -> []
 
 /// `_` is only the wildcard on its own (ADR-0014.1p)
@@ -265,6 +273,17 @@ let private underscoreError (docName: string) (rows: Row list) : string option =
             let (Line line), (Column col) = token.Line, token.Column
             $"{docName}:{line}:{col}: identifiers can't contain '_'; write `{camelCase word}`"))
 
+let private malformedTypeError (docName: string) (rows: Row list) : string option =
+  let rec tokens (row: Row) = row.Expressions @ List.collect tokens row.Body
+  rows
+  |> List.collect tokens
+  |> List.tryPick (fun token ->
+       match token.Token with
+       | MalformedType message ->
+           let (Line line), (Column col) = token.Line, token.Column
+           Some $"{docName}:{line}:{col}: {message}"
+       | _ -> None)
+
 let tokenise docName code =
   runParserOnString (pLineExpr .>> pEndOfInput) BlockScopeParserState.Default docName code
   |> function
@@ -273,7 +292,7 @@ let tokenise docName code =
            lines
            |> List.choose id
          let rows = parsedLines |> nestRows
-         match underscoreError docName rows with
+         match malformedTypeError docName rows |> Option.orElseWith (fun () -> underscoreError docName rows) with
          | Some error -> Result.Error error
          | None -> Result.Ok rows
      | Failure (e, error, _) ->
@@ -333,6 +352,8 @@ let rec printRow (row: Row) : unit =
        | RecKeyword -> "rec " |> append
        | AndKeyword -> "and " |> append
        | TypeDefinition t -> sprintf "%s " (typeName t) |> append
+       | MalformedType message -> sprintf "(MalformedType %s) " message |> append
+       | TypeParamList names -> sprintf "<%s> " (String.concat ", " names) |> append
        | Parameter p -> sprintf "(Parameter %s) " p |> append
        | Name (Word w) -> sprintf "%s " w |> append
        | QualifiedName parts -> sprintf "%s " (System.String.Join(".", parts)) |> append

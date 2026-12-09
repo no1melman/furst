@@ -69,15 +69,53 @@ let greaterGreaterGreaterSymbolTokenParser : Parser<_> = withPosition (pstring "
 let lessGreaterSymbolTokenParser : Parser<_> = withPosition (pstring "<>" >>% LessGreater)
 let lessEqualSymbolTokenParser : Parser<_> = withPosition (pstring "<=" >>% LessEqual)
 let greaterEqualSymbolTokenParser : Parser<_> = withPosition (pstring ">=" >>% GreaterEqual)
+let private namedType (parts: string list) : TypeDefinitions =
+    match parts with
+    | [ "_" ] -> Inferred
+    | [ word ] ->
+        match tryPrimitiveType word with
+        | Some primitive -> primitive
+        | None when isTypeParamName word -> TypeParam word
+        | None -> UserDefined word
+    | _ -> UserDefined (String.concat "." parts)
+
+/// Never fails once `<` is read: a malformed type becomes an error value, reported after lexing
+/// (a parse failure here would be swallowed by the `attempt` around the whole `let` header)
+let private typeExpression, private typeExpressionRef = createParserForwardedToRef<Result<TypeDefinitions, string>, BlockScopeParserState> ()
+
+let private typeArguments : Parser<Result<TypeDefinitions list, string>> =
+    let inlineSpaces = skipManySatisfy (fun c -> c = ' ')
+    let argument = inlineSpaces >>. (typeExpression <|> preturn (Result.Error "expected a type")) .>> inlineSpaces
+    let empty = pchar '>' >>% Result.Error "a type argument can't be empty; use `_` to infer it, e.g. `List<_>`"
+    let closed (args: Result<TypeDefinitions, string> list) =
+        let collected = args |> List.fold (fun acc arg -> Result.bind (fun xs -> Result.map (fun x -> xs @ [ x ]) arg) acc) (Result.Ok [])
+        (pchar '>' >>% collected) <|> preturn (Result.bind (fun _ -> Result.Error "expected `,` or `>` in the type argument list") collected)
+    pchar '<' >>. inlineSpaces >>. (empty <|> (sepBy1 argument (pchar ',') >>= closed))
+
+typeExpressionRef.Value <-
+    sepBy1 wordParser (pchar '.') .>>. opt typeArguments |>> fun (parts, args) ->
+        match args with
+        | None -> Result.Ok (namedType parts)
+        | Some args -> args |> Result.map (fun args -> Applied (namedType parts, args))
+
 let typeChoicesTokenParser : Parser<_> =
-    withPosition (sepBy1 wordParser (pchar '.') |>> fun parts ->
-        match parts with
-        | [ word ] ->
-            match tryPrimitiveType word with
-            | Some primitive -> TypeDefinition primitive
-            | None -> TypeDefinition (UserDefined word)
-        | _ -> TypeDefinition (UserDefined (String.concat "." parts)))
+    withPosition (typeExpression |>> function Result.Ok t -> TypeDefinition t | Result.Error message -> MalformedType message)
 let typeIdentifierTokenParser : Parser<_> = withPosition (pchar ':' >>% TypeIdentifier)
+
+/// `<T, TKey>` after a function or struct name; like types, a bad list becomes a MalformedType token
+let typeParamListTokenParser : Parser<_> =
+    let inlineSpaces = skipManySatisfy (fun c -> c = ' ')
+    let name = inlineSpaces >>. (wordParser <|> preturn "") .>> inlineSpaces
+    let check (names: string list) =
+        let duplicate = names |> List.countBy id |> List.tryFind (fun (_, count) -> count > 1)
+        match names |> List.tryFind (isTypeParamName >> not), duplicate with
+        | Some "", _ -> MalformedType "expected a type parameter name"
+        | Some bad, _ -> MalformedType $"`{bad}` isn't a type-parameter name; use a single capital (`T`) or `T` followed by a capital (`TKey`)"
+        | None, Some (name, _) -> MalformedType $"type parameter `{name}` is declared twice"
+        | None, None -> TypeParamList names
+    let empty = pchar '>' >>% MalformedType "a type parameter list can't be empty"
+    let closed names = (pchar '>' >>% check names) <|> preturn (MalformedType "expected `,` or `>` in the type parameter list")
+    withPosition (pchar '<' >>. inlineSpaces >>. (empty <|> (sepBy1 name (pchar ',') >>= closed)))
 
 let isOperatorSymbolChar c = c = '|' || c = '>' || c = '<' || c = '+' || c = '-' || c = '*'
 

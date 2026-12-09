@@ -28,6 +28,7 @@
     <Compile Include="Check/CoreExpressionInferenceTests.fs" />
     <Compile Include="Check/ControlFlowInferenceTests.fs" />
     <Compile Include="Check/ExpressionLocationTests.fs" />
+    <Compile Include="Check/GenericAnnotationCheckTests.fs" />
     <Compile Include="Core/AstWalkerTests.fs" />
     <Compile Include="Parse/Ast/LetBindingTests.fs" />
     <Compile Include="Parse/Ast/FunctionDefinitionTests.fs" />
@@ -42,6 +43,7 @@
     <Compile Include="Parse/Ast/FieldSuffixTests.fs" />
     <Compile Include="Parse/Ast/FieldSuffixErrorTests.fs" />
     <Compile Include="Parse/Ast/UnitParameterTests.fs" />
+    <Compile Include="Parse/Ast/GenericTypeAnnotationTests.fs" />
     <Compile Include="Parse/DebugAstTest.fs" />
     <Compile Include="Lower/LambdaLiftingTests.fs" />
     <Compile Include="Emit/RoundtripTests.fs" />

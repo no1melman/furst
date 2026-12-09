@@ -61,7 +61,7 @@ Items 1–6 done 2026-11-29.
 
 ## Parked design questions — `docs/discussions/adr-audit-2026-11-28.md`
 Not blocking Milestone 1; take up when the relevant epic starts. One topic per message.
-- [ ] Chunk 10 rest: top-level signatures (ADR-0002); any-operator-symbol (old 7.6)
+- [ ] Chunk 10 rest: top-level signatures (ADR-0002), incl. type holes (`List<_>`) in exported signatures (ADR-0010.3p §4); any-operator-symbol (old 7.6)
 - [ ] Chunk 11: prelude contents; no-shadowing vs `match`/lambda variables; orphan-rule unit; `then … |` inside a `match` arm
 - [ ] Chunk 12: stale docs/statuses, incl. an ADR-0008.1 amendment for its `'a`, `Node`, `let main = 0` examples
 - [ ] Chunk 13: naming for functions/values/modules/constants; formatter on build (rewrite vs fail); state that built-in primitives are lowercase (ADR-0014)
@@ -74,12 +74,12 @@ Not blocking Milestone 1; take up when the relevant epic starts. One topic per m
 
 See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are hand-written in Furst.
 
-- [x] Epic 6 rest: structs (awaiting EPICS tick) — 6.8 type registration, 6.9 construction, 6.10 field access, 6.11 backend codegen, 6.12 tests
-- [x] Epic 7: Core expressions & control flow (ADR-0012, awaiting EPICS tick) — bool, comparisons, if/elif/else (to be replaced by `then`), division, u8…u64, bitwise, conversions, `let rec`, guaranteed self tail calls
+- [x] Epic 6 rest: structs — 6.8 type registration, 6.9 construction, 6.10 field access, 6.11 backend codegen, 6.12 tests
+- [x] Epic 7: Core expressions & control flow (ADR-0012; 7.1–7.14 ticked, 7.15 lacks the UTF-8 byte-mask example) — bool, comparisons, if/elif/else (to be replaced by `then`), division, u8…u64, bitwise, conversions, `let rec`, guaranteed self tail calls
 - [x] 1. Finish `feat/frontend-foundations` (incl. executables calling libraries)
 - [x] 2. (3fc48bf) `then` replaces `if`/`elif`/`else` (ADR-0012 §6): `cond then a | b`, `|` continuation rows, no block branches; `if`/`elif`/`else` reserved with hint errors
 - [x] 3. Top-level constant values in the backend, incl. field access on them (`origin.x`); `private let` honoured. Constant-only rule deferred to step 5
-- [ ] 4. EPICS 8.1 + 8.5 — generic types in annotations only
+- [x] 4. EPICS 8.1 + 8.5 — generic types in annotations only: `TCon`/`TApp` (ADR-0010.2p), `List<i32>`/`T`/`List<_>` (ADR-0010.3p) and `<T>` lists parse; checker rejects type params, generic structs and every application until 8.3–8.7. Design log: `docs/discussions/step4-generic-annotations.md`
 - [ ] 5. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`
   - [ ] Top-level values with effects: once `extern` exists, re-evaluating a top-level value on each use is observable (`let fd = open …`). Decide: ban calls in top-level values (constant-only; ~30 test harnesses use `let run = f x` and need rewriting) or evaluate once. Deferred from step 3
 - [ ] 6. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3
@@ -93,7 +93,7 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] (c3c7e06) `let f _ = 1` silently parses as `f` with no params; `_` wildcard unsupported (ADR-0014.1p)
 - [ ] Forward-ref checker doesn't check let binding values (visibility test skipped)
 - [x] Newer backend `.fso` fixtures are gitignored (`*.fso`) — fresh checkout fails 11 backend tests until `./dev.sh gen-fixtures`; `cycle` doesn't regenerate (`test`/`cycle` now run `ensure-fixtures`)
-- [ ] EPICS.md 6.7 (backend type ICEs) done per last handoff but unchecked — awaiting confirmation
+- [x] EPICS.md 6.7 (backend type ICEs) ticked
 - [x] Lexer: keyword prefixes lex as keywords — identifiers like `left`, `model`, `letter`, `typeName` break (fix before BCL)
 - [x] (bf44386) Structs from another source file not visible (needs two-phase parse-then-lower; same root cause as cross-file function types)
 - [x] Field access on top-level values (`let origin = ...` then `origin.x`) unsupported; top-level value refs unsupported in backend generally

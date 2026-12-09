@@ -87,6 +87,7 @@ type BodyExpression = BodyExpression of ExpressionNode list
     {
       Name: string
       Fields: (string * TypeDefinitions) list
+      TypeParams: string list
     }
   and StructConstruct =
     {
@@ -106,6 +107,7 @@ type BodyExpression = BodyExpression of ExpressionNode list
       Body: BodyExpression
       Visibility: Visibility
       Recursion: Recursion
+      TypeParams: string list
     }
   and IfExpr =
     {

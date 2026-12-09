@@ -102,23 +102,23 @@ let private entryPointSubst (details: FunctionDetails) (location: SourceLocation
     match fnType with
     | TypeInference.TFun (paramTypes, returnType) ->
         match returnType, paramTypes with
-        | (TypeInference.TVar _ | TypeInference.TInt), ([] | [ _ ]) ->
+        | (TypeInference.TVar _ | TypeInference.TCon "i32"), ([] | [ _ ]) ->
             let argsSubst =
                 match paramTypes with
-                | [ argsType ] -> TypeInference.unify argsType TypeInference.TUnit
+                | [ argsType ] -> TypeInference.unify argsType TypeInference.tUnit
                 | _ -> Ok TypeInference.emptySubst
             match argsSubst with
             | Result.Error _ ->
                 error $"entry point '{details.Identifier}' takes `args : unit`, got {TypeInference.formatType paramTypes.Head}"
-                    TypeInference.TUnit paramTypes.Head
+                    TypeInference.tUnit paramTypes.Head
             | Ok argsSubst ->
-                match TypeInference.unify (TypeInference.applySubst argsSubst returnType) TypeInference.TInt with
+                match TypeInference.unify (TypeInference.applySubst argsSubst returnType) TypeInference.tI32 with
                 | Ok returnSubst -> Ok (TypeInference.composeSubst returnSubst argsSubst)
                 | Result.Error _ -> Ok argsSubst
-        | (TypeInference.TVar _ | TypeInference.TInt), _ ->
-            error $"entry point '{details.Identifier}' takes a single `args` parameter" TypeInference.TUnit TypeInference.TUnit
+        | (TypeInference.TVar _ | TypeInference.TCon "i32"), _ ->
+            error $"entry point '{details.Identifier}' takes a single `args` parameter" TypeInference.tUnit TypeInference.tUnit
         | other, _ ->
-            error $"entry point '{details.Identifier}' must return i32" TypeInference.TInt other
+            error $"entry point '{details.Identifier}' must return i32" TypeInference.tI32 other
     | _ -> Ok TypeInference.emptySubst
 
 /// Run type inference and build type maps.

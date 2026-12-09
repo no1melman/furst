@@ -31,22 +31,24 @@ type TypeVar = TypeVar of int
 /// TVar is the key innovation — it represents "I don't know yet, but I'll figure it out".
 type InferType =
     | TVar of TypeVar       // unknown, to be solved by unification
-    | TInt                  // i32
-    | TInt64                // i64
-    | TFloat                // float
-    | TDouble               // double
-    | TString               // string
-    | TStruct of string     // nominal, fully qualified name
-    | TBool
-    | TInt8
-    | TInt16
-    | TUInt8
-    | TUInt16
-    | TUInt32
-    | TUInt64
-    | TChar
-    | TUnit
-    | TFun of parameters: InferType list * returns: InferType  // function: (param types) -> return type
+    | TCon of string        // primitive keyword (i32) or fully qualified type name (Geo.Point, List)
+    | TApp of InferType * InferType  // List<i32> = TApp (TCon "List", TCon "i32"); curried (ADR-0010 §2)
+    | TFun of parameters: InferType list * returns: InferType  // param list until Epic 13 (ADR-0010.2p)
+
+let tI8 = TCon "i8"
+let tI16 = TCon "i16"
+let tI32 = TCon "i32"
+let tI64 = TCon "i64"
+let tU8 = TCon "u8"
+let tU16 = TCon "u16"
+let tU32 = TCon "u32"
+let tU64 = TCon "u64"
+let tFloat = TCon "float"
+let tDouble = TCon "double"
+let tBool = TCon "bool"
+let tChar = TCon "char"
+let tString = TCon "string"
+let tUnit = TCon "unit"
 
 // -- Substitution --
 // A substitution maps type variables to their solved types.
@@ -67,7 +69,8 @@ let rec applySubst (subst: Substitution) (inferType: InferType) : InferType =
     | TFun (parameters, returnType) ->
         // apply to all parts of a function type
         TFun (parameters |> List.map (applySubst subst), applySubst subst returnType)
-    | _ -> inferType  // concrete types like TInt are already resolved
+    | TApp (head, argument) -> TApp (applySubst subst head, applySubst subst argument)
+    | TCon _ -> inferType
 
 /// Compose two substitutions: first apply s1, then s2.
 /// The result is a single substitution that does both.
@@ -85,7 +88,8 @@ let rec occursIn (typeVar: TypeVar) (inferType: InferType) : bool =
     | TVar otherVar -> typeVar = otherVar
     | TFun (parameters, returnType) ->
         parameters |> List.exists (occursIn typeVar) || occursIn typeVar returnType
-    | _ -> false
+    | TApp (head, argument) -> occursIn typeVar head || occursIn typeVar argument
+    | TCon _ -> false
 
 // -- Unification --
 // The core of type inference. Given two types that must be equal,
@@ -97,22 +101,25 @@ let rec occursIn (typeVar: TypeVar) (inferType: InferType) : bool =
 //   unify(t0, t1) = {t0 -> t1} — t0 and t1 are the same (we pick one)
 //   unify(i32, string) = Error — can never be equal
 
-let private primitivePairs : (TypeDefinitions * InferType) list =
-    [ I32, TInt; I64, TInt64; Float, TFloat; Double, TDouble; String, TString
-      Bool, TBool; I8, TInt8; I16, TInt16; U8, TUInt8; U16, TUInt16; U32, TUInt32; U64, TUInt64; Char, TChar; Unit, TUnit ]
+/// `TApp (TApp (Result, E), i32)` → (Result, [E; i32])
+let private spine (inferType: InferType) : InferType * InferType list =
+    let rec loop t args =
+        match t with
+        | TApp (head, argument) -> loop head (argument :: args)
+        | _ -> t, args
+    loop inferType []
 
 let rec inferTypeName (inferType: InferType) : string =
     match inferType with
     | TVar (TypeVar n) -> $"'t{n}"
-    | TStruct name -> name
+    | TCon name -> name
+    | TApp _ ->
+        let head, args = spine inferType
+        let argStr = args |> List.map inferTypeName |> String.concat ", "
+        $"{inferTypeName head}<{argStr}>"
     | TFun (parameters, returns) ->
         let paramStr = parameters |> List.map inferTypeName |> String.concat ", "
         $"({paramStr}) -> {inferTypeName returns}"
-    | primitive ->
-        primitivePairs
-        |> List.tryFind (fun (_, t) -> t = primitive)
-        |> Option.map (fst >> typeName)
-        |> Option.defaultValue "unknown"
 
 let formatType = inferTypeName
 
@@ -176,6 +183,14 @@ let rec unify (type1: InferType) (type2: InferType) : Result<Substitution, TypeE
                     | Result.Error err -> Result.Error err
                     | Ok newSubst -> Result.Ok (composeSubst newSubst subst)
             ) (Result.Ok emptySubst)
+
+    | TApp (head1, argument1), TApp (head2, argument2) ->
+        match unify head1 head2 with
+        | Result.Error _ -> Result.Error { Message = $"type mismatch: expected {inferTypeName type1}, got {inferTypeName type2}"; Expected = type1; Actual = type2; Location = None }
+        | Ok headSubst ->
+            match unify (applySubst headSubst argument1) (applySubst headSubst argument2) with
+            | Result.Error _ -> Result.Error { Message = $"type mismatch: expected {inferTypeName type1}, got {inferTypeName type2}"; Expected = type1; Actual = type2; Location = None }
+            | Ok argumentSubst -> Result.Ok (composeSubst argumentSubst headSubst)
 
     // two different concrete types — can never be equal
     | _ ->
@@ -259,10 +274,17 @@ type TypeEnv = Map<string, InferType>
 
 // -- Convert TypeDefinitions to InferType --
 
-let fromTypeDefinition (td: TypeDefinitions) : InferType option =
+/// None for no annotation (`Inferred`); a hole inside an application (`List<_>`) becomes a fresh variable
+let rec fromTypeDefinition (td: TypeDefinitions) : InferType option =
     match td with
-    | UserDefined name -> Some (TStruct name)
-    | _ -> primitivePairs |> List.tryFind (fun (t, _) -> t = td) |> Option.map snd
+    | Inferred -> None
+    | UserDefined name -> Some (TCon name)
+    | Applied (head, args) ->
+        fromTypeDefinition head
+        |> Option.map (fun headType ->
+            args |> List.fold (fun acc arg -> TApp (acc, fromTypeDefinition arg |> Option.defaultWith freshVar)) headType)
+    | TypeParam name -> invalidOp $"internal compiler error: type parameter '{name}' reached inference (rejected by StructResolver until EPICS 8.3)"
+    | primitive -> Some (TCon (typeName primitive))
 
 type StructInfo = {
     Name: string
@@ -290,7 +312,7 @@ let private inferStructConstruct (inferValue: TypeEnv -> ExpressionNode -> Resul
     match structs |> List.tryFind (fun s -> s.Name = construct.TypeName) with
     | None -> typeError $"unknown struct type '{construct.TypeName}'" (freshVar ()) (freshVar ())
     | Some info ->
-        let structType = TStruct info.Name
+        let structType = TCon info.Name
         let given = construct.Fields |> List.map fst
         let declared = info.Fields |> List.map fst
         let duplicate = given |> List.countBy id |> List.tryFind (fun (_, count) -> count > 1)
@@ -325,32 +347,32 @@ let private inferStructConstruct (inferValue: TypeEnv -> ExpressionNode -> Resul
 let private inferFieldAccess (structs: StructEnv) (targetType: InferType) (subst: Substitution) (fieldName: string) =
     let fieldOf (info: StructInfo) = info.Fields |> List.tryFind (fun (n, _) -> n = fieldName) |> Option.map snd
     match applySubst subst targetType with
-    | TStruct name ->
+    | TCon name when (tryPrimitiveType name).IsNone ->
         match structs |> List.tryFind (fun s -> s.Name = name) |> Option.bind fieldOf with
         | Some fieldType -> Result.Ok (fieldType, subst)
-        | None -> typeError $"struct '{name}' has no field '{fieldName}'" (TStruct name) (TStruct name)
+        | None -> typeError $"struct '{name}' has no field '{fieldName}'" (TCon name) (TCon name)
     | TVar _ as unknown ->
         match structs |> List.tryFind (fieldOf >> Option.isSome) with
         | None -> typeError $"no struct has a field named '{fieldName}'" unknown unknown
         | Some info ->
-            match unify unknown (TStruct info.Name) with
+            match unify unknown (TCon info.Name) with
             | Result.Error err -> Result.Error err
             | Ok unifySubst -> Result.Ok ((fieldOf info).Value, composeSubst unifySubst subst)
     | other -> typeError $"cannot access field '{fieldName}' on non-struct type {formatType other}" other other
 
 let private isInteger (t: InferType) =
     match t with
-    | TInt | TInt64 | TInt8 | TInt16 | TUInt8 | TUInt16 | TUInt32 | TUInt64 -> true
+    | TCon ("i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64") -> true
     | _ -> false
 
 let private isFloatingPoint (t: InferType) =
     match t with
-    | TFloat | TDouble -> true
+    | TCon ("float" | "double") -> true
     | _ -> false
 
 let private isSigned (t: InferType) =
     match t with
-    | TInt | TInt64 | TInt8 | TInt16 | TFloat | TDouble -> true
+    | TCon ("i8" | "i16" | "i32" | "i64" | "float" | "double") -> true
     | _ -> false
 
 let private satisfies (cls: TypeClass) (t: InferType) : bool =
@@ -358,12 +380,12 @@ let private satisfies (cls: TypeClass) (t: InferType) : bool =
     | Numeric -> isInteger t || isFloatingPoint t
     | SignedNumeric -> isSigned t
     | Integer -> isInteger t
-    | Comparable -> isInteger t || isFloatingPoint t || t = TChar || t = TBool
+    | Comparable -> isInteger t || isFloatingPoint t || t = tChar || t = tBool
     | ConvertibleTo target ->
         match fromTypeDefinition target with
-        | Some TBool | Some TString | None -> false
+        | Some (TCon ("bool" | "string")) | None -> false
         | Some targetType ->
-            isInteger t || isFloatingPoint t || t = TChar || (t = TBool && isInteger targetType)
+            isInteger t || isFloatingPoint t || t = tChar || (t = tBool && isInteger targetType)
 
 let private classError (cls: TypeClass) (context: string) (t: InferType) : TypeError =
     let message =
@@ -457,14 +479,14 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
     | LiteralExpression lit ->
         let inferredType =
             match lit with
-            | IntLiteral _ -> TInt
-            | FloatLiteral _ -> TDouble
-            | StringLiteral _ -> TString
-            | BoolLiteral _ -> TBool
-            | CharLiteral _ -> TChar
-            | Float32Literal _ -> TFloat
-            | SizedIntLiteral (_, kind) -> fromTypeDefinition kind |> Option.defaultValue TInt
-            | UnitLiteral -> TUnit
+            | IntLiteral _ -> tI32
+            | FloatLiteral _ -> tDouble
+            | StringLiteral _ -> tString
+            | BoolLiteral _ -> tBool
+            | CharLiteral _ -> tChar
+            | Float32Literal _ -> tFloat
+            | SizedIntLiteral (_, kind) -> fromTypeDefinition kind |> Option.defaultValue tI32
+            | UnitLiteral -> tUnit
         Result.Ok (inferredType, emptySubst)
 
     // Identifiers — look up the name in the environment
@@ -491,13 +513,13 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
                 let context = $"operator '{operatorSymbol operation.Operator}'"
                 match operation.Operator with
                 | LogicalAnd | LogicalOr ->
-                    match requireType TBool context leftType' with
+                    match requireType tBool context leftType' with
                     | Result.Error err -> Result.Error err
                     | Ok leftBoolSubst ->
-                        match requireType TBool context (applySubst leftBoolSubst rightType') with
+                        match requireType tBool context (applySubst leftBoolSubst rightType') with
                         | Result.Error err -> Result.Error err
                         | Ok rightBoolSubst ->
-                            Result.Ok (TBool, composeSubst rightBoolSubst (composeSubst leftBoolSubst combinedSubst))
+                            Result.Ok (tBool, composeSubst rightBoolSubst (composeSubst leftBoolSubst combinedSubst))
                 | _ ->
                     match unify leftType' rightType' with
                     | Result.Error _ ->
@@ -513,11 +535,11 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
                             | None -> Ok ()
                         match check, operandClass operation.Operator with
                         | Result.Error err, _ -> Result.Error err
-                        | Ok (), Some Comparable -> Result.Ok (TBool, finalSubst)
+                        | Ok (), Some Comparable -> Result.Ok (tBool, finalSubst)
                         | Ok (), _ -> Result.Ok (operandType, finalSubst)
 
     | FunctionCallExpression { FunctionName = IgnoreFunction; Arguments = [ argument ] } when not (Map.containsKey IgnoreFunction env) ->
-        infer structs env argument |> Result.map (fun (_, subst) -> TUnit, subst)
+        infer structs env argument |> Result.map (fun (_, subst) -> tUnit, subst)
 
     // Function calls — infer arg types, then unify with the function's signature
     // e.g. `add 1 2` → infer args [i32, i32], look up add, unify
@@ -582,8 +604,8 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
         match infer structs env inner with
         | Result.Error err -> Result.Error err
         | Ok (innerType, subst) ->
-            requireType TBool "'not'" innerType
-            |> Result.map (fun boolSubst -> (TBool, composeSubst boolSubst subst))
+            requireType tBool "'not'" innerType
+            |> Result.map (fun boolSubst -> (tBool, composeSubst boolSubst subst))
 
     | UnaryExpression (BitwiseNot, inner) ->
         match infer structs env inner with
@@ -595,7 +617,7 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
     | ConversionExpression (target, inner) ->
         match infer structs env inner, fromTypeDefinition target with
         | Result.Error err, _ -> Result.Error err
-        | _, None -> Result.Error { Message = $"cannot convert to {typeName target}"; Expected = TInt; Actual = TInt; Location = None }
+        | _, None -> Result.Error { Message = $"cannot convert to {typeName target}"; Expected = tI32; Actual = tI32; Location = None }
         | Ok (innerType, subst), Some targetType ->
             requireClass node.Location (ConvertibleTo target) $"conversion to {typeName target}" innerType
             |> Result.map (fun () -> (targetType, subst))
@@ -612,12 +634,12 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
         match infer structs env ifExpr.Condition with
         | Result.Error err -> Result.Error err
         | Ok (conditionType, conditionSubst) ->
-            match requireType TBool "'then' condition" conditionType |> withLocation ifExpr.Condition.Location with
+            match requireType tBool "'then' condition" conditionType |> withLocation ifExpr.Condition.Location with
             | Result.Error err -> Result.Error err
             | Ok boolSubst ->
                 let inferBranch (body: ExpressionNode list) (subst: Substitution) =
                     match body with
-                    | [] -> Result.Ok (TUnit, subst)
+                    | [] -> Result.Ok (tUnit, subst)
                     | _ ->
                         inferBody structs (env |> Map.map (fun _ t -> applySubst subst t)) body
                         |> Result.map (fun (branchType, branchSubst, _) -> branchType, composeSubst branchSubst subst)
@@ -634,7 +656,7 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
                             let subst = composeSubst unifySubst elseSubst
                             Result.Ok (applySubst subst thenType', subst)
                         | Result.Error _ when ifExpr.Else.IsEmpty ->
-                            typeError $"'then' without a '|' branch must be unit, got {formatType thenType'}" TUnit thenType'
+                            typeError $"'then' without a '|' branch must be unit, got {formatType thenType'}" tUnit thenType'
                         | Result.Error _ ->
                             typeError $"'then' branches must have the same type, got {formatType thenType'} and {formatType elseType'}" thenType' elseType'
 
@@ -691,11 +713,11 @@ and inferBody (structs: StructEnv) (env: TypeEnv) (body: ExpressionNode list) : 
                 match rest with
                 | [] -> loop rest exprType' subst' env'
                 | _ ->
-                    match unify exprType' TUnit with
-                    | Ok unitSubst -> loop rest TUnit (composeSubst unitSubst subst') env'
+                    match unify exprType' tUnit with
+                    | Ok unitSubst -> loop rest tUnit (composeSubst unitSubst subst') env'
                     | Result.Error _ ->
-                        typeError $"value is discarded; use `ignore` (expression has type {formatType exprType'})" TUnit exprType' |> withLocation expr.Location
-    loop body TInt emptySubst env
+                        typeError $"value is discarded; use `ignore` (expression has type {formatType exprType'})" tUnit exprType' |> withLocation expr.Location
+    loop body tI32 emptySubst env
 
 /// Infer a function, or a `let rec ... and ...` group whose members see each other (monomorphically).
 /// Members are (lowered name, details); returns each member's type and local environment.
@@ -777,11 +799,8 @@ and inferFunction (structs: StructEnv) (env: TypeEnv) (loweredName: string) (det
 /// TFun with no params (zero-arg function) unwraps to the return type.
 let rec toTypeDefinition (inferType: InferType) : Result<TypeDefinitions, string> =
     match inferType with
-    | TStruct name -> Ok (UserDefined name)
+    | TCon name -> Ok (tryPrimitiveType name |> Option.defaultValue (UserDefined name))
+    | TApp _ -> Error $"generic type {inferTypeName inferType} can't be compiled yet (needs monomorphisation, EPICS 8.8)"
     | TVar _ -> Ok I32  // unconstrained → default to i32 (no generics yet)
     | TFun ([], returnType) -> toTypeDefinition returnType
     | TFun _ -> Error "function type not representable as a value"
-    | primitive ->
-        match primitivePairs |> List.tryFind (fun (_, t) -> t = primitive) with
-        | Some (typeDef, _) -> Ok typeDef
-        | None -> Error $"unknown type {inferTypeName primitive}"

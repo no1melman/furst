@@ -17,6 +17,17 @@ type TypeDefinitions =
   | Unit
   | Inferred
   | UserDefined of string
+  | TypeParam of string
+  | Applied of head: TypeDefinitions * args: TypeDefinitions list
+
+/// ADR-0010.1p: a single uppercase letter, or `T` followed by an uppercase letter or digit
+let isTypeParamName (name: string) =
+  match List.ofSeq name with
+  | [ c ] -> System.Char.IsAsciiLetterUpper c
+  | 'T' :: c :: rest ->
+    (System.Char.IsAsciiLetterUpper c || System.Char.IsAsciiDigit c)
+    && rest |> List.forall System.Char.IsAsciiLetterOrDigit
+  | _ -> false
 
 let primitiveTypeNames : (string * TypeDefinitions) list =
   [ "i8", I8; "i16", I16; "i32", I32; "i64", I64
@@ -27,12 +38,16 @@ let primitiveTypeNames : (string * TypeDefinitions) list =
 let tryPrimitiveType (name: string) : TypeDefinitions option =
   primitiveTypeNames |> List.tryFind (fun (n, _) -> n = name) |> Option.map snd
 
-let typeName (typeDef: TypeDefinitions) : string =
+let rec typeName (typeDef: TypeDefinitions) : string =
   match primitiveTypeNames |> List.tryFind (fun (_, t) -> t = typeDef) with
   | Some (name, _) -> name
   | None ->
     match typeDef with
-    | UserDefined name -> name
+    | UserDefined name | TypeParam name -> name
+    | Applied (head, args) ->
+      let argName arg = match arg with Inferred -> "_" | _ -> typeName arg
+      let argStr = args |> List.map argName |> String.concat ", "
+      $"{typeName head}<{argStr}>"
     | _ -> "inferred"
 
 let integerBits (typeDef: TypeDefinitions) : int option =
@@ -105,6 +120,8 @@ type Tokens =
   | Match
   | Type
   | TypeDefinition of TypeDefinitions
+  | MalformedType of message: string
+  | TypeParamList of string list
   | TypeIdentifier
   | Name of WordToken
   | QualifiedName of string list

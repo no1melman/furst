@@ -49,6 +49,8 @@ Amendments and supersessions are listed in the index below next to the ADR they 
 | [ADR-0009](ADR-0009-monadic-ast-parsing.md) | Monadic AST Parsing | Accepted | 2026-03-28 |
 | [ADR-0010](ADR-0010-generics-and-traits.md) | Generics and Traits | Proposed | 2026-11-27 |
 | [ADR-0010.1p](ADR-0010.1p-type-parameter-names.md) | ↳ Type Parameter Names (also replaces `'a` in ADR-0002, ADR-0008) | Proposed | 2026-11-28 |
+| [ADR-0010.2p](ADR-0010.2p-function-type-shape.md) | ↳ Function Type Shape in Inference (`TFun` stays a param list until Epic 13) | Proposed | 2026-12-09 |
+| [ADR-0010.3p](ADR-0010.3p-type-holes.md) | ↳ Type Holes (`List<_>`; also extends ADR-0014.1p §2) | Proposed | 2026-12-09 |
 | [ADR-0011](ADR-0011-ffi-and-runtime.md) | Foreign Function Interface and Runtime Library | Proposed | 2026-11-27 |
 | [ADR-0011.1p](ADR-0011.1p-unsafe-gate-covers-extern.md) | ↳ The `unsafe` Gate Covers `extern` | Proposed | 2026-11-28 |
 | [ADR-0012](ADR-0012-core-expressions.md) | Core Expressions and Control Flow | Proposed | 2026-11-27 |

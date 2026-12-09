@@ -35,19 +35,24 @@ let private resolveStructName (scope: Scope) (name: string) : string option =
     |> List.map qualify
     |> List.tryFind (fun candidate -> scope.Known |> List.exists (fun s -> s.FullName = candidate))
 
-let private resolveType (scope: Scope) (typeDef: TypeDefinitions) : Result<TypeDefinitions, string> =
-    match typeDef with
-    | UserDefined name ->
-        match resolveStructName scope name with
-        | Some fullName -> Ok (UserDefined fullName)
-        | None -> Error $"unknown type '{name}'"
-    | other -> Ok other
-
 let private sequence (results: Result<'a, 'e> list) : Result<'a list, 'e> =
     List.foldBack (fun result acc ->
         match result, acc with
         | Ok x, Ok xs -> Ok (x :: xs)
         | Error e, _ | _, Error e -> Error e) results (Ok [])
+
+let rec private resolveType (scope: Scope) (typeDef: TypeDefinitions) : Result<TypeDefinitions, string> =
+    match typeDef with
+    | UserDefined name ->
+        match resolveStructName scope name with
+        | Some fullName -> Ok (UserDefined fullName)
+        | None -> Error $"unknown type '{name}'"
+    | TypeParam name -> Error $"type parameter '{name}': generic functions and structs aren't supported yet (EPICS 8.3–8.7)"
+    | Applied (head, args) ->
+        resolveType scope head
+        |> Result.bind (fun _ -> args |> List.map (resolveType scope) |> sequence)
+        |> Result.bind (fun _ -> Error $"'{typeName head}' takes no type arguments")
+    | other -> Ok other
 
 let private dottedParts (name: string) = name.Split('.') |> Array.toList
 
@@ -154,18 +159,23 @@ and private resolveFunction (scope: Scope) (outerLocals: Set<string>) (location:
         details.Parameters
         |> List.fold (fun acc param -> let (Word word) = param.Name in Set.add word acc) outerLocals
     let (BodyExpression body) = details.Body
-    match parameters, resolveType scope details.Type |> locate location, resolveBody scope locals body with
-    | Ok ps, Ok returnType, Ok resolvedBody ->
-        Ok (FunctionDefinition { details with Parameters = ps; Type = returnType; Body = BodyExpression resolvedBody })
-    | Error e, _, _ | _, Error e, _ | _, _, Error e ->
-        let errorLocation, message = e
-        Error (errorLocation, $"in '{details.Identifier}': {message}")
+    match details.TypeParams with
+    | _ :: _ -> Error (location, $"in '{details.Identifier}': generic functions aren't supported yet (EPICS 8.3–8.4)")
+    | [] ->
+        match parameters, resolveType scope details.Type |> locate location, resolveBody scope locals body with
+        | Ok ps, Ok returnType, Ok resolvedBody ->
+            Ok (FunctionDefinition { details with Parameters = ps; Type = returnType; Body = BodyExpression resolvedBody })
+        | Error e, _, _ | _, Error e, _ | _, _, Error e ->
+            let errorLocation, message = e
+            Error (errorLocation, $"in '{details.Identifier}': {message}")
 
 let private declareStruct (scope: Scope) (structDef: StructDefinition) : Result<StructDefinition * StructDecl, string> =
     let fullName = qualify (scope.ModulePath @ [ structDef.Name ])
     let duplicateField =
         structDef.Fields |> List.countBy fst |> List.tryFind (fun (_, count) -> count > 1)
-    if scope.Known |> List.exists (fun s -> s.FullName = fullName) then
+    if not structDef.TypeParams.IsEmpty then
+        Error $"struct '{structDef.Name}': generic structs aren't supported yet (EPICS 8.7)"
+    elif scope.Known |> List.exists (fun s -> s.FullName = fullName) then
         Error $"duplicate struct '{structDef.Name}'"
     else
         match duplicateField with
@@ -176,6 +186,7 @@ let private declareStruct (scope: Scope) (structDef: StructDefinition) : Result<
                 match typeDef with
                 | UserDefined n when n = structDef.Name || n = fullName ->
                     Error $"struct '{structDef.Name}' cannot contain itself by value (field '{name}')"
+                | Inferred -> Error $"field '{name}' of struct '{structDef.Name}' needs a written type; `_` can't be inferred here"
                 | _ -> resolveType scope typeDef |> Result.map (fun t -> name, t))
             |> sequence
             |> Result.map (fun fields ->

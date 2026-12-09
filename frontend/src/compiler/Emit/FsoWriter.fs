@@ -30,11 +30,13 @@ let private builtinKind (typeDef: TypeDefinitions) : Furst.BuiltinType.Types.Kin
     | Char -> Furst.BuiltinType.Types.Kind.Char
     | Unit -> Furst.BuiltinType.Types.Kind.Void
     | Inferred | UserDefined _ -> Furst.BuiltinType.Types.Kind.I32
+    | TypeParam _ | Applied _ -> invalidOp $"internal compiler error: generic type '{typeName typeDef}' reached the .fso writer"
 
 let private mapType (typeDef: TypeDefinitions) : Furst.TypeRef =
     let typeRef = Furst.TypeRef()
     match typeDef with
     | UserDefined name -> typeRef.UserDefined <- name
+    | TypeParam _ | Applied _ -> invalidOp $"internal compiler error: generic type '{typeName typeDef}' reached the .fso writer"
     | _ -> typeRef.Builtin <- makeBuiltin (builtinKind typeDef)
     typeRef
 
