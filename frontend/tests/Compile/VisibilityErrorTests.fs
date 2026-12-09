@@ -13,7 +13,7 @@ private let hidden =
   42
 """
         "main.fu", """
-let run =
+let run () =
   Secret.hidden
 """
     ]

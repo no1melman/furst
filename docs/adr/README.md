@@ -55,6 +55,7 @@ Amendments and supersessions are listed in the index below next to the ADR they 
 | [ADR-0011.1p](ADR-0011.1p-unsafe-gate-covers-extern.md) | ↳ The `unsafe` Gate Covers `extern` | Proposed | 2026-11-28 |
 | [ADR-0012](ADR-0012-core-expressions.md) | Core Expressions and Control Flow | Proposed | 2026-11-27 |
 | [ADR-0012.1p](ADR-0012.1p-literal-inference-and-minus-spacing.md) | ↳ Literal Inference and Minus Spacing (also amends ADR-0010 §9) | Proposed | 2026-11-28 |
+| [ADR-0012.2p](ADR-0012.2p-top-level-values-are-constants.md) | ↳ Top-Level Values Are Constants | Proposed | 2026-12-09 |
 | [ADR-0013](ADR-0013-closures.md) | First-Class Functions and Closures | Proposed | 2026-11-27 |
 | [ADR-0013.1p](ADR-0013.1p-frontend-simplifier-and-inline.md) | ↳ Frontend Simplifier, `[<Inline>]`, Pipe in the Standard Library | Proposed | 2026-11-28 |
 | [ADR-0014](ADR-0014-style-is-enforced.md) | Style Is Part of the Language | Proposed | 2026-11-28 |

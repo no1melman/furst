@@ -11,7 +11,7 @@ let add x y =
   x + y
 """
         "main.fu", """
-let run =
+let run () =
   Math.add 1 2
 """
     ]
@@ -31,7 +31,7 @@ let add x y =
         "main.fu", """
 open Math
 
-let run =
+let run () =
   add 1 2
 """
     ]
@@ -49,7 +49,7 @@ let add x y =
   x + y
 """
         "main.fu", """
-let run =
+let run () =
   Math.add 1 2
 """
     ]
@@ -75,7 +75,7 @@ let sub x y =
         "main.fu", """
 open Math
 
-let run =
+let run () =
   add 1 (sub 3 2)
 """
     ]
@@ -90,7 +90,7 @@ let ``Same-module functions accessible by short name`` () =
 let helper x =
   x + 1
 
-let run =
+let run () =
   helper 5
 """
     ]

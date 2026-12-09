@@ -313,6 +313,28 @@ let private toStructInfo (decl: StructResolver.StructDecl) : TypeInference.Struc
             name, TypeInference.fromTypeDefinition typeDef |> Option.defaultValue (TypeInference.freshVar ()))
     { Name = decl.FullName; Fields = fields }
 
+let private formatLocation (location: SourceLocation) =
+    let (Line line) = location.StartLine
+    let (Column col) = location.StartCol
+    $"line {line}, column {col}"
+
+/// ADR-0012.2p: a top-level value runs again on every use, so it can't call anything
+let private checkConstantValues (nodes: ExpressionNode list) : Result<unit, string> =
+    let rec firstCall (node: ExpressionNode) =
+        match node.Expr with
+        | FunctionCallExpression _ -> Some node.Location
+        | expr -> children expr |> List.tryPick firstCall
+    let offender =
+        nodes
+        |> List.tryPick (fun node ->
+            match node.Expr with
+            | LetBindingExpression binding -> firstCall binding.Value |> Option.map (fun location -> binding.Name, location)
+            | _ -> None)
+    match offender with
+    | Some (name, location) ->
+        Error $"top-level value '{name}' must be a constant, but calls a function at {formatLocation location}; make it a function: `let {name} () = ...`"
+    | None -> Ok ()
+
 /// Full lowering pipeline: Resolve structs -> Check -> Lower -> Apply types.
 let lowerWith (known: Known) (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
     let knownStructs = known.Structs |> List.rev |> List.map toStructDecl
@@ -323,7 +345,7 @@ let lowerWith (known: Known) (ctx: CompileContext) (nodes: ExpressionNode list) 
         |> Map.filter (fun _ externalType -> match externalType with TypeInference.TFun _ -> false | _ -> true)
         |> Map.keys
         |> Set.ofSeq
-    match StructResolver.resolveNodes knownStructs knownValues ctx.ModulePath nodes with
+    match checkConstantValues nodes |> Result.bind (fun () -> StructResolver.resolveNodes knownStructs knownValues ctx.ModulePath nodes) with
     | Error e -> Error e
     | Ok (nodes, structs) ->
         match inferTypes ctx (structs |> List.map toStructInfo) externals nodes with
@@ -375,11 +397,6 @@ let rec private collectRefs (node: ExpressionNode) : (string * SourceLocation) l
             body |> List.collect collectRefs |> List.filter (fun (name, _) -> not (Set.contains name locals))
         collectRefs ifExpr.Condition @ branchRefs ifExpr.Then @ branchRefs ifExpr.Else
     | expr -> children expr |> List.collect collectRefs
-
-let private formatLocation (location: SourceLocation) =
-    let (Line line) = location.StartLine
-    let (Column col) = location.StartCol
-    $"line {line}, column {col}"
 
 /// Check for forward references: each def's body can only reference symbols declared before it.
 /// Accepts an initial symbol table (e.g. pre-seeded with dependency symbols).

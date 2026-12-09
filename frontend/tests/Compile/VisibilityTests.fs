@@ -13,7 +13,7 @@ let double x =
   x + x
 """
         "main.fu", """
-let run =
+let run () =
   Helpers.double 5
 """
     ]
@@ -28,7 +28,7 @@ let ``Private function is callable within same module`` () =
 private let helper x =
   x + 1
 
-let run =
+let run () =
   helper 5
 """
     ]
