@@ -1,5 +1,7 @@
 ; Later patterns win in Neovim: general captures first, specific ones after.
 
+(comment) @comment
+
 (identifier) @variable
 
 (type_identifier) @type

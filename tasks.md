@@ -50,13 +50,13 @@ Items 1–6 done 2026-11-29.
 - [ ] Recursive types alternatives to explicit `Ptr<T>` (ADR-0004.1p): `indirect` keyword (Swift-style, marked in the declaration, no `Ptr` in the type); stack-placed `Ptr` targets for trees that never escape (memory.md "Recursive data types")
 - [ ] Dot-method syntax (`p.eq q`): revisit once the BCL shows whether pipes plus free functions read badly
 - [ ] List destructuring (user design): `[ ;; b ]` tail-end elements, `[ a; _ ]` head-end, `[ a;; b ]` both ends, `[ a :: b ]` head + rest. Idea: in `let`, element bindings come out as `Option<T>` (rest as `List<T>`) so the pattern can't fail; alternative: one `Option` for the whole pattern. Decide with Epic 9
-- [ ] LSP: size the effort. Cheapest first cut = diagnostics only, reusing `furst check` (needs inference wired into `check`, see Known issues) + per-expression positions (foundations item 1); hover/go-to-definition need a position-indexed symbol table
 - [ ] `bitwise T { }` scope: single-char `& | ^ << >> ~` inside the block; no bare `then`/`match` inside (clash on `|`). Decide after writing `Furst.Text.Utf8` with literal inference (7.18)
 - [ ] Parallel lowering: since bf44386 files infer+lower serially in file order, each seeing earlier files' signatures. Options: (1) dependency-level scheduling (independent files in parallel, forward-ref rule guarantees a DAG); (2) top-level signatures on exports (Chunk 10, ADR-0002) make it fully parallel for free. Revisit if build times show it, or when Chunk 10 is decided
 - [ ] `then` block branches (`let` or several expressions inside a branch): left out in step 2 (continuation rows only). Revisit if the libraries need them; ADR-0012 §6 mentions "its own indented block"
 - [ ] `|` row indented deeper than the row above (aligned style) becomes its body and errors; only same-indent `|` rows work
 - [ ] Top-level constants as literals at use sites (F# `[<Literal>]`-style): fold the value into each reference, library constants carry their value in the `.fsi` manifest; removes the O0 call and the cross-library call. With the simplifier (ADR-0013.1p §1.4)
 - [ ] Aggregate constants (structs, later arrays/`b"..."`) as one `unnamed_addr` read-only global each, referenced by address so identical copies merge; with step 6 (byte strings need rodata globals anyway)
+- [ ] Documentation: something new rather than doc comments; prefer self-documenting code. `///` reserved meanwhile (ADR-0015)
 - [ ] Rename AST `IfExpression` (and `.fso` proto, backend `if.then`/`if.else` blocks) to `then` wording: internal only, optional
 
 ## Parked design questions — `docs/discussions/adr-audit-2026-11-28.md`
@@ -81,18 +81,23 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] 3. Top-level constant values in the backend, incl. field access on them (`origin.x`); `private let` honoured. Constant-only rule deferred to step 6 (FFI)
 - [x] 4. EPICS 8.1 + 8.5 — generic types in annotations only: `TCon`/`TApp` (ADR-0010.2p), `List<i32>`/`T`/`List<_>` (ADR-0010.3p) and `<T>` lists parse; checker rejects type params, generic structs and every application until 8.3–8.7. Design log: `docs/discussions/step4-generic-annotations.md`
 - [x] 5. Tree-sitter grammar for `.fu` (`tree-sitter-furst/`, external indent scanner, highlights/indents/folds, 31 corpus tests) and flake outputs `furst`, `furstc`, `tree-sitter-furst`, `furst-nvim`, `templates.default`; see README "Writing Furst". Pulled forward from step 7 (2026-12-09) to make the language readable sooner; steps 6–7 extend it. Design log: `docs/discussions/step5-tree-sitter.md`
+- [x] Before 6: comments per ADR-0015 + ADR-0015.1p (`//` own line only, one line, code above and below, `///` an error; `//` after code is a definable operator): lexer, tree-sitter, nvim
 - [ ] 6. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`; extend the grammar (`extern`)
   - [ ] Top-level values with effects: once `extern` exists, re-evaluating a top-level value on each use is observable (`let fd = open …`). Decide: ban calls in top-level values (constant-only; ~30 test harnesses use `let run = f x` and need rewriting) or evaluate once. Deferred from step 3
 - [ ] 7. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3; extend the grammar
+- [ ] 8. LSP, diagnostics only (roadmap step 8): `frontend/src/lsp` on `Furst.Compiler` + `Ionide.LanguageServerProtocol` (regen `nix/deps.json`), stdio, `vim.lsp.start` in `furst-nvim`. First fix Known Issues: `furst check` without inference, caret off by one, `furst build q.fu` crash. Hover/go-to-definition later (position-indexed symbol table, ADR-0001)
 - Then: features pulled by the libraries (roadmap "Milestone 2 onward"); library types (`String`, `List`, `Map`, `HashSet`, JSON, HTTP) each get their own ADR when designed
 
 ## Known Issues
-- [ ] No comment syntax: the lexer rejects `//`, though ADR examples use it. Needs a decision (ADR) before the BCL; then add it to the lexer and `tree-sitter-furst` (`extras`, `@comment`)
+- [ ] EPICS 7.15 left unticked: no UTF-8 byte-mask example program in the tests
+- [ ] `LICENSE-MIT` copyright line is "2023 Callum Linington" (from git history); user to confirm the holder
+- [x] No comment syntax (ADR-0015)
 - [ ] No string literals in the lexer (`StringLiteral` exists in the AST); `b"..."` is step 7. The grammar has none either
 - [ ] Grammar and compiler can drift: `tree-sitter-furst/grammar.js` mirrors the lexer by hand. Every syntax change must update it (`./dev.sh ts-test`)
 - [ ] `nix/deps.json` (NuGet lockfile for `packages.furst`) must be regenerated when a `PackageReference` changes: `nix build .#furst.fetch-deps && ./result nix/deps.json`
 - [x] (ea046ee) `let my_value = 1` silently parses as function `my` with an empty body; should be a compile error (ADR-0014.1p)
 - [x] Non-exported functions use ExternalLinkage (should use InternalLinkage)
+- [ ] Lex errors inside struct bodies (e.g. `x: i32 // note`, a stray `$`) report FParsec's generic error at the `struct` line, not the real position or hint
 - [ ] Workspace builds dependencies redundantly (needs build caching)
 - [x] (c3c7e06) `let f _ = 1` silently parses as `f` with no params; `_` wildcard unsupported (ADR-0014.1p)
 - [ ] Forward-ref checker doesn't check let binding values (visibility test skipped)

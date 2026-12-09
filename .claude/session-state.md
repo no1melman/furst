@@ -1,19 +1,20 @@
 # Session Handoff
 
 ## What was worked on
-Milestone 1 step 3 is done (cb69bc7): top-level constant values. A top-level `let` stays a zero-param function and a reference calls it (backend `emit_constant_ref`, used when a name isn't a local). Externals from other files/libraries with no params are typed as their value (`Pipeline.signatureType`). `StructResolver` splits a dotted name at the longest prefix naming a visible top-level value, so `origin.x`, `Mod.origin.x`, `seg.start.x` are field access. `private let` is honoured (`LetBinding.Visibility`).
+Milestone 1 step 4 (EPICS 8.1 + 8.5, generic types in annotations; ADR-0010.2p, ADR-0010.3p) and step 5 (tree-sitter grammar in `tree-sitter-furst/`, plus flake outputs `furst`, `furstc`, `tree-sitter-furst`, `furst-nvim`, `templates.default`) are done. EPICS 6.7–6.12, 7.1–7.14, 8.1, 8.5 ticked; VERSION 0.88.0. Dual license MIT OR Apache-2.0 added. Everything was squash-merged to `main` as PR #5 (`390dabd`).
 
 ## Current state
-- Only worktree: `main` on `feat/mvp-roadmap` @ the sign-off commit after cb69bc7, not pushed. Green: backend 92, frontend 695 (0 skipped), integration 81.
+- Worktree `main` on `feat/mvp-roadmap` @ `390dabd` (same as `main`, which is pushed); only this sign-off (tasks.md, session-state) is uncommitted. `feat/mvp-roadmap` is not pushed.
+- Green: frontend 727, backend 92, integration 81, tree-sitter corpus 31.
+- Mid-discussion: comment syntax (tasks.md "Before 6"). The proposal was given; the user hasn't answered yet.
 
 ## Next step
-Milestone 1 step 4: EPICS 8.1 + 8.5, generic types in annotations only (type application representation, `<…>` in type position).
+Get a yes/no on the comment-syntax proposal (`//`, reserved `///`, no block comments), write ADR-0015, implement in the lexer and the grammar. Then step 6: FFI core, starting with the parked "top-level values with effects" decision.
 
 ## Key decisions / constraints
-- Top-level values: option A (zero-param function) chosen over LLVM globals. The constant-only rule is **deferred to step 5** (FFI), when re-evaluation becomes observable; ~30 test harnesses use `let run = f x` and would need rewriting if calls are banned. Parked under step 5 in tasks.md.
-- Parked in "Assess later": constants as literals at use sites (`[<Literal>]`-style, value in `.fsi`), and aggregate constants as `unnamed_addr` rodata globals (with step 6).
-- Library struct constants don't work yet: `.fsi` writes struct types as `i32` (existing Known issue).
-- `.claude/tasks.md` is a stale legacy list; the live list is root `tasks.md`.
-- **Show every change as a diff and wait for a yes**, one per message, every layer during a feature step.
-- Integration tests must run inside the devshell: `nix develop .#default -c ./dev.sh publish`, then `nix develop .#default -c dotnet test tests/Furst.Integration.Tests` (outside it, `cc` is missing and everything exits 1).
-- Unchanged: rebase, don't merge. ADRs are immutable. Don't tick EPICS boxes or bump VERSION (0.66.0) without confirmation: Epics 6 and 7 still await their ticks.
+- **Never add `Co-Authored-By: Claude`** (or any AI attribution) to commits; the user had it stripped from PR #5. `~/.claude/CLAUDE.md` is read-only (dotfiles); the user may add the rule there.
+- `main` on GitHub only accepts squash-merged PRs (linear history, no direct push). Workflow: push a branch, open a PR, user squash-merges, then reset local `main` and `feat/mvp-roadmap` onto the squash commit (check the trees match first). The bare repo has no fetch refspec: use `git fetch origin main` + `FETCH_HEAD`.
+- Roadmap reordered: tree-sitter was step 5; FFI is now 6; byte strings/arrays/slices are 7. Steps 6–7 must extend `tree-sitter-furst/grammar.js` (it mirrors the lexer by hand).
+- Generics: the checker rejects type params, `<T>` lists, generic structs and every type application until EPICS 8.3–8.7; the frontend's first exceptions are `invalidOp` ICEs for unreachable generic cases.
+- `nix/deps.json` needs `nix build .#furst.fetch-deps && ./result nix/deps.json` whenever a NuGet `PackageReference` changes.
+- Unchanged: show every change as a diff and wait for a yes (all layers during a feature step; the user may say "just do it"), one design topic per message, ADRs immutable, rebase not merge, don't tick EPICS or bump VERSION without confirmation. Integration tests run inside `nix develop .#default`.

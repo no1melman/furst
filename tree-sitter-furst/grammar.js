@@ -24,9 +24,9 @@ const sep1 = (rule, separator) => seq(rule, repeat(seq(separator, rule)));
 module.exports = grammar({
   name: 'furst',
 
-  externals: $ => [$._newline, $._indent, $._dedent, $._error_sentinel],
+  externals: $ => [$._newline, $._indent, $._dedent, $.comment, $._error_sentinel],
 
-  extras: _ => [/[ \t\f\r\n]/],
+  extras: $ => [/[ \t\f\r\n]/, $.comment],
 
   word: $ => $.identifier,
 
@@ -100,7 +100,7 @@ module.exports = grammar({
     visibility_modifier: _ => 'private',
     rec_modifier: _ => 'rec',
 
-    operator_name: _ => token(seq('(', /[|<>+\-*]{1,5}/, ')')),
+    operator_name: _ => token(seq('(', /[|<>+\-*\/]{1,5}/, ')')),
 
     type_parameters: $ => seq(
       token.immediate('<'),
@@ -183,7 +183,7 @@ module.exports = grammar({
       ))));
     },
 
-    user_operator: _ => /[|<>+\-*]{2,5}/,
+    user_operator: _ => /[|<>+\-*\/]{2,5}/,
 
     unary_expression: $ => prec(PREC.unary, seq(
       field('operator', choice('-', 'not', '~~~')),

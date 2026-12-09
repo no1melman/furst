@@ -117,7 +117,7 @@ let typeParamListTokenParser : Parser<_> =
     let closed names = (pchar '>' >>% check names) <|> preturn (MalformedType "expected `,` or `>` in the type parameter list")
     withPosition (pchar '<' >>. inlineSpaces >>. (empty <|> (sepBy1 name (pchar ',') >>= closed)))
 
-let isOperatorSymbolChar c = c = '|' || c = '>' || c = '<' || c = '+' || c = '-' || c = '*'
+let isOperatorSymbolChar c = c = '|' || c = '>' || c = '<' || c = '+' || c = '-' || c = '*' || c = '/'
 
 let private symbolCharToWord (c: char) : string =
     match c with
@@ -127,6 +127,7 @@ let private symbolCharToWord (c: char) : string =
     | '+' -> "add"
     | '-' -> "sub"
     | '*' -> "mul"
+    | '/' -> "div"
     | _ -> "unknown"
 
 let mangleOperatorName (symbols: string) : string =
