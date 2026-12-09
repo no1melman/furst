@@ -53,6 +53,7 @@ Items 1–6 done 2026-11-29.
 - [ ] `bitwise T { }` scope: single-char `& | ^ << >> ~` inside the block; no bare `then`/`match` inside (clash on `|`). Decide after writing `Furst.Text.Utf8` with literal inference (7.18)
 - [ ] Parallel lowering: since bf44386 files infer+lower serially in file order, each seeing earlier files' signatures. Options: (1) dependency-level scheduling (independent files in parallel, forward-ref rule guarantees a DAG); (2) top-level signatures on exports (Chunk 10, ADR-0002) make it fully parallel for free. Revisit if build times show it, or when Chunk 10 is decided
 - [ ] `then` block branches (`let` or several expressions inside a branch): left out in step 2 (continuation rows only). Revisit if the libraries need them; ADR-0012 §6 mentions "its own indented block"
+- [ ] Blocks as `let` values (`let r =` followed by several rows, F#-style): an error for now, needs an AST change. Decide with `then` block branches
 - [ ] `|` row indented deeper than the row above (aligned style) becomes its body and errors; only same-indent `|` rows work
 - [ ] Top-level constants as literals at use sites (F# `[<Literal>]`-style): fold the value into each reference, library constants carry their value in the `.fsi` manifest; removes the O0 call and the cross-library call. With the simplifier (ADR-0013.1p §1.4)
 - [ ] Aggregate constants (structs, later arrays/`b"..."`) as one `unnamed_addr` read-only global each, referenced by address so identical copies merge; with step 6 (byte strings need rodata globals anyway)

@@ -106,8 +106,18 @@ and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Res
                             | POk (expr, _, _) -> Ok (Some expr)
                             | PError e -> Error e
                     let bodyExpr =
-                        if row.Body.IsEmpty then Ok None
-                        else parseBody row.Body state |> Result.map (fst >> List.tryLast)
+                        match row.Body, valueTokens with
+                        | [], _ -> Ok None
+                        | _, t :: _ ->
+                            Error { Message = $"'{funcName}' has both an inline value and an indented value"
+                                    Line = t.Line; Column = t.Column; Length = t.Length }
+                        | rows, [] ->
+                            match parseBody rows state with
+                            | Error e -> Error e
+                            | Ok (_ :: extra :: _, _) ->
+                                Error { Message = $"the value of '{funcName}' must be a single expression"
+                                        Line = extra.Location.StartLine; Column = extra.Location.StartCol; Length = TokenLength 1 }
+                            | Ok (exprs, _) -> Ok (List.tryHead exprs)
                     match inlineExpr, bodyExpr with
                     | Error e, _ | _, Error e -> Error e
                     | Ok None, Ok None ->
