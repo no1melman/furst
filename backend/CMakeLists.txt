@@ -76,7 +76,12 @@ target_link_libraries(furst_backend PUBLIC
     ${LLVM_LIBS}
 )
 add_dependencies(furst_backend furst_rt)
-target_compile_definitions(furst_backend PRIVATE FURST_RT_FALLBACK_PATH="$<TARGET_FILE:furst_rt>")
+set(FURST_RT_INSTALL_PATH "" CACHE FILEPATH "Where furstc looks for libfurst_rt.a when it isn't next to furstc (packaging)")
+if(FURST_RT_INSTALL_PATH)
+    target_compile_definitions(furst_backend PRIVATE FURST_RT_FALLBACK_PATH="${FURST_RT_INSTALL_PATH}")
+else()
+    target_compile_definitions(furst_backend PRIVATE FURST_RT_FALLBACK_PATH="$<TARGET_FILE:furst_rt>")
+endif()
 
 # --- Backend CLI binary ---
 add_executable(furstc

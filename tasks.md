@@ -78,15 +78,19 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] Epic 7: Core expressions & control flow (ADR-0012; 7.1–7.14 ticked, 7.15 lacks the UTF-8 byte-mask example) — bool, comparisons, if/elif/else (to be replaced by `then`), division, u8…u64, bitwise, conversions, `let rec`, guaranteed self tail calls
 - [x] 1. Finish `feat/frontend-foundations` (incl. executables calling libraries)
 - [x] 2. (3fc48bf) `then` replaces `if`/`elif`/`else` (ADR-0012 §6): `cond then a | b`, `|` continuation rows, no block branches; `if`/`elif`/`else` reserved with hint errors
-- [x] 3. Top-level constant values in the backend, incl. field access on them (`origin.x`); `private let` honoured. Constant-only rule deferred to step 5
+- [x] 3. Top-level constant values in the backend, incl. field access on them (`origin.x`); `private let` honoured. Constant-only rule deferred to step 6 (FFI)
 - [x] 4. EPICS 8.1 + 8.5 — generic types in annotations only: `TCon`/`TApp` (ADR-0010.2p), `List<i32>`/`T`/`List<_>` (ADR-0010.3p) and `<T>` lists parse; checker rejects type params, generic structs and every application until 8.3–8.7. Design log: `docs/discussions/step4-generic-annotations.md`
-- [ ] 5. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`
+- [x] 5. Tree-sitter grammar for `.fu` (`tree-sitter-furst/`, external indent scanner, highlights/indents/folds, 31 corpus tests) and flake outputs `furst`, `furstc`, `tree-sitter-furst`, `furst-nvim`, `templates.default`; see README "Writing Furst". Pulled forward from step 7 (2026-12-09) to make the language readable sooner; steps 6–7 extend it. Design log: `docs/discussions/step5-tree-sitter.md`
+- [ ] 6. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`; extend the grammar (`extern`)
   - [ ] Top-level values with effects: once `extern` exists, re-evaluating a top-level value on each use is observable (`let fd = open …`). Decide: ban calls in top-level values (constant-only; ~30 test harnesses use `let run = f x` and need rewriting) or evaluate once. Deferred from step 3
-- [ ] 6. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3
-- [ ] 7. Tree-sitter grammar for `.fu`: highlighting + indentation for the steps 1–6 syntax (offside rule needs an external scanner), so the BCL is readable in the editor
+- [ ] 7. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3; extend the grammar
 - Then: features pulled by the libraries (roadmap "Milestone 2 onward"); library types (`String`, `List`, `Map`, `HashSet`, JSON, HTTP) each get their own ADR when designed
 
 ## Known Issues
+- [ ] No comment syntax: the lexer rejects `//`, though ADR examples use it. Needs a decision (ADR) before the BCL; then add it to the lexer and `tree-sitter-furst` (`extras`, `@comment`)
+- [ ] No string literals in the lexer (`StringLiteral` exists in the AST); `b"..."` is step 7. The grammar has none either
+- [ ] Grammar and compiler can drift: `tree-sitter-furst/grammar.js` mirrors the lexer by hand. Every syntax change must update it (`./dev.sh ts-test`)
+- [ ] `nix/deps.json` (NuGet lockfile for `packages.furst`) must be regenerated when a `PackageReference` changes: `nix build .#furst.fetch-deps && ./result nix/deps.json`
 - [x] (ea046ee) `let my_value = 1` silently parses as function `my` with an empty body; should be a compile error (ADR-0014.1p)
 - [x] Non-exported functions use ExternalLinkage (should use InternalLinkage)
 - [ ] Workspace builds dependencies redundantly (needs build caching)

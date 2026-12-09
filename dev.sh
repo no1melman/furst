@@ -83,11 +83,18 @@ publish() {
 fe-test()  { cd "${ROOT}/frontend" && dotnet test "$@"; }
 fe-build() { cd "${ROOT}/frontend" && dotnet build "$@"; }
 
+# Tree-sitter commands (nix develop .#treesitter)
+TS_DIR="${ROOT}/tree-sitter-furst"
+export TREE_SITTER_LIBDIR="${TS_DIR}/build"
+ts-generate() { mkdir -p "${TREE_SITTER_LIBDIR}" && cd "${TS_DIR}" && tree-sitter generate "$@"; }
+ts-test()     { ts-generate && tree-sitter test "$@" && tree-sitter parse --quiet "${ROOT}"/examples/*.fu; }
+ts-parse()    { ts-generate && tree-sitter parse "$@"; }
+
 cmd="${1:-help}"
 shift || true
 
 case "$cmd" in
-    configure|build|test|fmt|lint|clean|rebuild|cycle|gen-fixtures|ensure-fixtures|preflight|publish|fe-test|fe-build)
+    configure|build|test|fmt|lint|clean|rebuild|cycle|gen-fixtures|ensure-fixtures|preflight|publish|fe-test|fe-build|ts-generate|ts-test|ts-parse)
         "$cmd" "$@"
         ;;
     help|*)
@@ -110,6 +117,11 @@ case "$cmd" in
         echo "frontend:"
         echo "  fe-test [args]     dotnet test"
         echo "  fe-build [args]    dotnet build"
+        echo ""
+        echo "tree-sitter (nix develop .#treesitter):"
+        echo "  ts-generate        tree-sitter generate"
+        echo "  ts-test [args]     generate + corpus tests"
+        echo "  ts-parse <file>    generate + print the parse tree"
         echo ""
         echo "full:"
         echo "  publish            build everything into build/"

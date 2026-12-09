@@ -1,0 +1,55 @@
+================================================================================
+Generic types
+================================================================================
+
+let f (xs: List<i32>) (r: Result<E, i32>) (p: Pair<A, List<B>>) = 0
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (typed_parameter
+        (parameter)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier))))
+      (typed_parameter
+        (parameter)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)
+            (type_identifier))))
+      (typed_parameter
+        (parameter)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)
+            (generic_type
+              (type_identifier)
+              (type_arguments
+                (type_identifier)))))))
+    (integer)))
+
+================================================================================
+Type holes
+================================================================================
+
+let f (a: _) : List<_> = a
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (typed_parameter
+        (parameter)
+        (type_hole)))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_hole)))
+    (identifier)))

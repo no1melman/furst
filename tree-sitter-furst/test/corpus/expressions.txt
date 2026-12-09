@@ -1,0 +1,326 @@
+================================================================================
+Precedence
+================================================================================
+
+let x = 1 + 2 * 3 - 4 / 5 % 6
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (binary_expression
+      (binary_expression
+        (integer)
+        (binary_expression
+          (integer)
+          (integer)))
+      (binary_expression
+        (binary_expression
+          (integer)
+          (integer))
+        (integer)))))
+
+================================================================================
+Comparison and logic
+================================================================================
+
+let x = a < b && not c || d >= e
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (binary_expression
+      (binary_expression
+        (binary_expression
+          (identifier)
+          (identifier))
+        (unary_expression
+          (identifier)))
+      (binary_expression
+        (identifier)
+        (identifier)))))
+
+================================================================================
+Bitwise
+================================================================================
+
+let x = a &&& 0x3F ||| b <<< 2 ^^^ ~~~ c >>> 1
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (binary_expression
+      (binary_expression
+        (binary_expression
+          (identifier)
+          (integer))
+        (binary_expression
+          (identifier)
+          (integer)))
+      (binary_expression
+        (unary_expression
+          (identifier))
+        (integer)))))
+
+================================================================================
+User operator
+================================================================================
+
+let x = a <+> b |> c
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (binary_expression
+      (binary_expression
+        (identifier)
+        (user_operator)
+        (identifier))
+      (user_operator)
+      (identifier))))
+
+================================================================================
+Application and conversion
+================================================================================
+
+let x = f (g 1) (i64 y) Mod.h
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (application
+      (identifier)
+      (parenthesized_expression
+        (application
+          (identifier)
+          (integer)))
+      (parenthesized_expression
+        (application
+          (identifier)
+          (identifier)))
+      (qualified_name
+        (identifier)
+        (identifier)))))
+
+================================================================================
+Unary minus
+================================================================================
+
+let x = -y
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (unary_expression
+      (identifier))))
+
+================================================================================
+Field access
+================================================================================
+
+let x = p.x + Geo.origin.y + (make 1 2).x
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (binary_expression
+      (binary_expression
+        (qualified_name
+          (identifier)
+          (identifier))
+        (qualified_name
+          (identifier)
+          (identifier)
+          (identifier)))
+      (field_access
+        (parenthesized_expression
+          (application
+            (identifier)
+            (integer)
+            (integer)))
+        (field_identifier)))))
+
+================================================================================
+Literals
+================================================================================
+
+let x = f 42 42uy 1_000L 0xFF 0b1010 3.14 1.0f 1e10 'a' '\n' '\u{1F600}' true false ()
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (application
+      (identifier)
+      (integer)
+      (integer)
+      (integer)
+      (integer)
+      (integer)
+      (float)
+      (float)
+      (float)
+      (char)
+      (char)
+      (char)
+      (boolean)
+      (boolean)
+      (unit))))
+
+================================================================================
+Then with an alternative
+================================================================================
+
+let abs x = x < 0 then -x | x
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (parameter))
+    (then_expression
+      (binary_expression
+        (identifier)
+        (integer))
+      (unary_expression
+        (identifier))
+      (identifier))))
+
+================================================================================
+Then chain
+================================================================================
+
+let sign n = n < 0 then -1 | n = 0 then 0 | 1
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (parameter))
+    (then_expression
+      (binary_expression
+        (identifier)
+        (integer))
+      (unary_expression
+        (integer))
+      (then_expression
+        (binary_expression
+          (identifier)
+          (integer))
+        (integer)
+        (integer)))))
+
+================================================================================
+Then continuation rows
+================================================================================
+
+let sign n =
+  n < 0 then -1
+  | n = 0 then 0
+  | 1
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (parameter))
+    (block
+      (expression_statement
+        (then_expression
+          (binary_expression
+            (identifier)
+            (integer))
+          (unary_expression
+            (integer))
+          (then_expression
+            (binary_expression
+              (identifier)
+              (integer))
+            (integer)
+            (integer)))))))
+
+================================================================================
+Unit-only then followed by more statements
+================================================================================
+
+let f c =
+  c then g 1
+  0
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (parameter))
+    (block
+      (expression_statement
+        (then_expression
+          (identifier)
+          (application
+            (identifier)
+            (integer))))
+      (expression_statement
+        (integer)))))
+
+================================================================================
+Then as a let value with a continuation row
+================================================================================
+
+let f a b =
+  let x = a < b then a
+  | b
+  x
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (parameter)
+      (parameter))
+    (block
+      (let_definition
+        (identifier)
+        (then_expression
+          (binary_expression
+            (identifier)
+            (identifier))
+          (identifier)
+          (identifier)))
+      (expression_statement
+        (identifier)))))
+
+================================================================================
+Ignore
+================================================================================
+
+let f x =
+  ignore (g x)
+  0
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (parameter))
+    (block
+      (expression_statement
+        (application
+          (identifier)
+          (parenthesized_expression
+            (application
+              (identifier)
+              (identifier)))))
+      (expression_statement
+        (integer)))))

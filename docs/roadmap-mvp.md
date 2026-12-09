@@ -24,13 +24,13 @@ The smallest set of features that lets Console and File be written in Furst.
 | 2 | `then` replaces `if`/`elif`/`else`: `cond then a \| b`, chains, unit-only form; the `if`/`elif`/`else` keywords are removed from the parser | ADR-0012 §6; EPICS 7.12 |
 | 3 | Top-level constant values (`let oRdOnly = 0`) in the backend | `tasks.md` "Known issues" |
 | 4 | Generic types in annotations only: type application representation, `<…>` in type position | EPICS 8.1, 8.5 |
-| 5 | FFI core: `extern`, `RawPtr<T>`, the `unsafe: true` gate, `furst_rt_open/read/write/close` wrappers (plain libc calls for now) | EPICS 12.1–12.6, 12.8; ADR-0011, ADR-0011.1p, ADR-0003.1p §3 |
-| 6 | `b"..."` byte strings, `T[N]` arrays with `[a; b; c]`, bounds-checked indexing, `Slice<T>` | EPICS 12.10, 15.1–15.3; ADR-0007.1p, ADR-0007.2p |
-| 7 | Tree-sitter grammar for `.fu` (highlighting, indentation), covering the syntax from steps 1–6 | `tasks.md` |
+| 5 | Tree-sitter grammar for `.fu` (highlighting, indentation) for the syntax of steps 1–4, installed into Neovim via the flake; steps 6–7 extend it. Moved up from last (2026-12-09) so the language is readable sooner | `tasks.md` |
+| 6 | FFI core: `extern`, `RawPtr<T>`, the `unsafe: true` gate, `furst_rt_open/read/write/close` wrappers (plain libc calls for now) | EPICS 12.1–12.6, 12.8; ADR-0011, ADR-0011.1p, ADR-0003.1p §3 |
+| 7 | `b"..."` byte strings, `T[N]` arrays with `[a; b; c]`, bounds-checked indexing, `Slice<T>` | EPICS 12.10, 15.1–15.3; ADR-0007.1p, ADR-0007.2p |
 
 ```
 foundations ─► `then` ─► top-level constants ─┐
-8.1 + 8.5 ──────────────────────────┼─► FFI core ─► byte strings, arrays, slices ─► tree-sitter ─► Console, File (hand-written)
+8.1 + 8.5 ──────────────────────────┴─► tree-sitter ─► FFI core ─► byte strings, arrays, slices ─► Console, File (hand-written)
 ```
 
 An LSP comes later, once its cost is known (`tasks.md` "Assess later").

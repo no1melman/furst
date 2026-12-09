@@ -36,9 +36,41 @@
           clang-tools
           ccache
         ]);
+        version = pkgs.lib.fileContents ./VERSION;
+
+        furstc = pkgs.callPackage ./nix/furstc.nix {
+          inherit (pkgs.llvmPackages_20) stdenv;
+          inherit llvm version;
+          src = self;
+        };
+
+        furst = pkgs.callPackage ./nix/furst.nix {
+          inherit furstc version;
+          src = self;
+        };
+
+        tree-sitter-furst = pkgs.callPackage ./nix/tree-sitter-furst.nix {
+          inherit version;
+          src = self;
+        };
+
+        furst-nvim = pkgs.callPackage ./nix/furst-nvim.nix {
+          inherit tree-sitter-furst version;
+          src = self;
+        };
       in
       {
+        packages = {
+          inherit furstc furst tree-sitter-furst furst-nvim;
+          default = furst;
+        };
+
         devShells = {
+          treesitter = pkgs.mkShell {
+            name = "furst-treesitter";
+            packages = [ pkgs.tree-sitter pkgs.nodejs clang ];
+          };
+
           frontend = pkgs.mkShell {
             name = "furst-frontend";
             packages = frontendPkgs;
@@ -143,5 +175,13 @@
             '';
           };
         };
-      });
+      }) // {
+        templates.default = {
+          path = ./nix/template;
+          description = "A Furst project with a devshell providing the furst CLI";
+          welcomeText = ''
+            Run `nix develop` (or `direnv allow`), then `furst new -n <name>` and `furst run` inside it.
+          '';
+        };
+      };
 }

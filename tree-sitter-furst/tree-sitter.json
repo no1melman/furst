@@ -1,0 +1,19 @@
+{
+  "grammars": [
+    {
+      "name": "furst",
+      "camelcase": "Furst",
+      "scope": "source.furst",
+      "path": ".",
+      "file-types": ["fu"],
+      "highlights": "queries/furst/highlights.scm",
+      "injection-regex": "^furst$"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT OR Apache-2.0",
+    "description": "Furst grammar for tree-sitter",
+    "links": { "repository": "https://github.com/no1melman/furst" }
+  }
+}
