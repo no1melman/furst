@@ -1,0 +1,7 @@
+name: app
+version: 0.1.0
+type: executable
+sources:
+  - src/main.fu
+dependencies:
+  - path: ./disk

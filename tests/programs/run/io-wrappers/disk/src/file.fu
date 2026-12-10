@@ -1,0 +1,29 @@
+open Furst.Unsafe
+
+private extern malloc (size: u64) : RawPtr<u8>
+private extern free (p: RawPtr<u8>) : unit
+private extern "furst_rt_open" rtOpen (path: RawPtr<u8>) (length: u64) (flags: i32) (mode: i32) : i32
+private extern "furst_rt_read" rtRead (fd: i32) (buffer: RawPtr<u8>) (count: u64) : i64
+private extern "furst_rt_write" rtWrite (fd: i32) (buffer: RawPtr<u8>) (count: u64) : i64
+private extern "furst_rt_close" rtClose (fd: i32) : i32
+
+let openNamed (letter: u8) =
+  let path = malloc 1UL
+  RawPtr.write path letter
+  let fd = rtOpen path 1UL 0 0
+  free path
+  fd
+
+private let copyWith (buffer: RawPtr<u8>) (source: i32) (target: i32) =
+  let rec copyRest (total: i64) : i64 =
+    let count = rtRead source buffer 4UL
+    count > 0L then copyRest (total + rtWrite target buffer (u64 count)) | total
+  copyRest 0L
+
+let copy (source: i32) (target: i32) =
+  let buffer = malloc 4UL
+  let total = copyWith buffer source target
+  free buffer
+  total
+
+let close (fd: i32) = rtClose fd

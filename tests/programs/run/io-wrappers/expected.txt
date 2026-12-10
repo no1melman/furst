@@ -1,0 +1,2 @@
+exit 0
+Written by furst_rt

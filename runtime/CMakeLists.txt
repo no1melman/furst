@@ -1,9 +1,15 @@
 enable_language(C)
 
+string(TOLOWER "${CMAKE_SYSTEM_NAME}" FURST_RT_OS)
+if(NOT IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src/${FURST_RT_OS}")
+    message(FATAL_ERROR "the Furst runtime has no implementation for ${CMAKE_SYSTEM_NAME}")
+endif()
+
 add_library(furst_rt_core OBJECT
     src/alloc.c
     src/args.c
     src/panic.c
+    src/${FURST_RT_OS}/io.c
 )
 target_include_directories(furst_rt_core PUBLIC include)
 

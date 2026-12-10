@@ -109,6 +109,7 @@ add_executable(backend_tests
     tests/test_integration.cpp
     tests/test_panic_emit.cpp
     tests/test_runtime.cpp
+    tests/test_runtime_io.cpp
 )
 target_link_libraries(backend_tests PRIVATE
     furst_backend
