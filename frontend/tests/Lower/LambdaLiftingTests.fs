@@ -44,7 +44,7 @@ let outer x =
     y
   inner 5
 """
-    let names = defs |> List.map (function TopFunction functionDef -> functionDef.Name | TopExtern ext -> ext.Name | TopStruct structDef -> structDef.Name | TopOpen _ -> "<open>")
+    let names = defs |> List.map (function TopFunction functionDef -> functionDef.Name | TopExtern ext -> ext.Name | TopStruct structDef -> structDef.Name)
     Assert.Contains("outer$inner", names)
     Assert.Contains("outer", names)
 
@@ -84,7 +84,7 @@ let foo a =
 let bar b =
   b
 """
-    let names = defs |> List.map (function TopFunction functionDef -> functionDef.Name | TopExtern ext -> ext.Name | TopStruct structDef -> structDef.Name | TopOpen _ -> "<open>")
+    let names = defs |> List.map (function TopFunction functionDef -> functionDef.Name | TopExtern ext -> ext.Name | TopStruct structDef -> structDef.Name)
     Assert.Contains("foo", names)
     Assert.Contains("bar", names)
 
@@ -108,7 +108,7 @@ let compute a =
     y
   step1 a
 """
-    let names = defs |> List.map (function TopFunction functionDef -> functionDef.Name | TopExtern ext -> ext.Name | TopStruct structDef -> structDef.Name | TopOpen _ -> "<open>")
+    let names = defs |> List.map (function TopFunction functionDef -> functionDef.Name | TopExtern ext -> ext.Name | TopStruct structDef -> structDef.Name)
     Assert.Contains("compute$step1", names)
     Assert.Contains("compute$step2", names)
     Assert.Contains("compute", names)

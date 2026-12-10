@@ -20,7 +20,7 @@ let rec private collectIdents (nodes: ExpressionNode list) : Set<string> =
         | expr -> collectIdents (children expr) |> Set.union acc
     ) Set.empty
 
-let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevelDef list =
+let liftLambdas (modulePath: ModulePath) (opens: string list list) (nodes: ExpressionNode list) : TopLevelDef list =
     let mutable hoisted : LoweredFunctionDef list = []
     // nested function name -> mangled name, for the scope being lifted
     let mutable nameRewrites : Map<string, string> = Map.empty
@@ -80,6 +80,7 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                 ModulePath = modulePath
                 Visibility = Visibility.Private
                 RecursiveGroup = if recursive then members |> List.map (snd >> mangled) else []
+                Opens = opens
             } :: hoisted
 
         if not recursive then registerNames ()
@@ -127,6 +128,7 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                     ModulePath = modulePath
                     Visibility = details.Visibility
                     RecursiveGroup = recursiveGroup
+                    Opens = opens
                 }
                 [ TopFunction lowered ]
             | StructExpression structDef ->
@@ -147,6 +149,7 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                     ModulePath = modulePath
                     Visibility = letBinding.Visibility
                     RecursiveGroup = []
+                    Opens = opens
                 } ]
             | ExternDeclaration details ->
                 [ TopExtern {
@@ -158,9 +161,7 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                     ModulePath = modulePath
                     Visibility = details.Visibility
                 } ]
-            | OpenDeclaration parts ->
-                [ TopOpen parts ]
-            | ModuleDeclaration _ | LibDeclaration _ ->
+            | OpenDeclaration _ | ModuleDeclaration _ | LibDeclaration _ ->
                 [] // declarations don't produce lowered defs
             | _ ->
                 // top-level expression -> wrap in anonymous
@@ -173,6 +174,7 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                     ModulePath = modulePath
                     Visibility = Visibility.Public
                     RecursiveGroup = []
+                    Opens = opens
                 } ]))
 
     // hoisted fns come first (dependencies before dependents)

@@ -1,0 +1,5 @@
+private let half x = x / 2
+
+let quarter x = half (half x)
+
+let rec count n = n < 1 then 5 | count (n - 1)

@@ -32,6 +32,11 @@ let addSymbol (path: string list) (visibility: Visibility) (paramCount: int) (ta
 let addOpen (modulePath: string list) (table: SymbolTable) : SymbolTable =
     { table with OpenedModules = modulePath :: table.OpenedModules }
 
+/// Give a symbol another path to be referred to by once names are resolved
+let redirect (path: string list) (target: string list) (table: SymbolTable) : SymbolTable =
+    let redirected = Option.map (fun info -> { info with FullPath = target })
+    { table with Symbols = table.Symbols |> Map.change (qualifiedKey path) redirected }
+
 /// Resolve a name — try qualified first, then check opened modules.
 /// callerModulePath restricts private symbols to same-module access.
 let resolveSymbolFrom (callerModulePath: string list) (name: string) (table: SymbolTable) : SymbolInfo option =

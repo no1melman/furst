@@ -1,0 +1,2 @@
+exit 1
+forward reference to undeclared symbol 'half' in 'main' at line 2, column 11

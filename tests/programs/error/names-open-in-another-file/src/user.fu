@@ -1,0 +1,3 @@
+open Sizes
+
+let quarter x = half (half x)

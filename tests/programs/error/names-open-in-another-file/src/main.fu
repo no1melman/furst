@@ -1,0 +1,3 @@
+let main args =
+  let h = half 4.0
+  i32 h

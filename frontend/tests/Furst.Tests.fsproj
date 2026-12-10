@@ -20,6 +20,7 @@
     <Compile Include="Check/StructTests.fs" />
     <Compile Include="Compile/ModuleScopingTests.fs" />
     <Compile Include="Compile/ModuleScopingErrorTests.fs" />
+    <Compile Include="Compile/NameScopeTests.fs" />
     <Compile Include="Compile/VisibilityTests.fs" />
     <Compile Include="Compile/VisibilityErrorTests.fs" />
     <Compile Include="Compile/EntryPointTests.fs" />

@@ -55,6 +55,7 @@ let private mkFn name modPath paramNames bodyExprs : TopLevelDef =
         ModulePath = ModulePath modPath
         Visibility = Public
         RecursiveGroup = []
+        Opens = []
     }
 
 [<Fact>]

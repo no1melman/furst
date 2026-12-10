@@ -1,0 +1,7 @@
+open Sizes
+
+let twice size = size + size
+
+let main args =
+  let size = 20
+  twice size + size

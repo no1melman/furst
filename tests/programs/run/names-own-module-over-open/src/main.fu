@@ -1,0 +1,5 @@
+open Sizes
+
+let half x = x / 2
+
+let main args = half 40

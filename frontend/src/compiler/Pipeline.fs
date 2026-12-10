@@ -82,9 +82,10 @@ let externalOf (def: TopLevelDef) : External option =
     match def with
     | TopFunction fn when not (fn.Name.Contains '$') -> external fn.ModulePath fn.Name fn.Visibility fn.Parameters fn.ReturnType
     | TopExtern ext -> external ext.ModulePath ext.Name ext.Visibility ext.Parameters ext.ReturnType
-    | TopFunction _ | TopStruct _ | TopOpen _ -> None
+    | TopFunction _ | TopStruct _ -> None
 
-/// Externals by every name they can be called by here: fully qualified, or relative to this module or an open
+/// Externals by every name they can be called by here. When a name fits several, a full path beats this module,
+/// which beats the opens, and a later open beats an earlier one; `scopeOf` ranks them the same way.
 let private visibleExternals (ModulePath modulePath) (opens: string list list) (externals: External list) : TypeInference.TypeEnv =
     let accessible external =
         external.Visibility = Visibility.Public || List.take (external.Path.Length - 1) external.Path = modulePath
@@ -92,11 +93,12 @@ let private visibleExternals (ModulePath modulePath) (opens: string list list) (
         match prefix.Length < path.Length && List.take prefix.Length path = prefix with
         | true -> Some (List.skip prefix.Length path)
         | false -> None
-    externals
-    |> List.filter accessible
-    |> List.collect (fun external ->
-        external.Path :: List.choose (relativeTo external.Path) (modulePath :: opens)
-        |> List.map (fun name -> SymbolTable.qualifiedKey name, external.Type))
+    let visible = externals |> List.filter accessible
+    let namesFrom prefix =
+        visible |> List.choose (fun external -> relativeTo external.Path prefix |> Option.map (fun name -> name, external.Type))
+    let fullPaths = visible |> List.map (fun external -> external.Path, external.Type)
+    List.collect namesFrom (opens @ [ modulePath ]) @ fullPaths
+    |> List.map (fun (name, externalType) -> SymbolTable.qualifiedKey name, externalType)
     |> Map.ofList
 
 /// The entry point returns i32 and takes `args : unit` (ADR-0011 §5)
@@ -311,7 +313,7 @@ let private applyInferredTypes (result: InferResult) (defs: TopLevelDef list) : 
                 let updatedBody = functionDef.Body |> List.map (applyLetTypes result.LetTypes)
                 TopFunction { functionDef with ReturnType = returnType; Parameters = updatedParams; Body = updatedBody }
             | None -> def
-        | TopExtern _ | TopStruct _ | TopOpen _ -> def
+        | TopExtern _ | TopStruct _ -> def
     )
 
 let private toStructDecl (structDef: LoweredStructDef) : StructResolver.StructDecl =
@@ -395,34 +397,12 @@ let lowerWith (known: Known) (ctx: CompileContext) (nodes: ExpressionNode list) 
         | Error e -> Error e
         | Ok result ->
             nodes
-            |> LambdaLifting.liftLambdas ctx.ModulePath
+            |> LambdaLifting.liftLambdas ctx.ModulePath opens
             |> applyInferredTypes result
             |> Ok
 
 let lower (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
     lowerWith noneKnown ctx nodes
-
-/// Build symbol table from lowered defs, check for duplicates
-let buildSymbolTable (defs: TopLevelDef list) : Result<SymbolTable.SymbolTable, string> =
-    defs |> List.fold (fun tableResult def ->
-        match tableResult with
-        | Result.Error _ -> tableResult
-        | Ok table ->
-            match def with
-            | TopFunction functionDef ->
-                let (ModulePath parts) = functionDef.ModulePath
-                let fullPath = parts @ [functionDef.Name]
-                SymbolTable.addSymbol fullPath functionDef.Visibility functionDef.Parameters.Length table
-            | TopExtern ext ->
-                let (ModulePath parts) = ext.ModulePath
-                SymbolTable.addSymbol (parts @ [ ext.Name ]) ext.Visibility ext.Parameters.Length table
-            | TopStruct structDef ->
-                let (ModulePath parts) = structDef.ModulePath
-                let fullPath = parts @ [structDef.Name]
-                SymbolTable.addSymbol fullPath Visibility.Public 0 table
-            | TopOpen openParts ->
-                Ok (SymbolTable.addOpen openParts table)
-    ) (Ok SymbolTable.empty)
 
 /// Collect all let-bound names from a function body
 let private collectLetBindings (body: ExpressionNode list) : Set<string> =
@@ -444,6 +424,11 @@ let rec private collectRefs (node: ExpressionNode) : (string * SourceLocation) l
         collectRefs ifExpr.Condition @ branchRefs ifExpr.Then @ branchRefs ifExpr.Else
     | expr -> children expr |> List.collect collectRefs
 
+/// The table as seen from inside a function: its own module first, then its opens, last one first
+let private scopeOf (table: SymbolTable.SymbolTable) (fn: LoweredFunctionDef) : SymbolTable.SymbolTable =
+    let (ModulePath parts) = fn.ModulePath
+    fn.Opens @ [ parts ] |> List.fold (fun scope opened -> SymbolTable.addOpen opened scope) table
+
 /// Check for forward references: each def's body can only reference symbols declared before it.
 /// Accepts an initial symbol table (e.g. pre-seeded with dependency symbols).
 /// Returns Error with location info on first forward reference found.
@@ -457,9 +442,8 @@ let checkForwardReferences (initialTable: SymbolTable.SymbolTable) (defs: TopLev
                 let paramNames = fn.Parameters |> List.map (fun p -> p.Name) |> Set.ofList
                 let locals = Set.unionMany [ paramNames; collectLetBindings fn.Body; Set.ofList fn.RecursiveGroup ]
                 let (ModulePath parts) = fn.ModulePath
-                // same-module symbols are reachable by short name
-                let tableWithModScope = SymbolTable.addOpen parts table
-                let resolves name = SymbolTable.resolveSymbolFrom parts name tableWithModScope |> Option.isSome
+                let scope = scopeOf table fn
+                let resolves name = SymbolTable.resolveSymbolFrom parts name scope |> Option.isSome
                 let isBuiltin name = name = IgnoreFunction && not (resolves name)
                 let forwardRef =
                     fn.Body
@@ -483,36 +467,44 @@ let checkForwardReferences (initialTable: SymbolTable.SymbolTable) (defs: TopLev
                 let (ModulePath parts) = structDef.ModulePath
                 let fullPath = parts @ [structDef.Name]
                 SymbolTable.addSymbol fullPath Visibility.Public 0 table
-            | TopOpen openParts ->
-                Ok (SymbolTable.addOpen openParts table)
     ) (Ok initialTable)
 
-/// Resolve qualified names in lowered function bodies using symbol table + opens
+/// Replace every name in function bodies with the full path it refers to; parameters and `let`s stay as they are
 let resolveNames (symTable: SymbolTable.SymbolTable) (defs: TopLevelDef list) : TopLevelDef list =
-    let resolveFrom (callerMod: string list) =
-        let qualified name =
-            SymbolTable.resolveSymbolFrom callerMod name symTable
-            |> Option.map (fun info -> SymbolTable.qualifiedKey info.FullPath)
-        let rec resolve (node: ExpressionNode) : ExpressionNode =
+    let resolveFunction (fn: LoweredFunctionDef) =
+        let (ModulePath parts) = fn.ModulePath
+        let scope = scopeOf symTable fn
+        let resolveName (locals: Set<string>) name =
+            match Set.contains name locals, SymbolTable.resolveSymbolFrom parts name scope with
+            | false, Some info -> SymbolTable.qualifiedKey info.FullPath
+            | _ -> name
+        let rec resolve (locals: Set<string>) (node: ExpressionNode) : ExpressionNode =
             let expr =
                 match node.Expr with
                 | FunctionCallExpression call ->
                     FunctionCallExpression {
-                        FunctionName = qualified call.FunctionName |> Option.defaultValue call.FunctionName
-                        Arguments = List.map resolve call.Arguments }
-                | IdentifierExpression name ->
-                    qualified name |> Option.map IdentifierExpression |> Option.defaultValue node.Expr
-                | other -> mapChildren resolve other
+                        FunctionName = resolveName locals call.FunctionName
+                        Arguments = List.map (resolve locals) call.Arguments }
+                | IdentifierExpression name -> IdentifierExpression (resolveName locals name)
+                | IfExpression ifExpr ->
+                    IfExpression {
+                        Condition = resolve locals ifExpr.Condition
+                        Then = resolveBody locals ifExpr.Then
+                        Else = resolveBody locals ifExpr.Else }
+                | other -> mapChildren (resolve locals) other
             { node with Expr = expr }
-        resolve
+        and resolveBody (locals: Set<string>) (body: ExpressionNode list) : ExpressionNode list =
+            body
+            |> List.mapFold (fun locals node ->
+                match node.Expr with
+                | LetBindingExpression binding -> resolve locals node, Set.add binding.Name locals
+                | _ -> resolve locals node, locals) locals
+            |> fst
+        { fn with Body = resolveBody (fn.Parameters |> List.map _.Name |> Set.ofList) fn.Body }
 
-    defs |> List.map (fun def ->
-        match def with
-        | TopFunction fn ->
-            let (ModulePath parts) = fn.ModulePath
-            TopFunction { fn with Body = fn.Body |> List.map (resolveFrom parts) }
-        | other -> other
-    )
+    defs |> List.map (function
+        | TopFunction fn -> TopFunction (resolveFunction fn)
+        | other -> other)
 
 let rec private unshadowNode (shadowed: Set<string>) (node: ExpressionNode) : ExpressionNode =
     let recurse = unshadowNode shadowed

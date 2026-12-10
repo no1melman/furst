@@ -176,7 +176,7 @@ let outer (limit: u8) =
     Assert.Equal<TypeDefinitions list>([ U8; U8; U8 ], go.Parameters |> List.map _.Type)
     match go.Body with
     | [ { Expr = IfExpression { Else = [ { Expr = FunctionCallExpression call } ] } } ] ->
-        Assert.Equal("outer$go", call.FunctionName)
+        Assert.Equal("Main.outer$go", call.FunctionName)
         Assert.Equal(IdentifierExpression "limit", call.Arguments.Head.Expr)
     | other -> Assert.Fail($"unexpected body {other}")
 

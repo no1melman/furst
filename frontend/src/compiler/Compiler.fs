@@ -265,14 +265,16 @@ let compileFiles (options: CompileOptions) (files: string list) : Result<Lowered
             match Pipeline.checkExternSignatures ordered |> Result.bind (fun () -> Pipeline.checkForwardReferences seedTable ordered) with
             | Result.Error error -> Result.Error error
             | Ok symTable ->
-                let resolved = Pipeline.resolveNames symTable ordered
-                // For executables: strip module path from entry point so backend emits bare entry point
-                let resolved =
-                    match entryPoint with
-                    | Some ep ->
-                        resolved |> List.map (function
-                            | Lowered.TopFunction fn when fn.Name = ep ->
-                                Lowered.TopFunction { fn with ModulePath = ModulePath [] }
-                            | def -> def)
-                    | None -> resolved
-                Result.Ok resolved
+                // the backend emits an executable's entry point under its bare name
+                let pathOf (fn: Lowered.LoweredFunctionDef) = let (ModulePath parts) = fn.ModulePath in parts @ [ fn.Name ]
+                let isEntryPoint (fn: Lowered.LoweredFunctionDef) = entryPoint = Some fn.Name
+                let symTable =
+                    ordered |> List.fold (fun table def ->
+                        match def with
+                        | Lowered.TopFunction fn when isEntryPoint fn -> SymbolTable.redirect (pathOf fn) [ fn.Name ] table
+                        | _ -> table) symTable
+                Pipeline.resolveNames symTable ordered
+                |> List.map (function
+                    | Lowered.TopFunction fn when isEntryPoint fn -> Lowered.TopFunction { fn with ModulePath = ModulePath [] }
+                    | def -> def)
+                |> Result.Ok
