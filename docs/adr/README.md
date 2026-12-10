@@ -54,6 +54,7 @@ Amendments and supersessions are listed in the index below next to the ADR they 
 | [ADR-0011](ADR-0011-ffi-and-runtime.md) | Foreign Function Interface and Runtime Library | Proposed | 2026-11-27 |
 | [ADR-0011.1p](ADR-0011.1p-unsafe-gate-covers-extern.md) | ↳ The `unsafe` Gate Covers `extern` | Proposed | 2026-11-28 |
 | [ADR-0011.2p](ADR-0011.2p-extern-stays-in-its-project.md) | ↳ `extern` Stays in Its Project (also amends ADR-0008 "Visibility") | Proposed | 2026-12-10 |
+| [ADR-0011.3p](ADR-0011.3p-rawptr-typing.md) | ↳ `RawPtr<T>` Typing Rules | Proposed | 2026-12-10 |
 | [ADR-0012](ADR-0012-core-expressions.md) | Core Expressions and Control Flow | Proposed | 2026-11-27 |
 | [ADR-0012.1p](ADR-0012.1p-literal-inference-and-minus-spacing.md) | ↳ Literal Inference and Minus Spacing (also amends ADR-0010 §9) | Proposed | 2026-11-28 |
 | [ADR-0012.2p](ADR-0012.2p-top-level-values-are-constants.md) | ↳ Top-Level Values Are Constants | Proposed | 2026-12-09 |
