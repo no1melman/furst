@@ -20,6 +20,7 @@ let private parseError (source: string) =
 [<InlineData("extern f (x: i32)", 8, "an `extern` needs a return type; write `: unit` if the C function returns nothing")>]
 [<InlineData("extern f (x: i32) : _", 8, "an `extern` needs a return type; write `: unit` if the C function returns nothing")>]
 [<InlineData("extern f (x: i32) : i32 = 1", 25, "an `extern` ends after its return type; it has no body")>]
+[<InlineData("extern f<T> (x: T) : T", 9, "an `extern` can't be generic; a C function has fixed types")>]
 [<InlineData("extern \"no good\" f () : i32", 8, "\"no good\" isn't a C function name")>]
 [<InlineData("extern \"\" f () : i32", 8, "\"\" isn't a C function name")>]
 [<InlineData("extern \"2fast\" f () : i32", 8, "\"2fast\" isn't a C function name")>]

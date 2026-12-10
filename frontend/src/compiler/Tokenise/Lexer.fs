@@ -82,11 +82,11 @@ let externBlockParser =
   pipe5
     introducer
     (opt (cSymbolTokenParser .>> pManyWhitespace))
-    (wordTokenParser <?> "Expecting a name for the C function" .>> pManyWhitespace)
+    (wordTokenParser <?> "Expecting a name for the C function" .>>. opt typeParamListTokenParser .>> pManyWhitespace)
     (opt (parameterDefinitionParser .>> pManyWhitespace))
     (opt (typeIdentifierTokenParser .>> pManyWhitespace1 .>>. typeChoicesTokenParser |>> List.fromPair))
-    (fun introducerTokens symbol name parameters returnType ->
-        [ yield! introducerTokens; yield! Option.toList symbol; name
+    (fun introducerTokens symbol (name, typeParams) parameters returnType ->
+        [ yield! introducerTokens; yield! Option.toList symbol; name; yield! Option.toList typeParams
           yield! Option.defaultValue [] parameters; yield! Option.defaultValue [] returnType ])
 
 let fieldParser =

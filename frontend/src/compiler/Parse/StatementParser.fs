@@ -58,6 +58,8 @@ let private pCSymbol : TParser<string option> =
 let private pExternReturn (name: TokenWithMetadata) (parameters: ParameterExpression list) : TParser<TypeDefinitions> =
     fun tokens state ->
         match tokens with
+        | ({ Token = TypeParamList _ } as t) :: _ ->
+            pfailAt "an `extern` can't be generic; a C function has fixed types" t tokens state
         | ({ Token = OpenParen | Parameter _ } as t) :: _ ->
             pfailAt "every `extern` parameter needs a type, e.g. `(count: i32)`" t tokens state
         | _ when parameters.IsEmpty ->
