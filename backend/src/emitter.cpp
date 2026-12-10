@@ -778,8 +778,7 @@ static llvm::CallInst* emit_call(llvm::IRBuilder<>& builder, llvm::Module& mod, 
 static llvm::Value* emit_constant_ref(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                       const NameMap& name_map, const std::string& name) {
     auto* constant = mod.getFunction(callee_symbol(name_map, name));
-    if (constant == nullptr || constant->arg_size() != 0 ||
-        constant->getReturnType()->isVoidTy()) {
+    if (constant == nullptr || constant->arg_size() != 0 || constant->getReturnType()->isVoidTy()) {
         return nullptr;
     }
     return builder.CreateCall(constant, {}, name);
@@ -1262,6 +1261,64 @@ static llvm::GlobalValue::LinkageTypes linkage_of(const ast::FunctionDef& fn,
     return llvm::Function::ExternalLinkage;
 }
 
+// The x86-64 C ABI passes integers narrower than 32 bits extended. Returns are left unmarked: an
+// attribute there would claim the callee extended them, which AArch64 doesn't promise.
+static std::optional<llvm::Attribute::AttrKind> c_extension(const llvm::Type* type,
+                                                            const ast::TypeRef& type_ref) {
+    if (!type->isIntegerTy() || type->getIntegerBitWidth() >= 32) {
+        return std::nullopt;
+    }
+    return is_unsigned(type_ref) ? llvm::Attribute::ZExt : llvm::Attribute::SExt;
+}
+
+static std::optional<CompileError> declare_extern(llvm::LLVMContext& ctx, llvm::Module& mod,
+                                                  const StructRegistry& structs,
+                                                  const ast::ExternDef& ext, NameMap& name_map) {
+    auto param_types = std::vector<llvm::Type*>{};
+    auto extensions = std::vector<std::optional<llvm::Attribute::AttrKind>>{};
+    for (const auto& p : ext.parameters) {
+        if (is_unit(p.type)) {
+            continue;
+        }
+        auto* param_type = resolve_type(ctx, structs, p.type);
+        if (param_type == nullptr) {
+            return unknown_type_error(ext.name + " parameter " + p.name, p.type, ext.location);
+        }
+        param_types.push_back(param_type);
+        extensions.push_back(c_extension(param_type, p.type));
+    }
+    auto* ret_type = resolve_type(ctx, structs, ext.return_type);
+    if (ret_type == nullptr) {
+        return unknown_type_error(ext.name + " return", ext.return_type, ext.location);
+    }
+
+    auto* fn_type = llvm::FunctionType::get(ret_type, param_types, false);
+    auto* fn = mod.getFunction(ext.symbol);
+    if (fn == nullptr) {
+        fn = llvm::Function::Create(fn_type, llvm::Function::ExternalLinkage, ext.symbol, mod);
+        for (size_t i = 0; i < extensions.size(); ++i) {
+            if (extensions[i].has_value()) {
+                fn->addParamAttr(static_cast<unsigned>(i), *extensions[i]);
+            }
+        }
+    } else if (fn->getFunctionType() != fn_type) {
+        return UnsupportedExpression{
+            .context = "extern " + ext.name,
+            .detail = "'" + ext.symbol + "' is already defined with different types",
+            .line = ext.location.start_line,
+            .col = ext.location.start_col,
+        };
+    }
+
+    auto dotted = std::string{};
+    for (const auto& part : ext.module_path) {
+        dotted += part + ".";
+    }
+    name_map[ext.name] = ext.symbol;
+    name_map[dotted + ext.name] = ext.symbol;
+    return std::nullopt;
+}
+
 Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
                                                 const std::vector<std::string>& manifests,
                                                 OutputKind output_kind) {
@@ -1354,6 +1411,14 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
             llvm_fn->getArg(static_cast<unsigned>(i))->setName(params[i]->name);
         }
         declared.push_back({.def = &fn, .function = llvm_fn, .params = std::move(params)});
+    }
+
+    for (const auto& def : module.definitions) {
+        if (const auto* ext = std::get_if<ast::ExternDef>(&def)) {
+            if (auto error = declare_extern(*ctx, *llvm_mod, structs, *ext, name_map)) {
+                return *error;
+            }
+        }
     }
 
     for (const auto& [def, llvm_fn, params] : declared) {

@@ -33,6 +33,7 @@ type YamlProject = {
     Sources: string array
     Targets: YamlTarget array
     Dependencies: YamlDependency array
+    Unsafe: bool
 }
 
 // -- Domain types (clean, used by the rest of the compiler) --
@@ -56,6 +57,7 @@ type Project = {
     Sources: string list
     Targets: Target list
     Dependencies: Dependency list
+    Unsafe: bool
 }
 
 // -- Mapping --
@@ -109,6 +111,7 @@ let private mapProject (y: YamlProject) : Result<Project, string> =
                 | null -> []
                 | arr -> arr |> Array.toList |> List.map mapTarget
             Dependencies = resolvedDeps
+            Unsafe = y.Unsafe
         }
 
 let buildTriple (target: Target) =

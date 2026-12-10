@@ -324,6 +324,23 @@ static ast::StructDef map_struct_def(const ::furst::StructDef& proto) {
     };
 }
 
+static ast::ExternDef map_extern_def(const ::furst::ExternDef& proto) {
+    auto params = std::vector<ast::Parameter>{};
+    params.reserve(proto.parameters_size());
+    for (const auto& p : proto.parameters()) {
+        params.push_back(map_parameter(p));
+    }
+
+    return ast::ExternDef{
+        .name = proto.name(),
+        .symbol = proto.symbol(),
+        .return_type = map_type_ref(proto.return_type()),
+        .parameters = std::move(params),
+        .location = map_source_location(proto.location()),
+        .module_path = {proto.module_path().begin(), proto.module_path().end()},
+    };
+}
+
 // -- Public API --
 
 Result<ast::FurstModule, CompileError> read_fso(const std::string& path) {
@@ -368,6 +385,8 @@ Result<ast::FurstModule, CompileError> read_fso(const std::string& path) {
             defs.push_back(map_function_def(tl.function()));
         } else if (tl.has_struct_def()) {
             defs.push_back(map_struct_def(tl.struct_def()));
+        } else if (tl.has_extern_def()) {
+            defs.push_back(map_extern_def(tl.extern_def()));
         }
     }
 

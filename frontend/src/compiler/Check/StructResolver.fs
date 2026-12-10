@@ -54,6 +54,27 @@ let rec private resolveType (scope: Scope) (typeDef: TypeDefinitions) : Result<T
         |> Result.bind (fun _ -> Error $"'{typeName head}' takes no type arguments")
     | other -> Ok other
 
+/// ADR-0011 §2; `RawPtr<T>` joins with EPICS 12.3
+let private crossesIntoC (typeDef: TypeDefinitions) =
+    match typeDef with
+    | I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64 | Float | Double | Bool -> true
+    | _ -> false
+
+let private checkBoundary (details: ExternFunction) : Result<unit, string> =
+    let parameters =
+        match details.Parameters |> List.map _.Type with
+        | [ Unit ] -> []
+        | types -> types
+    let returned =
+        match details.ReturnType with
+        | Unit -> []
+        | typeDef -> [ typeDef ]
+    match parameters @ returned |> List.tryFind (crossesIntoC >> not) with
+    | None -> Ok ()
+    | Some Unit -> Error $"'{details.Identifier}': `()` must be the only parameter of an `extern`"
+    | Some typeDef ->
+        Error $"'{details.Identifier}': `{typeName typeDef}` can't cross into C; use an integer type, `float`, `double` or `bool`"
+
 let private dottedParts (name: string) = name.Split('.') |> Array.toList
 
 /// The value named by `value`, then a field access per remaining segment
@@ -129,7 +150,7 @@ let rec private resolveExpr (scope: Scope) (locals: Set<string>) (node: Expressi
         | Ok condition, Ok thenBody, Ok elseBody -> resolved (IfExpression { Condition = condition; Then = thenBody; Else = elseBody })
         | Error e, _, _ | _, Error e, _ | _, _, Error e -> Error e
     | ExternDeclaration details ->
-        Error (node.Location, $"'{details.Identifier}': `extern` isn't supported yet (EPICS 12.1)")
+        checkBoundary details |> locate node.Location |> Result.map (fun () -> node)
     | LiteralExpression _ | StructExpression _ | ModuleDeclaration _ | LibDeclaration _ | OpenDeclaration _ ->
         Ok node
 

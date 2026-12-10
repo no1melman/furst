@@ -1,0 +1,4 @@
+open Posix.Process
+
+let main args =
+  isRunning () then Posix.Process.distance 8 50 | 1

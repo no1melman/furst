@@ -296,3 +296,15 @@ let ``Every expression carries its own source location`` () =
     let sum = fn.Body.[1]
     Assert.Equal((3L, 3L), (sum.Location.StartLine, sum.Location.StartCol))
     Assert.Equal((3L, 7L), (sum.Operation.Right.Location.StartLine, sum.Operation.Right.Location.StartCol))
+
+[<Fact>]
+let ``Roundtrip extern keeps its C symbol and types`` () =
+    let m = roundtrip "extern \"write\" cWrite (fd: i32) (count: u64) : i64\n"
+    Assert.Equal(1, m.Definitions.Count)
+    let ext = m.Definitions.[0].ExternDef
+    Assert.Equal("cWrite", ext.Name)
+    Assert.Equal("write", ext.Symbol)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.I64, ext.ReturnType.Builtin.Kind)
+    Assert.Equal<Furst.BuiltinType.Types.Kind list>(
+        [ Furst.BuiltinType.Types.Kind.I32; Furst.BuiltinType.Types.Kind.U64 ],
+        ext.Parameters |> Seq.map _.Type.Builtin.Kind |> Seq.toList)

@@ -68,7 +68,7 @@ let parseFile (filePath: string) : Result<ExpressionNode list * string, string> 
 let knownAfter (known: Pipeline.Known) (lowered: Lowered.TopLevelDef list) : Pipeline.Known =
     { known with
         Structs = known.Structs @ (lowered |> List.choose (function Lowered.TopStruct s -> Some s | _ -> None))
-        Functions = known.Functions @ (lowered |> List.choose (function Lowered.TopFunction fn -> Pipeline.externalOf fn | _ -> None)) }
+        Functions = known.Functions @ (lowered |> List.choose Pipeline.externalOf) }
 
 /// Lower one file's nodes; `known` holds what earlier files and dependencies declared
 let lowerFileNodes (known: Pipeline.Known) (ctx: CompileContext) (nodes: ExpressionNode list) : Result<Lowered.TopLevelDef list, string> =
@@ -168,6 +168,7 @@ let private declaredNames (ModulePath defaultParts) (nodes: ExpressionNode list)
         match expr with
         | FunctionDefinitionExpression (FunctionDefinition details) -> Some details.Identifier
         | LetBindingExpression binding -> Some binding.Name
+        | ExternDeclaration details -> Some details.Identifier
         | _ -> None
     nodes
     |> List.fold (fun (current, acc) node ->
@@ -195,7 +196,16 @@ let private shadowedConversions (allDeclared: (string list * string) list) (own:
     |> List.filter (fun name -> (tryPrimitiveType name).IsSome)
     |> Set.ofList
 
-let compileFiles (libRoot: string option) (files: string list) (manifests: string list) : Result<Lowered.TopLevelDef list, string> =
+type CompileOptions = {
+    LibRoot: string option
+    Manifests: string list
+    AllowUnsafe: bool
+}
+
+let defaultOptions = { LibRoot = None; Manifests = []; AllowUnsafe = false }
+
+let compileFiles (options: CompileOptions) (files: string list) : Result<Lowered.TopLevelDef list, string> =
+    let { LibRoot = libRoot; Manifests = manifests } = options
     let indexMap = files |> List.mapi (fun i f -> (f, i)) |> Map.ofList
     let projectType = if libRoot.IsNone then Executable else Library
     let entryPoint = if libRoot.IsNone then Some Pipeline.EntryPointName else None
@@ -206,7 +216,10 @@ let compileFiles (libRoot: string option) (files: string list) (manifests: strin
     Parallel.ForEach(files, fun file ->
         match parseFile file with
         | Result.Error error -> errors.Add(error)
-        | Ok (nodes, _source) -> parsed.[indexMap.[file]] <- (nodes, deriveModulePath libRoot file)
+        | Ok (nodes, _source) ->
+            match Pipeline.checkUnsafeAllowed options.AllowUnsafe nodes with
+            | Result.Error error -> errors.Add $"Error in {file}: {error}"
+            | Ok () -> parsed.[indexMap.[file]] <- (nodes, deriveModulePath libRoot file)
     ) |> ignore
 
     let declared =
@@ -249,7 +262,7 @@ let compileFiles (libRoot: string option) (files: string list) (manifests: strin
         match seedResult with
         | Result.Error error -> Result.Error error
         | Ok seedTable ->
-            match Pipeline.checkForwardReferences seedTable ordered with
+            match Pipeline.checkExternSignatures ordered |> Result.bind (fun () -> Pipeline.checkForwardReferences seedTable ordered) with
             | Result.Error error -> Result.Error error
             | Ok symTable ->
                 let resolved = Pipeline.resolveNames symTable ordered

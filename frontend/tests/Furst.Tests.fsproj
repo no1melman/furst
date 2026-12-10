@@ -32,6 +32,8 @@
     <Compile Include="Check/ControlFlowInferenceTests.fs" />
     <Compile Include="Check/ExpressionLocationTests.fs" />
     <Compile Include="Check/GenericAnnotationCheckTests.fs" />
+    <Compile Include="Check/ExternTests.fs" />
+    <Compile Include="Check/ExternErrorTests.fs" />
     <Compile Include="Core/AstWalkerTests.fs" />
     <Compile Include="Parse/Ast/LetBindingTests.fs" />
     <Compile Include="Parse/Ast/FunctionDefinitionTests.fs" />

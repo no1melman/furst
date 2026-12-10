@@ -504,3 +504,23 @@ TEST(Emitter, EntryPointTakesNoArguments) {
     EXPECT_TRUE(contains(ir, "define i32 @furst_main()")) << ir;
     EXPECT_TRUE(contains(ir, "call void @twice(i32 1)")) << ir;
 }
+
+// -- Extern functions --
+
+TEST(Emitter, ExternIsDeclaredUnderItsCSymbolAndCalledDirectly) {
+    auto result = furst::compile("tests/fixtures/extern_call.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("declare i32 @abs(i32)") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("declare i32 @getpid()") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("declare void @exit(i32)") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("call i32 @abs(i32") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("@distance") == std::string::npos) << result.ir;
+}
+
+TEST(Emitter, ExternExtendsNarrowIntegerParameters) {
+    auto result = furst::compile("tests/fixtures/extern_narrow.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("declare i1 @narrow(i8 signext, i16 zeroext, i1 zeroext, i32)") !=
+                std::string::npos)
+        << result.ir;
+}

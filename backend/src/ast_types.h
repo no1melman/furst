@@ -163,7 +163,16 @@ struct StructDef {
     std::vector<std::string> module_path;
 };
 
-using TopLevel = std::variant<FunctionDef, StructDef>;
+struct ExternDef {
+    std::string name;
+    std::string symbol;
+    TypeRef return_type = BuiltinKind::Void;
+    std::vector<Parameter> parameters;
+    SourceLocation location;
+    std::vector<std::string> module_path;
+};
+
+using TopLevel = std::variant<FunctionDef, StructDef, ExternDef>;
 
 struct FurstModule {
     std::string source_file;

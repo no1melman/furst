@@ -1,0 +1,2 @@
+exit 1
+`extern` 'getpid' at line 1, column 1 needs a project with `unsafe: true` in its furst.yaml

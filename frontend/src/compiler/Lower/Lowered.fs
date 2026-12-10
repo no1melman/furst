@@ -27,8 +27,19 @@ type LoweredStructDef = {
     ModulePath: ModulePath
 }
 
+type LoweredExternDef = {
+    Name: string
+    Symbol: string
+    Parameters: LoweredParam list
+    ReturnType: TypeDefinitions
+    Location: SourceLocation
+    ModulePath: ModulePath
+    Visibility: Visibility
+}
+
 type TopLevelDef =
     | TopFunction of LoweredFunctionDef
+    | TopExtern of LoweredExternDef
     | TopStruct of LoweredStructDef
     | TopOpen of string list
 

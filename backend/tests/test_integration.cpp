@@ -57,6 +57,11 @@ TEST(Integration, NestedStructExitsWithFieldSum) {
     EXPECT_EQ(exit_code, 41);
 }
 
+TEST(Integration, ExternCallsReachLibc) {
+    auto exit_code = compile_and_run("tests/fixtures/extern_call.fso");
+    EXPECT_EQ(exit_code, 42);
+}
+
 TEST(Integration, LinksIntoPathWithSpaces) {
     char tmp[] = "/tmp/furst integ XXXXXX";
     ASSERT_NE(mkdtemp(tmp), nullptr);

@@ -69,13 +69,20 @@ let signatureType (paramTypes: TypeInference.InferType list) (returnType: TypeIn
     | [] -> returnType
     | _ -> TypeInference.TFun (paramTypes, returnType)
 
-let externalOf (fn: LoweredFunctionDef) : External option =
-    let (ModulePath parts) = fn.ModulePath
-    let paramTypes = fn.Parameters |> List.map (fun p -> TypeInference.fromTypeDefinition p.Type)
-    match fn.Name.Contains '$', TypeInference.fromTypeDefinition fn.ReturnType with
-    | false, Some returnType when paramTypes |> List.forall Option.isSome ->
-        Some { Path = parts @ [ fn.Name ]; Visibility = fn.Visibility; Type = signatureType (List.choose id paramTypes) returnType }
+let private writtenSignature (paramTypes: TypeDefinitions list) (returnType: TypeDefinitions) : TypeInference.InferType option =
+    let paramTypes = paramTypes |> List.map TypeInference.fromTypeDefinition
+    match TypeInference.fromTypeDefinition returnType with
+    | Some returnType when paramTypes |> List.forall Option.isSome -> Some (signatureType (List.choose id paramTypes) returnType)
     | _ -> None
+
+let externalOf (def: TopLevelDef) : External option =
+    let external (ModulePath parts) name visibility (parameters: LoweredParam list) returnType =
+        writtenSignature (parameters |> List.map _.Type) returnType
+        |> Option.map (fun signature -> { Path = parts @ [ name ]; Visibility = visibility; Type = signature })
+    match def with
+    | TopFunction fn when not (fn.Name.Contains '$') -> external fn.ModulePath fn.Name fn.Visibility fn.Parameters fn.ReturnType
+    | TopExtern ext -> external ext.ModulePath ext.Name ext.Visibility ext.Parameters ext.ReturnType
+    | TopFunction _ | TopStruct _ | TopOpen _ -> None
 
 /// Externals by every name they can be called by here: fully qualified, or relative to this module or an open
 let private visibleExternals (ModulePath modulePath) (opens: string list list) (externals: External list) : TypeInference.TypeEnv =
@@ -197,6 +204,11 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (externa
                         }
                         Ok ((letBinding.Name, info) :: fnInfos, globalSubst', env'')
                     | Result.Error e -> Error (TypeInference.formatTypeError e)
+                | ExternDeclaration details ->
+                    let env' =
+                        writtenSignature (details.Parameters |> List.map _.Type) details.ReturnType
+                        |> Option.fold (fun known signature -> Map.add details.Identifier signature known) env
+                    Ok (fnInfos, globalSubst, env')
                 | _ -> Ok (fnInfos, globalSubst, env)
 
     let deferredChecks = ResizeArray<TypeInference.DeferredConstraint>()
@@ -299,7 +311,7 @@ let private applyInferredTypes (result: InferResult) (defs: TopLevelDef list) : 
                 let updatedBody = functionDef.Body |> List.map (applyLetTypes result.LetTypes)
                 TopFunction { functionDef with ReturnType = returnType; Parameters = updatedParams; Body = updatedBody }
             | None -> def
-        | TopStruct _ | TopOpen _ -> def
+        | TopExtern _ | TopStruct _ | TopOpen _ -> def
     )
 
 let private toStructDecl (structDef: LoweredStructDef) : StructResolver.StructDecl =
@@ -333,6 +345,37 @@ let private checkConstantValues (nodes: ExpressionNode list) : Result<unit, stri
     match offender with
     | Some (name, location) ->
         Error $"top-level value '{name}' must be a constant, but calls a function at {formatLocation location}; make it a function: `let {name} () = ...`"
+    | None -> Ok ()
+
+/// ADR-0011.1p
+let checkUnsafeAllowed (allowUnsafe: bool) (nodes: ExpressionNode list) : Result<unit, string> =
+    let rec firstExtern (node: ExpressionNode) =
+        match node.Expr with
+        | ExternDeclaration details -> Some (details.Identifier, node.Location)
+        | ModuleDeclaration (_, body) -> body |> List.tryPick firstExtern
+        | _ -> None
+    match allowUnsafe, nodes |> List.tryPick firstExtern with
+    | false, Some (name, location) ->
+        Error $"`extern` '{name}' at {formatLocation location} needs a project with `unsafe: true` in its furst.yaml"
+    | _ -> Ok ()
+
+/// Modules may each declare the same C function, as long as they agree on its types
+let checkExternSignatures (defs: TopLevelDef list) : Result<unit, string> =
+    let signature (ext: LoweredExternDef) = ext.Parameters |> List.map _.Type, ext.ReturnType
+    let fullName (ext: LoweredExternDef) =
+        let (ModulePath parts) = ext.ModulePath
+        SymbolTable.qualifiedKey (parts @ [ ext.Name ])
+    let conflict =
+        defs
+        |> List.choose (function TopExtern ext -> Some ext | _ -> None)
+        |> List.groupBy _.Symbol
+        |> List.tryPick (fun (symbol, declarations) ->
+            match declarations |> List.distinctBy signature with
+            | first :: second :: _ -> Some (symbol, first, second)
+            | _ -> None)
+    match conflict with
+    | Some (symbol, first, second) ->
+        Error $"'{fullName first}' and '{fullName second}' declare the C function `{symbol}` with different types"
     | None -> Ok ()
 
 /// Full lowering pipeline: Resolve structs -> Check -> Lower -> Apply types.
@@ -370,6 +413,9 @@ let buildSymbolTable (defs: TopLevelDef list) : Result<SymbolTable.SymbolTable, 
                 let (ModulePath parts) = functionDef.ModulePath
                 let fullPath = parts @ [functionDef.Name]
                 SymbolTable.addSymbol fullPath functionDef.Visibility functionDef.Parameters.Length table
+            | TopExtern ext ->
+                let (ModulePath parts) = ext.ModulePath
+                SymbolTable.addSymbol (parts @ [ ext.Name ]) ext.Visibility ext.Parameters.Length table
             | TopStruct structDef ->
                 let (ModulePath parts) = structDef.ModulePath
                 let fullPath = parts @ [structDef.Name]
@@ -430,6 +476,9 @@ let checkForwardReferences (initialTable: SymbolTable.SymbolTable) (defs: TopLev
                 | None ->
                     let fullPath = parts @ [fn.Name]
                     SymbolTable.addSymbol fullPath fn.Visibility fn.Parameters.Length table
+            | TopExtern ext ->
+                let (ModulePath parts) = ext.ModulePath
+                SymbolTable.addSymbol (parts @ [ ext.Name ]) ext.Visibility ext.Parameters.Length table
             | TopStruct structDef ->
                 let (ModulePath parts) = structDef.ModulePath
                 let fullPath = parts @ [structDef.Name]

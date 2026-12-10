@@ -88,7 +88,7 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
   - [x] Top-level values are constants (ADR-0012.2p): calls are a compile error, so nothing runs before `main`
   - [x] An `extern` can't be named outside its project (ADR-0011.2p)
   - [x] `extern` syntax: lexer, parser, AST, tree-sitter; the checker still rejects it
-  - [ ] `extern` through checker, `.fso`, backend (12.1, 12.2), together with `unsafe: true` in `furst.yaml` (12.8); first test calls `getpid`. The boundary type check must also reject a nested `_` (`RawPtr<_>`), which the parser lets through
+  - [x] `extern` through checker, `.fso`, backend (12.1, 12.2), gated by `unsafe: true` in `furst.yaml` (12.8 stays open until the gate covers `open Furst.Unsafe`)
   - [ ] `RawPtr<T>` + intrinsics (12.3); the gate must also catch `Furst.Unsafe.RawPtr.read p` written without an `open`; the `.fsi` writer (`BuildCommand.fs` `typeToString`) throws an internal error on generic types, so a public library function taking a `RawPtr<T>` would crash the build
   - [ ] `furst_rt_open/read/write/close` wrappers
   - [ ] EPICS 12.4 and 12.6 look already built (runtime library, startup) but unticked; 12.5 lacks only the `panic` builtin (needs `b"..."`, step 7) and bounds checks. Confirm with user, then tick + bump VERSION

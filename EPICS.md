@@ -243,8 +243,8 @@ Unresolved questions:
 >
 > Depends on Epic 7 (integer types) and EPICS 8.1 + 8.5 (generic types in annotations, for `RawPtr<T>` and `Slice<T>`; ADR-0007.1p). The C runtime (12.4–12.6) is separate code and can be built alongside Epics 8–10.
 
-- [ ] 12.1 `extern` declarations — syntax, optional C symbol name, required annotations, boundary type check
-- [ ] 12.2 Backend extern emission — LLVM `declare` + direct `call`, C calling convention
+- [x] 12.1 `extern` declarations — syntax, optional C symbol name, required annotations, boundary type check
+- [x] 12.2 Backend extern emission — LLVM `declare` + direct `call`, C calling convention
 - [ ] 12.3 `RawPtr<T>` and `Furst.Unsafe.RawPtr` intrinsics — `null isNull offset read write cast sizeOf`
 - [ ] 12.4 `runtime/` C library — `furst_rt.h`, `libfurst_rt.a` built by CMake, installed to `build/`
 - [ ] 12.5 `furst_panic` — message + source location to stderr, exit 101; division-by-zero and bounds checks call it; `panic` builtin

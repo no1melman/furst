@@ -4,8 +4,8 @@ open Types
 open Ast
 open Lowered
 
-let private loweredParams (details: FunctionDetails) =
-    details.Parameters |> List.map (fun param -> let (Word word) = param.Name in { Name = word; Type = param.Type })
+let private loweredParams (parameters: ParameterExpression list) : LoweredParam list =
+    parameters |> List.map (fun param -> let (Word word) = param.Name in { Name = word; Type = param.Type })
 
 let private bodyOf (details: FunctionDetails) =
     let (BodyExpression body) = details.Body
@@ -69,7 +69,7 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
             captures <- Map.add (mangled details) captured captures
 
         for node, details in members do
-            let allParams = captured @ loweredParams details
+            let allParams = captured @ loweredParams details.Parameters
             let liftedBody = scoped (fun () -> liftBody (mangled details) allParams (bodyOf details))
             hoisted <- {
                 Name = mangled details
@@ -116,7 +116,7 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
             match node.Expr with
             | FunctionDefinitionExpression funcDef ->
                 let details = funcDetails funcDef
-                let ownParams = loweredParams details
+                let ownParams = loweredParams details.Parameters
                 let liftedBody = scoped (fun () -> liftBody details.Identifier ownParams (bodyOf details))
                 let lowered = {
                     Name = details.Identifier
@@ -147,6 +147,16 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                     ModulePath = modulePath
                     Visibility = letBinding.Visibility
                     RecursiveGroup = []
+                } ]
+            | ExternDeclaration details ->
+                [ TopExtern {
+                    Name = details.Identifier
+                    Symbol = details.Symbol
+                    Parameters = loweredParams details.Parameters
+                    ReturnType = details.ReturnType
+                    Location = node.Location
+                    ModulePath = modulePath
+                    Visibility = details.Visibility
                 } ]
             | OpenDeclaration parts ->
                 [ TopOpen parts ]

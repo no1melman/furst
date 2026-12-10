@@ -87,7 +87,7 @@ fe-build() { cd "${ROOT}/frontend" && dotnet build "$@"; }
 TS_DIR="${ROOT}/tree-sitter-furst"
 export TREE_SITTER_LIBDIR="${TS_DIR}/build"
 ts-generate() { mkdir -p "${TREE_SITTER_LIBDIR}" && cd "${TS_DIR}" && tree-sitter generate "$@"; }
-ts-test()     { ts-generate && tree-sitter test "$@" && tree-sitter parse --quiet "${ROOT}"/examples/*.fu "${ROOT}"/tests/programs/run/*/main.fu; }
+ts-test()     { ts-generate && tree-sitter test "$@" && find "${ROOT}/examples" "${ROOT}/tests/programs/run" -name '*.fu' -exec tree-sitter parse --quiet {} +; }
 ts-parse()    { ts-generate && tree-sitter parse "$@"; }
 
 cmd="${1:-help}"

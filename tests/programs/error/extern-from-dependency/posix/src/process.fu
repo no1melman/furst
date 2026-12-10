@@ -1,0 +1,3 @@
+extern abs (n: i32) : i32
+
+let distance (a: i32) (b: i32) = abs (a - b)

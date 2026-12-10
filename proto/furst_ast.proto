@@ -181,10 +181,21 @@ message StructDef {
   repeated string module_path = 4;
 }
 
+// A C function, declared without a body
+message ExternDef {
+  string name = 1;
+  string symbol = 2;
+  TypeRef return_type = 3;
+  repeated Parameter parameters = 4;
+  SourceLocation location = 5;
+  repeated string module_path = 6;
+}
+
 message TopLevel {
   oneof kind {
     FunctionDef function = 1;
     StructDef struct_def = 2;
+    ExternDef extern_def = 3;
   }
 }
 

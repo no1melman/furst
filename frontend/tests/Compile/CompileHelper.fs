@@ -1,47 +1,32 @@
 module Furst.Tests.CompileHelper
 
-open Types
+open System.IO
 
-let compileSource (files: (string * string) list) =
-    let tmpDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.Guid.NewGuid().ToString())
-    System.IO.Directory.CreateDirectory(tmpDir) |> ignore
-    let srcDir = System.IO.Path.Combine(tmpDir, "src")
-    System.IO.Directory.CreateDirectory(srcDir) |> ignore
+let private compileIn (tmpDir: string) (options: Compiler.CompileOptions) (files: (string * string) list) =
+    let srcDir = Path.Combine(tmpDir, "src")
+    Directory.CreateDirectory(srcDir) |> ignore
     let paths =
         files |> List.map (fun (name, source) ->
-            let path = System.IO.Path.Combine(srcDir, name)
-            System.IO.File.WriteAllText(path, source)
+            let path = Path.Combine(srcDir, name)
+            File.WriteAllText(path, source)
             path)
-    let result = Compiler.compileFiles None paths []
-    try System.IO.Directory.Delete(tmpDir, true) with _ -> ()
+    let result = Compiler.compileFiles options paths
+    try Directory.Delete(tmpDir, true) with _ -> ()
     result
+
+let private newTempDir () = Path.Combine(Path.GetTempPath(), System.Guid.NewGuid().ToString())
+
+let compileSource (files: (string * string) list) = compileIn (newTempDir ()) Compiler.defaultOptions files
+
+let compileUnsafeSource (files: (string * string) list) =
+    compileIn (newTempDir ()) { Compiler.defaultOptions with AllowUnsafe = true } files
 
 let compileSourceAsLibrary (libRoot: string) (files: (string * string) list) =
-    let tmpDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.Guid.NewGuid().ToString())
-    System.IO.Directory.CreateDirectory(tmpDir) |> ignore
-    let srcDir = System.IO.Path.Combine(tmpDir, "src")
-    System.IO.Directory.CreateDirectory(srcDir) |> ignore
-    let paths =
-        files |> List.map (fun (name, source) ->
-            let path = System.IO.Path.Combine(srcDir, name)
-            System.IO.File.WriteAllText(path, source)
-            path)
-    let result = Compiler.compileFiles (Some libRoot) paths []
-    try System.IO.Directory.Delete(tmpDir, true) with _ -> ()
-    result
+    compileIn (newTempDir ()) { Compiler.defaultOptions with LibRoot = Some libRoot } files
 
 let compileWithManifest (manifestLines: string array) (files: (string * string) list) =
-    let tmpDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.Guid.NewGuid().ToString())
-    System.IO.Directory.CreateDirectory(tmpDir) |> ignore
-    let srcDir = System.IO.Path.Combine(tmpDir, "src")
-    System.IO.Directory.CreateDirectory(srcDir) |> ignore
-    let manifestPath = System.IO.Path.Combine(tmpDir, "libdep.fsi")
-    System.IO.File.WriteAllLines(manifestPath, manifestLines)
-    let paths =
-        files |> List.map (fun (name, source) ->
-            let path = System.IO.Path.Combine(srcDir, name)
-            System.IO.File.WriteAllText(path, source)
-            path)
-    let result = Compiler.compileFiles None paths [manifestPath]
-    try System.IO.Directory.Delete(tmpDir, true) with _ -> ()
-    result
+    let tmpDir = newTempDir ()
+    Directory.CreateDirectory(tmpDir) |> ignore
+    let manifestPath = Path.Combine(tmpDir, "libdep.fsi")
+    File.WriteAllLines(manifestPath, manifestLines)
+    compileIn tmpDir { Compiler.defaultOptions with Manifests = [ manifestPath ] } files

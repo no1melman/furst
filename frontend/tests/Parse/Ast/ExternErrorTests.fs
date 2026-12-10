@@ -2,7 +2,6 @@ module ExternErrorTests
 
 open Xunit
 open Types
-open Furst.Tests.CompileHelper
 
 let private parseError (source: string) =
     match Lexer.tokenise "test" source with
@@ -46,9 +45,3 @@ let ``Underscore in the Furst name is an error, in the C symbol it isn't`` () =
     match Lexer.tokenise "test.fu" "extern \"a_b\" c_d () : i32" with
     | Ok _ -> Assert.Fail "expected a lex error"
     | Error e -> Assert.Equal("test.fu:1:14: identifiers can't contain '_'; write `cD`", e)
-
-[<Fact>]
-let ``Extern is rejected by the checker until it can be compiled`` () =
-    match compileSource [ "main.fu", "extern getpid () : i32\n\nlet main args =\n  0\n" ] with
-    | Ok _ -> Assert.Fail "expected a compile error"
-    | Error e -> Assert.Contains("'getpid': `extern` isn't supported yet (EPICS 12.1)", e)

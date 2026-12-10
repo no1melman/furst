@@ -1,0 +1,5 @@
+extern "getpid" cGetPid () : i32
+extern abs (n: i32) : i32
+
+let main args =
+  cGetPid () > 0 then abs (0 - 42) | 1

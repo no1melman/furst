@@ -445,6 +445,26 @@ let main args =
 """
 
 [<Fact>]
+let ``Generate fixture: extern_call`` () =
+    writeFixture "extern_call" """
+extern "abs" distance (n: i32) : i32
+extern getpid () : i32
+extern exit (code: i32) : unit
+
+let main args =
+  getpid () > 0 then exit (distance (0 - 42))
+  0
+"""
+
+[<Fact>]
+let ``Generate fixture: extern_narrow`` () =
+    writeFixture "extern_narrow" """
+extern narrow (a: i8) (b: u16) (c: bool) (d: i32) : bool
+
+let call (a: i8) = narrow a 2us true 3
+"""
+
+[<Fact>]
 let ``Generate fixture: library_main`` () =
     Directory.CreateDirectory(fixtureDir) |> ignore
     let ctx: Types.CompileContext = { ProjectType = Types.Library; EntryPoint = None; ModulePath = Types.ModulePath [ "Lib" ] }

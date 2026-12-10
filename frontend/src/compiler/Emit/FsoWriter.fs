@@ -303,6 +303,21 @@ let private mapFunctionDef (structs: StructFields) (globalTypes: Map<string, Typ
     protoFuncDef.IsPrivate <- (functionDef.Visibility = Visibility.Private)
     protoFuncDef
 
+let private mapExternDef (externDef: LoweredExternDef) : Furst.ExternDef =
+    let protoExternDef = Furst.ExternDef()
+    protoExternDef.Name <- externDef.Name
+    protoExternDef.Symbol <- externDef.Symbol
+    protoExternDef.ReturnType <- mapType externDef.ReturnType
+    for param in externDef.Parameters do
+        let protoParam = Furst.Parameter()
+        protoParam.Name <- param.Name
+        protoParam.Type <- mapType param.Type
+        protoExternDef.Parameters.Add(protoParam)
+    protoExternDef.Location <- mapSourceLoc externDef.Location
+    let (ModulePath parts) = externDef.ModulePath
+    protoExternDef.ModulePath.AddRange parts
+    protoExternDef
+
 let private mapStructDef (structDef: LoweredStructDef) : Furst.StructDef =
     let protoStructDef = Furst.StructDef()
     protoStructDef.Name <- structDef.Name
@@ -333,6 +348,11 @@ let writeFso (outputPath: string) (sourceFile: string) (defs: TopLevelDef list) 
                 m
                 |> Map.add fn.Name fn.ReturnType
                 |> Map.add (String.Join(".", parts @ [ fn.Name ])) fn.ReturnType
+            | TopExtern ext ->
+                let (ModulePath parts) = ext.ModulePath
+                m
+                |> Map.add ext.Name ext.ReturnType
+                |> Map.add (String.Join(".", parts @ [ ext.Name ])) ext.ReturnType
             | _ -> m
         ) Map.empty
 
@@ -355,6 +375,7 @@ let writeFso (outputPath: string) (sourceFile: string) (defs: TopLevelDef list) 
             let topLevel = Furst.TopLevel()
             match def with
             | TopFunction functionDef -> topLevel.Function <- mapFunctionDef structs globalTypes functionDef
+            | TopExtern externDef -> topLevel.ExternDef <- mapExternDef externDef
             | TopStruct structDef -> topLevel.StructDef <- mapStructDef structDef
             | TopOpen _ -> ()
             furstModule.Definitions.Add(topLevel)
