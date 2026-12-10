@@ -66,7 +66,8 @@ Not blocking Milestone 1; take up when the relevant epic starts. One topic per m
 - [ ] Chunk 11: prelude contents; no-shadowing vs `match`/lambda variables; orphan-rule unit; `then … |` inside a `match` arm
 - [ ] Chunk 12: stale docs/statuses, incl. an ADR-0008.1 amendment for its `'a`, `Node`, `let main = 0` examples
 - [ ] Chunk 13: naming for functions/values/modules/constants; formatter on build (rewrite vs fail); state that built-in primitives are lowercase (ADR-0014)
-- [ ] Proposed ADRs (0010–0014 and all `.Np` amendments) await review and collapse on acceptance
+- [ ] Before Epic 13: ADR-0012.2p bans calls in top-level values, so ADR-0013 §1's `let add5 = add 5` is an error at top level; neither ADR says so
+- [ ] Proposed ADRs (0010–0015 and all `.Np` amendments) await review and collapse on acceptance
 
 ## Queued
 - [ ] Epic 8 (rest): generics — after ADR-0010 review
@@ -85,6 +86,11 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] Before 6: comments per ADR-0015 + ADR-0015.1p (`//` own line only, one line, code above and below, `///` an error; `//` after code is a definable operator): lexer, tree-sitter, nvim
 - [ ] 6. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`; extend the grammar (`extern`)
   - [x] Top-level values are constants (ADR-0012.2p): calls are a compile error, so nothing runs before `main`
+  - [x] An `extern` can't be named outside its project (ADR-0011.2p)
+  - [ ] `extern` through lexer, parser, checker, `.fso`, backend, tree-sitter (12.1, 12.2), together with `unsafe: true` in `furst.yaml` (12.8); first test calls `getpid`
+  - [ ] `RawPtr<T>` + intrinsics (12.3); the gate must also catch `Furst.Unsafe.RawPtr.read p` written without an `open`; the `.fsi` writer (`BuildCommand.fs` `typeToString`) throws an internal error on generic types, so a public library function taking a `RawPtr<T>` would crash the build
+  - [ ] `furst_rt_open/read/write/close` wrappers
+  - [ ] EPICS 12.4 and 12.6 look already built (runtime library, startup) but unticked; 12.5 lacks only the `panic` builtin (needs `b"..."`, step 7) and bounds checks. Confirm with user, then tick + bump VERSION
 - [ ] 7. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3; extend the grammar
 - [ ] 8. LSP, diagnostics only (roadmap step 8): `frontend/src/lsp` on `Furst.Compiler` + `Ionide.LanguageServerProtocol` (regen `nix/deps.json`), stdio, `vim.lsp.start` in `furst-nvim`. First fix Known Issues: `furst check` without inference, caret off by one, `furst build q.fu` crash. Hover/go-to-definition later (position-indexed symbol table, ADR-0001)
 - Then: features pulled by the libraries (roadmap "Milestone 2 onward"); library types (`String`, `List`, `Map`, `HashSet`, JSON, HTTP) each get their own ADR when designed
@@ -92,12 +98,14 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 ## Known Issues
 - [ ] EPICS 7.15 left unticked: no UTF-8 byte-mask example program in the tests
 - [ ] `LICENSE-MIT` copyright line is "2023 Callum Linington" (from git history); user to confirm the holder
-- [x] No comment syntax (ADR-0015)
+- [x] (737a259) No comment syntax (ADR-0015)
 - [ ] No string literals in the lexer (`StringLiteral` exists in the AST); `b"..."` is step 7. The grammar has none either
 - [ ] Grammar and compiler can drift: `tree-sitter-furst/grammar.js` mirrors the lexer by hand. Every syntax change must update it (`./dev.sh ts-test`)
 - [ ] `nix/deps.json` (NuGet lockfile for `packages.furst`) must be regenerated when a `PackageReference` changes: `nix build .#furst.fetch-deps && ./result nix/deps.json`
 - [x] (ea046ee) `let my_value = 1` silently parses as function `my` with an empty body; should be a compile error (ADR-0014.1p)
 - [x] Non-exported functions use ExternalLinkage (should use InternalLinkage)
+- [x] (f0f13fa) A multi-row `let` value silently kept only its last row, dropping calls in the earlier rows; now an error
+- [x] (bbe81a7) Rows indented under an expression, `open`, `lib` or `struct` row were silently dropped (`x` then `    + 41` returned `x`); now an error
 - [ ] Lex errors inside struct bodies (e.g. `x: i32 // note`, a stray `$`) report FParsec's generic error at the `struct` line, not the real position or hint
 - [ ] Workspace builds dependencies redundantly (needs build caching)
 - [x] (c3c7e06) `let f _ = 1` silently parses as `f` with no params; `_` wildcard unsupported (ADR-0014.1p)
