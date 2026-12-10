@@ -25,16 +25,17 @@ The smallest set of features that lets Console and File be written in Furst.
 | 3 | Top-level constant values (`let oRdOnly = 0`) in the backend | `tasks.md` "Known issues" |
 | 4 | Generic types in annotations only: type application representation, `<…>` in type position | EPICS 8.1, 8.5 |
 | 5 | Tree-sitter grammar for `.fu` (highlighting, indentation) for the syntax of steps 1–4, installed into Neovim via the flake; steps 6–7 extend it. Moved up from last (2026-12-09) so the language is readable sooner | `tasks.md` |
-| 6 | FFI core: `extern`, `RawPtr<T>`, the `unsafe: true` gate, `furst_rt_open/read/write/close` wrappers (plain libc calls for now) | EPICS 12.1–12.6, 12.8; ADR-0011, ADR-0011.1p, ADR-0003.1p §3 |
+| 6 | FFI core: `extern`, `RawPtr<T>`, the `unsafe: true` gate, `furst_rt_open/read/write/close` wrappers (plain libc calls for now) | EPICS 12.1–12.6, 12.8; ADR-0011, ADR-0011.1p, ADR-0011.4p, ADR-0003.1p §3 |
 | 7 | `b"..."` byte strings, `T[N]` arrays with `[a; b; c]`, bounds-checked indexing, `Slice<T>` | EPICS 12.10, 15.1–15.3; ADR-0007.1p, ADR-0007.2p |
 | 8 | LSP, diagnostics only: new `frontend/src/lsp` project on `Furst.Compiler` and `Ionide.LanguageServerProtocol`, stdio, wired into Neovim via `furst-nvim`. Needs `furst check` to run inference and the caret fix first. Hover and go-to-definition later (position-indexed symbol table, ADR-0001). Added 2026-12-09 so the libraries are written with editor feedback | `tasks.md` |
+| 9 | Plain sum types (no type parameters) and `match`, so File reports why something failed as a type. `Result<E, T>` follows with generics. Added 2026-12-10 | EPICS 9.1–9.3, 9.5–9.8 without type parameters; ADR-0002 |
 
 ```
 foundations ─► `then` ─► top-level constants ─┐
-8.1 + 8.5 ──────────────────────────┴─► tree-sitter ─► FFI core ─► byte strings, arrays, slices ─► LSP ─► Console, File (hand-written)
+8.1 + 8.5 ──────────────────────────┴─► tree-sitter ─► FFI core ─► byte strings, arrays, slices ─► LSP ─► sum types, `match` ─► Console, File (hand-written)
 ```
 
-**Done when:** a library project under `bcl/` provides `Console.print` and `File.open/read/write/close` over `i32` file descriptors, written in Furst, and an executable uses it to copy a file to stdout. Errors are raw return codes until `Result` exists.
+**Done when:** a library project under `bcl/` provides `Console.print` and `File.open/read/write/close` over `i32` file descriptors, written in Furst, and an executable uses it to copy a file to stdout. Errors are sum types; the raw codes stay inside the library.
 
 ## Milestone 2 onward: features pulled by the libraries
 
