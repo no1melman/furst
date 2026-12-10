@@ -48,8 +48,8 @@ let liftLambdas (modulePath: ModulePath) (opens: string list list) (nodes: Expre
         | [] -> []
         | { Expr = FunctionDefinitionExpression _ } :: _ ->
             let group, rest = takeRecursiveGroup functionDetailsOf body
-            let lifted = liftGroup parentName scope group
-            lifted @ liftBody parentName scope rest
+            liftGroup parentName scope group |> ignore
+            liftBody parentName scope rest
         | ({ Expr = LetBindingExpression letBinding } as node) :: rest ->
             let bound = { Name = letBinding.Name; Type = letBinding.Type }
             let scope' = (scope |> List.filter (fun param -> param.Name <> letBinding.Name)) @ [ bound ]

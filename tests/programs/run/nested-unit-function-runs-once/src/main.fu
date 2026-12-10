@@ -1,0 +1,8 @@
+extern putchar (c: i32) : i32
+
+let main args =
+  ignore (putchar 91)
+  let mark () = putchar 65
+  ignore (mark ())
+  ignore (putchar 93)
+  0
