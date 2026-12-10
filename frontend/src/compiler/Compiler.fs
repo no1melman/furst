@@ -167,6 +167,17 @@ let manifestExternals (path: string) : Pipeline.External list =
                 | _ -> None
             | _ -> None)
 
+/// What each function in the given manifests returns, by full name
+let dependencyTypes (manifests: string list) : Map<string, TypeDefinitions> =
+    manifests
+    |> List.collect manifestExternals
+    |> List.choose (fun external ->
+        let returnType = match external.Type with TypeInference.TFun (_, returnType) -> returnType | value -> value
+        TypeInference.toTypeDefinition returnType
+        |> Result.toOption
+        |> Option.map (fun typeDef -> SymbolTable.qualifiedKey external.Path, typeDef))
+    |> Map.ofList
+
 /// Top-level names a file declares, paired with the module each lands in
 let private declaredNames (ModulePath defaultParts) (nodes: ExpressionNode list) : (string list * string) list =
     let nameOf expr =

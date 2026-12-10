@@ -56,7 +56,7 @@ let run (files: string list) (projectName: string) (targetTriple: string option)
         let lowered = lowered
         let entryFile = files.Head
         let fsoPath = Path.Combine(buildDir, projectName + ".fso")
-        FsoWriter.writeFso fsoPath entryFile lowered
+        FsoWriter.writeFso fsoPath entryFile (Compiler.dependencyTypes manifestPaths) lowered
 
         let isLibrary = projectType = Some "library"
 

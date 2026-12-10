@@ -110,20 +110,23 @@ let private mapPointerOperation (operation: Intrinsics.PointerOperation) =
     | Intrinsics.Cast -> Furst.PointerOperation.Types.Kind.Cast
     | Intrinsics.SizeOf -> Furst.PointerOperation.Types.Kind.SizeOf
 
+let private typeOfName (typeEnv: Map<string, TypeDefinitions>) (name: string) : TypeDefinitions =
+    match Map.tryFind name typeEnv with
+    | Some typeDef -> typeDef
+    | None -> invalidOp $"internal compiler error: '{name}' reached the .fso writer without a type"
+
 /// Resolve the TypeDefinitions of an expression from context
 let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (node: ExpressionNode) : TypeDefinitions =
     match node.Expr with
     | LiteralExpression lit -> literalType lit
-    | IdentifierExpression name -> Map.tryFind name typeEnv |> Option.defaultValue I32
+    | IdentifierExpression name -> typeOfName typeEnv name
     | OperatorExpression op when isBoolResult op.Operator -> Bool
     | OperatorExpression op -> resolveExprType structs typeEnv op.Left
     | LetBindingExpression lb -> if lb.Type <> Inferred then lb.Type else resolveExprType structs typeEnv lb.Value
     | FunctionCallExpression call when isBuiltinIgnore typeEnv call -> Unit
     | FunctionCallExpression (PointerCall (operation, typeArgs)) ->
         Intrinsics.returnTypeOf (Intrinsics.pointerSignature operation) typeArgs
-    | FunctionCallExpression call ->
-        // look up return type: function name stored as "fnName" with return type in typeEnv
-        Map.tryFind call.FunctionName typeEnv |> Option.defaultValue I32
+    | FunctionCallExpression call -> typeOfName typeEnv call.FunctionName
     | NegateExpression inner -> resolveExprType structs typeEnv inner
     | UnaryExpression (Not, _) -> Bool
     | UnaryExpression (BitwiseNot, inner) -> resolveExprType structs typeEnv inner
@@ -305,11 +308,9 @@ and private mapUnary (structs: StructFields) (typeEnv: Map<string, TypeDefinitio
 // -- Top-level mapping --
 
 let private mapFunctionDef (structs: StructFields) (globalTypes: Map<string, TypeDefinitions>) (functionDef: LoweredFunctionDef) : Furst.FunctionDef =
-    // build local type env: global types + params + function's own return type
     let localTypes =
         functionDef.Parameters
         |> List.fold (fun m p -> Map.add p.Name p.Type m) globalTypes
-        |> Map.add functionDef.Name functionDef.ReturnType
     let protoFuncDef = Furst.FunctionDef()
     protoFuncDef.Name <- functionDef.Name
     protoFuncDef.ReturnType <- mapType functionDef.ReturnType
@@ -361,23 +362,19 @@ let private fsoMagic = [| byte 'F'; byte 'S'; byte 'O'; 0uy |]
 let private fsoVersion = BitConverter.GetBytes(1us)
 let private fsoReserved = [| 0uy; 0uy |]
 
-let writeFso (outputPath: string) (sourceFile: string) (defs: TopLevelDef list) : unit =
-    // build global type map: function name → return type
+/// `dependencyTypes`: what each function of a dependency returns, by full name
+let writeFso (outputPath: string) (sourceFile: string) (dependencyTypes: Map<string, TypeDefinitions>) (defs: TopLevelDef list) : unit =
     let globalTypes =
         defs |> List.fold (fun m def ->
             match def with
             | TopFunction fn ->
                 let (ModulePath parts) = fn.ModulePath
-                m
-                |> Map.add fn.Name fn.ReturnType
-                |> Map.add (String.Join(".", parts @ [ fn.Name ])) fn.ReturnType
+                Map.add (String.Join(".", parts @ [ fn.Name ])) fn.ReturnType m
             | TopExtern ext ->
                 let (ModulePath parts) = ext.ModulePath
-                m
-                |> Map.add ext.Name ext.ReturnType
-                |> Map.add (String.Join(".", parts @ [ ext.Name ])) ext.ReturnType
+                Map.add (String.Join(".", parts @ [ ext.Name ])) ext.ReturnType m
             | _ -> m
-        ) Map.empty
+        ) dependencyTypes
 
     let structs : StructFields =
         defs |> List.fold (fun m def ->

@@ -1,0 +1,13 @@
+open Dep.A
+
+let code (x: unit) (n: i32) = n
+
+let score (passed: bool) (points: i32) = passed then points | 0
+
+let main args =
+  let call = score (Dep.A.big () > 5uy) 1
+  let opened = score (big () > 5uy) 2
+  let constant = score (Dep.A.limit > 5uy) 4
+  let wide = score (Dep.A.huge () / 2UL > 5UL) 8
+  let widened = score (i32 (Dep.A.big ()) = 200) 16
+  code (Dep.A.nothing ()) (call + opened + constant + wide + widened)

@@ -1,0 +1,11 @@
+let limit = 200uy
+
+let big () : u8 = 200uy
+
+let huge () : u64 = 18000000000000000000UL
+
+let half () : double = 0.5
+
+let isOn () : bool = true
+
+let nothing () = ()

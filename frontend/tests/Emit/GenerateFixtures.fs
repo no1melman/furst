@@ -35,7 +35,7 @@ let private writeFixture (name: string) (source: string) =
     Directory.CreateDirectory(fixtureDir) |> ignore
     let outputPath = Path.Combine(fixtureDir, name + ".fso")
     let defs = lower source
-    FsoWriter.writeFso outputPath (name + ".fu") defs
+    FsoWriter.writeFso outputPath (name + ".fu") Map.empty defs
 
 [<Fact>]
 let ``Generate fixture: simple_add`` () =
@@ -139,7 +139,7 @@ let private writeFixtureWithPath (name: string) (modPath: string list) (source: 
     Directory.CreateDirectory(fixtureDir) |> ignore
     let outputPath = Path.Combine(fixtureDir, name + ".fso")
     let defs = lowerWithPath modPath source
-    FsoWriter.writeFso outputPath (name + ".fu") defs
+    FsoWriter.writeFso outputPath (name + ".fu") Map.empty defs
 
 [<Fact>]
 let ``Generate fixture: module_path`` () =
@@ -477,13 +477,13 @@ let main (x: i32) =
 let run (x: i32) =
   Lib.main x
 """
-    FsoWriter.writeFso (Path.Combine(fixtureDir, "library_main.fso")) "library_main.fu" defs
+    FsoWriter.writeFso (Path.Combine(fixtureDir, "library_main.fso")) "library_main.fu" Map.empty defs
 
 [<Fact>]
 let ``Generate fixture: executable_main`` () =
     Directory.CreateDirectory(fixtureDir) |> ignore
     let defs = lowerWithPath [ "App" ] "let main args = 0\n"
-    FsoWriter.writeFso (Path.Combine(fixtureDir, "executable_main.fso")) "executable_main.fu" defs
+    FsoWriter.writeFso (Path.Combine(fixtureDir, "executable_main.fso")) "executable_main.fu" Map.empty defs
 
 [<Fact>]
 let ``Generate fixture: raw_pointer`` () =
@@ -511,4 +511,4 @@ let main args =
   store p
   Furst.Unsafe.RawPtr.isNull (none ()) then i32 (load p) + i32 (pairSize p) | 1
 """
-    FsoWriter.writeFso (Path.Combine(fixtureDir, "raw_pointer.fso")) "raw_pointer.fu" defs
+    FsoWriter.writeFso (Path.Combine(fixtureDir, "raw_pointer.fso")) "raw_pointer.fu" Map.empty defs

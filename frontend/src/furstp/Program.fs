@@ -20,6 +20,6 @@ let main argv =
         | Result.Error error -> eprintfn "%s" error; 1
         | Ok allLowered ->
             let sourceFile = files.Head
-            FsoWriter.writeFso outputPath sourceFile allLowered
+            FsoWriter.writeFso outputPath sourceFile Map.empty allLowered
             0
     | _ -> usage ()

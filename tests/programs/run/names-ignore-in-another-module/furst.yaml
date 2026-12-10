@@ -1,0 +1,6 @@
+name: app
+version: 0.1.0
+type: executable
+sources:
+  - src/other.fu
+  - src/main.fu

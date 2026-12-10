@@ -1,0 +1,3 @@
+let isBig (isBig: u8) = isBig > 5uy then 1 | 0
+
+let main args = isBig 200uy

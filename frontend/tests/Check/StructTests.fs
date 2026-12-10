@@ -307,7 +307,7 @@ let getY (p: Point) =
 """
     let tmp = Path.GetTempFileName() + ".fso"
     try
-        FsoWriter.writeFso tmp "test.fu" defs
+        FsoWriter.writeFso tmp "test.fu" Map.empty defs
         let m = Furst.FurstModule.Parser.ParseFrom((File.ReadAllBytes tmp).[8..])
         let fn name = m.Definitions |> Seq.find (fun d -> d.Function <> null && d.Function.Name = name)
         let construct = (fn "make").Function.Body.[0]

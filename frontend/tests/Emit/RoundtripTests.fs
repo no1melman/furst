@@ -23,7 +23,7 @@ let roundtrip (source: string) =
     let defs = lower source
     let tmp = Path.GetTempFileName() + ".fso"
     try
-        FsoWriter.writeFso tmp "test.fu" defs
+        FsoWriter.writeFso tmp "test.fu" Map.empty defs
         let bytes = File.ReadAllBytes(tmp)
         // verify header
         Assert.Equal(byte 'F', bytes.[0])
@@ -174,7 +174,7 @@ let ``Roundtrip FSO header is exactly 8 bytes`` () =
     let defs = lower "let x = 1"
     let tmp = Path.GetTempFileName() + ".fso"
     try
-        FsoWriter.writeFso tmp "test.fu" defs
+        FsoWriter.writeFso tmp "test.fu" Map.empty defs
         let bytes = File.ReadAllBytes(tmp)
         // must be at least 8 bytes
         Assert.True(bytes.Length >= 8, "FSO file must be at least 8 bytes")
@@ -211,7 +211,7 @@ private let helper x =
             | Error e -> failwith $"Type error: {e}"
     let tmp = Path.GetTempFileName() + ".fso"
     try
-        FsoWriter.writeFso tmp "test.fu" defs
+        FsoWriter.writeFso tmp "test.fu" Map.empty defs
         let bytes = File.ReadAllBytes(tmp)
         let protoBytes = bytes.[8..]
         let m = Furst.FurstModule.Parser.ParseFrom(protoBytes)
@@ -240,7 +240,7 @@ let add x y =
             | Error e -> failwith $"Type error: {e}"
     let tmp = Path.GetTempFileName() + ".fso"
     try
-        FsoWriter.writeFso tmp "test.fu" defs
+        FsoWriter.writeFso tmp "test.fu" Map.empty defs
         let bytes = File.ReadAllBytes(tmp)
         let protoBytes = bytes.[8..]
         let m = Furst.FurstModule.Parser.ParseFrom(protoBytes)
