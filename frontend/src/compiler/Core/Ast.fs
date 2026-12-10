@@ -85,6 +85,8 @@ type BodyExpression = BodyExpression of ExpressionNode list
   and FunctionCall =
     {
       FunctionName: string
+      /// Filled in by inference when the function is generic
+      TypeArgs: TypeDefinitions list
       Arguments: ExpressionNode list
     }
   and Operation =

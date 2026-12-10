@@ -29,6 +29,7 @@ let private builtinKind (typeDef: TypeDefinitions) : Furst.BuiltinType.Types.Kin
     | U64 -> Furst.BuiltinType.Types.Kind.U64
     | Char -> Furst.BuiltinType.Types.Kind.Char
     | Unit -> Furst.BuiltinType.Types.Kind.Void
+    | Applied (UserDefined RawPtrType, _) -> Furst.BuiltinType.Types.Kind.RawPtr
     | Inferred | UserDefined _ -> Furst.BuiltinType.Types.Kind.I32
     | TypeParam _ | Applied _ -> invalidOp $"internal compiler error: generic type '{typeName typeDef}' reached the .fso writer"
 
@@ -36,7 +37,6 @@ let private mapType (typeDef: TypeDefinitions) : Furst.TypeRef =
     let typeRef = Furst.TypeRef()
     match typeDef with
     | UserDefined name -> typeRef.UserDefined <- name
-    | TypeParam _ | Applied _ -> invalidOp $"internal compiler error: generic type '{typeName typeDef}' reached the .fso writer"
     | _ -> typeRef.Builtin <- makeBuiltin (builtinKind typeDef)
     typeRef
 
@@ -97,6 +97,19 @@ type private StructFields = Map<string, (string * TypeDefinitions) list>
 let private isBuiltinIgnore (typeEnv: Map<string, TypeDefinitions>) (call: FunctionCall) =
     call.FunctionName = IgnoreFunction && call.Arguments.Length = 1 && not (Map.containsKey IgnoreFunction typeEnv)
 
+let private (|PointerCall|_|) (call: FunctionCall) =
+    Intrinsics.tryPointerOperation call.FunctionName |> Option.map (fun operation -> operation, call.TypeArgs)
+
+let private mapPointerOperation (operation: Intrinsics.PointerOperation) =
+    match operation with
+    | Intrinsics.NullPointer -> Furst.PointerOperation.Types.Kind.NullPointer
+    | Intrinsics.IsNull -> Furst.PointerOperation.Types.Kind.IsNull
+    | Intrinsics.Offset -> Furst.PointerOperation.Types.Kind.Offset
+    | Intrinsics.Read -> Furst.PointerOperation.Types.Kind.Read
+    | Intrinsics.Write -> Furst.PointerOperation.Types.Kind.Write
+    | Intrinsics.Cast -> Furst.PointerOperation.Types.Kind.Cast
+    | Intrinsics.SizeOf -> Furst.PointerOperation.Types.Kind.SizeOf
+
 /// Resolve the TypeDefinitions of an expression from context
 let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (node: ExpressionNode) : TypeDefinitions =
     match node.Expr with
@@ -106,6 +119,8 @@ let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, Ty
     | OperatorExpression op -> resolveExprType structs typeEnv op.Left
     | LetBindingExpression lb -> if lb.Type <> Inferred then lb.Type else resolveExprType structs typeEnv lb.Value
     | FunctionCallExpression call when isBuiltinIgnore typeEnv call -> Unit
+    | FunctionCallExpression (PointerCall (operation, typeArgs)) ->
+        Intrinsics.returnTypeOf (Intrinsics.pointerSignature operation) typeArgs
     | FunctionCallExpression call ->
         // look up return type: function name stored as "fnName" with return type in typeEnv
         Map.tryFind call.FunctionName typeEnv |> Option.defaultValue I32
@@ -169,6 +184,14 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         protoLetBinding.Value <- mapExpr structs typeEnv letBinding.Value
         protoExpr.LetBinding <- protoLetBinding
         protoExpr.ResolvedType <- mapType letType
+
+    | FunctionCallExpression (PointerCall (operation, typeArgs) as call) ->
+        let pointer = Furst.PointerOperation()
+        pointer.Op <- mapPointerOperation operation
+        pointer.Pointee <- mapType typeArgs.Head
+        pointer.Arguments.AddRange(call.Arguments |> List.map (mapExpr structs typeEnv))
+        protoExpr.PointerOperation <- pointer
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
     | FunctionCallExpression functionCall ->
         let protoFunctionCall = Furst.FunctionCall()

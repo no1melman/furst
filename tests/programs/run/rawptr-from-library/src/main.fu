@@ -1,0 +1,5 @@
+let twice cell = Memory.Cell.get cell + Memory.Cell.get cell
+
+let main args =
+  let cell = Memory.Cell.create 21
+  twice cell

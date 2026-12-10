@@ -47,6 +47,7 @@ Items 1–6 done 2026-11-29.
 - [x] 6. (f737e82) Unskipped 3; the private top-level value test waits for step 3
 
 ## Assess later
+- [ ] Null from C (user, 2026-12-10): Furst has no nulls, but an `extern` can return a null `RawPtr`, and today only convention (the wrapper calls `RawPtr.isNull`) stops it reaching ordinary code. Idea: an annotation on the wrapper function that makes the compiler analyse its whole body and prove no unchecked pointer gets out. Alternative: a nullable pointer type for `extern` returns that must be checked before use (needs `Option`/`match`, Epic 9). Needs its own ADR
 - [ ] Recursive types alternatives to explicit `Ptr<T>` (ADR-0004.1p): `indirect` keyword (Swift-style, marked in the declaration, no `Ptr` in the type); stack-placed `Ptr` targets for trees that never escape (memory.md "Recursive data types")
 - [ ] Dot-method syntax (`p.eq q`): revisit once the BCL shows whether pipes plus free functions read badly
 - [ ] List destructuring (user design): `[ ;; b ]` tail-end elements, `[ a; _ ]` head-end, `[ a;; b ]` both ends, `[ a :: b ]` head + rest. Idea: in `let`, element bindings come out as `Option<T>` (rest as `List<T>`) so the pattern can't fail; alternative: one `Option` for the whole pattern. Decide with Epic 9
@@ -89,7 +90,8 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
   - [x] An `extern` can't be named outside its project (ADR-0011.2p)
   - [x] `extern` syntax: lexer, parser, AST, tree-sitter; the checker still rejects it
   - [x] `extern` through checker, `.fso`, backend (12.1, 12.2), gated by `unsafe: true` in `furst.yaml` (12.8 stays open until the gate covers `open Furst.Unsafe`)
-  - [ ] `RawPtr<T>` + intrinsics (12.3); the gate must also catch `Furst.Unsafe.RawPtr.read p` written without an `open`; the `.fsi` writer (`BuildCommand.fs` `typeToString`) throws an internal error on generic types, so a public library function taking a `RawPtr<T>` would crash the build
+  - [x] `RawPtr<T>` + intrinsics (12.3), `RawPtr<T>` in `extern` types, the `unsafe` gate on `Furst.Unsafe` with or without an `open` (12.8), pointer types in the `.fsi` manifest (ADR-0011.3p)
+  - [ ] **Next:** dependency calls are typed `i32` in the `.fso` (Known Issues): wrong answers with no error
   - [ ] `furst_rt_open/read/write/close` wrappers
   - [ ] EPICS 12.4 and 12.6 look already built (runtime library, startup) but unticked; 12.5 lacks only the `panic` builtin (needs `b"..."`, step 7) and bounds checks. Confirm with user, then tick + bump VERSION
 - [ ] 7. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3; extend the grammar
@@ -99,16 +101,22 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 ## Known Issues
 - [ ] EPICS 7.15 left unticked: no UTF-8 byte-mask example program in the tests
 - [ ] `LICENSE-MIT` copyright line is "2023 Callum Linington" (from git history); user to confirm the holder
-- [x] (737a259) No comment syntax (ADR-0015)
+- [x] (c438c3d) Same-named functions in two modules shared one, opened names beat locals, and an `open` leaked into other files; all gave wrong results with no error
+- [x] (4c9477d) A nested function couldn't call an earlier function of its own file ("forward reference")
+- [x] (6e4fbdb) Backend accepted short, unknown and duplicate function names
+- [x] (7432438) A nested `()` function also ran where it was defined
+- [x] (5a20342) No comment syntax (ADR-0015)
 - [ ] No string literals in the lexer (`StringLiteral` exists in the AST); `b"..."` is step 7. The grammar has none either
 - [ ] Grammar and compiler can drift: `tree-sitter-furst/grammar.js` mirrors the lexer by hand. Every syntax change must update it (`./dev.sh ts-test`)
 - [ ] `nix/deps.json` (NuGet lockfile for `packages.furst`) must be regenerated when a `PackageReference` changes: `nix build .#furst.fetch-deps && ./result nix/deps.json`
 - [x] (ea046ee) `let my_value = 1` silently parses as function `my` with an empty body; should be a compile error (ADR-0014.1p)
 - [x] Non-exported functions use ExternalLinkage (should use InternalLinkage)
-- [x] (f0f13fa) A multi-row `let` value silently kept only its last row, dropping calls in the earlier rows; now an error
-- [x] (bbe81a7) Rows indented under an expression, `open`, `lib` or `struct` row were silently dropped (`x` then `    + 41` returned `x`); now an error
+- [x] (4935a57) A multi-row `let` value silently kept only its last row, dropping calls in the earlier rows; now an error
+- [x] (331e338) Rows indented under an expression, `open`, `lib` or `struct` row were silently dropped (`x` then `    + 41` returned `x`); now an error
 - [ ] `struct Point { x: i32; y: i32 }`: the compiler rejects `;` between fields of a struct declaration, tree-sitter accepts it (construction takes `;` in both). Decide which is right
 - [ ] Lex errors inside struct bodies (e.g. `x: i32 // note`, a stray `$`) report FParsec's generic error at the `struct` line, not the real position or hint
+- [ ] `frontend/src/proto/FurstAst.cs` is generated by hand after a `.proto` change: `protoc -I proto --csharp_out=frontend/src/proto proto/furst_ast.proto`; no `dev.sh` command, nothing checks it is current
+- [ ] Parse errors print twice (stderr with the caret, then stdout), and the CLI wraps messages at 80 columns when its output is redirected
 - [ ] Workspace builds dependencies redundantly (needs build caching)
 - [x] (c3c7e06) `let f _ = 1` silently parses as `f` with no params; `_` wildcard unsupported (ADR-0014.1p)
 - [ ] Forward-ref checker doesn't check let binding values (visibility test skipped)
@@ -128,6 +136,8 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] (edf9d6c: backend looked up dotted name, declared mangled) Executables can't call into a library dependency: qualified `MyLib.Utils.f 21` lowers to `ret 0`, `open`ed call fails entry-point type check ("must return i32"); root cause not investigated
 - [ ] Library function named `main` with an empty module path would still emit symbol `main` (clashes with the runtime's C `main`); libraries always have a module path today
 - [ ] `furst build q.fu` (bare filename, no directory) crashes: `Directory.CreateDirectory("")` in `Commands.Build.run`
+- [x] (168f413) Using a `unit` name (`let y = ()` then `f y`) crashed the backend: regression from 6e4fbdb
+- [ ] Calls into a dependency are typed `i32` in the `.fso`, whatever they return (`FsoWriter.resolveExprType`): `Dep.A.big () > 5uy` compares as signed and gives the wrong answer with no error, and passing a `unit` result on crashes the backend. Found 2026-12-10
 - [ ] `furst check` doesn't run type inference — `let f = true + 1` reports OK; only `build` catches type errors
 - [ ] Error caret is one column right of the reported column (`Compiler.formatError`: pads `col` spaces, but `col` is 1-based)
 - [ ] Library manifest (`.fsi`) writes struct-typed params/returns as `i32` (`BuildCommand.fs` `typeToString`); a library function taking a struct gets the wrong type in callers. Needs struct defs in the manifest

@@ -103,7 +103,8 @@ CompileResult compile(const std::string& fso_path, const CompileOptions& options
         return make_error(read_result.error());
     }
 
-    auto emit_result = emit_module(read_result.value(), options.manifests, options.output_kind);
+    auto emit_result = emit_module(read_result.value(), options.manifests, options.output_kind,
+                                   options.target_triple);
     if (emit_result.is_error()) {
         return make_error(emit_result.error());
     }
@@ -122,7 +123,7 @@ CompileResult compile(const std::string& fso_path, const CompileOptions& options
             out << ir;
         } else if (options.output_path.ends_with(".o")) {
             // Emit object file only
-            auto obj_result = emit_object(emitted, options.output_path, options.target_triple);
+            auto obj_result = emit_object(emitted, options.output_path);
             if (obj_result.is_error()) {
                 return make_error(obj_result.error());
             }
@@ -130,7 +131,7 @@ CompileResult compile(const std::string& fso_path, const CompileOptions& options
             // Emit object file to temp, then link to executable
             auto tmp_obj = options.output_path + ".tmp.o";
 
-            auto obj_result = emit_object(emitted, tmp_obj, options.target_triple);
+            auto obj_result = emit_object(emitted, tmp_obj);
             if (obj_result.is_error()) {
                 std::remove(tmp_obj.c_str());
                 return make_error(obj_result.error());

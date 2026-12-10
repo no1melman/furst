@@ -1,0 +1,8 @@
+name: memory
+version: 0.1.0
+type: library
+library:
+  name: Memory
+unsafe: true
+sources:
+  - src/cell.fu

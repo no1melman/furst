@@ -46,18 +46,23 @@ let rec private resolveType (scope: Scope) (typeDef: TypeDefinitions) : Result<T
     | UserDefined name ->
         match resolveStructName scope name with
         | Some fullName -> Ok (UserDefined fullName)
+        | None when name = RawPtrType -> Error $"`{RawPtrType}` needs a type argument, e.g. `RawPtr<u8>`"
         | None -> Error $"unknown type '{name}'"
     | TypeParam name -> Error $"type parameter '{name}': generic functions and structs aren't supported yet (EPICS 8.3–8.7)"
+    | Applied (UserDefined RawPtrType, [ Unit ]) -> Error Intrinsics.rawPtrToUnit
+    | Applied (UserDefined RawPtrType, [ pointee ]) -> resolveType scope pointee |> Result.map rawPtrTo
+    | Applied (UserDefined RawPtrType, _) -> Error $"`{RawPtrType}` takes one type argument"
     | Applied (head, args) ->
         resolveType scope head
         |> Result.bind (fun _ -> args |> List.map (resolveType scope) |> sequence)
         |> Result.bind (fun _ -> Error $"'{typeName head}' takes no type arguments")
     | other -> Ok other
 
-/// ADR-0011 §2; `RawPtr<T>` joins with EPICS 12.3
-let private crossesIntoC (typeDef: TypeDefinitions) =
+/// ADR-0011 §2; a pointer to a struct joins with EPICS 12.7
+let rec private crossesIntoC (typeDef: TypeDefinitions) =
     match typeDef with
     | I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64 | Float | Double | Bool -> true
+    | Applied (UserDefined RawPtrType, [ pointee ]) -> crossesIntoC pointee
     | _ -> false
 
 let private checkBoundary (details: ExternFunction) : Result<unit, string> =
@@ -72,8 +77,9 @@ let private checkBoundary (details: ExternFunction) : Result<unit, string> =
     match parameters @ returned |> List.tryFind (crossesIntoC >> not) with
     | None -> Ok ()
     | Some Unit -> Error $"'{details.Identifier}': `()` must be the only parameter of an `extern`"
+    | Some (Applied (UserDefined RawPtrType, [ Unit ])) -> Error $"'{details.Identifier}': {Intrinsics.rawPtrToUnit}"
     | Some typeDef ->
-        Error $"'{details.Identifier}': `{typeName typeDef}` can't cross into C; use an integer type, `float`, `double` or `bool`"
+        Error $"'{details.Identifier}': `{typeName typeDef}` can't cross into C; use an integer type, `float`, `double`, `bool` or a `RawPtr` to one of them"
 
 let private dottedParts (name: string) = name.Split('.') |> Array.toList
 
@@ -192,11 +198,20 @@ and private resolveFunction (scope: Scope) (outerLocals: Set<string>) (location:
             let errorLocation, message = e
             Error (errorLocation, $"in '{details.Identifier}': {message}")
 
+let rec private hasHole (typeDef: TypeDefinitions) =
+    match typeDef with
+    | Inferred -> true
+    | Applied (_, args) -> List.exists hasHole args
+    | _ -> false
+
 let private declareStruct (scope: Scope) (structDef: StructDefinition) : Result<StructDefinition * StructDecl, string> =
     let fullName = qualify (scope.ModulePath @ [ structDef.Name ])
     let duplicateField =
         structDef.Fields |> List.countBy fst |> List.tryFind (fun (_, count) -> count > 1)
-    if not structDef.TypeParams.IsEmpty then
+    let fieldScope = { scope with Known = { FullName = fullName; Fields = [] } :: scope.Known }
+    if structDef.Name = RawPtrType then
+        Error $"'{RawPtrType}' is a built-in type"
+    elif not structDef.TypeParams.IsEmpty then
         Error $"struct '{structDef.Name}': generic structs aren't supported yet (EPICS 8.7)"
     elif scope.Known |> List.exists (fun s -> s.FullName = fullName) then
         Error $"duplicate struct '{structDef.Name}'"
@@ -206,11 +221,11 @@ let private declareStruct (scope: Scope) (structDef: StructDefinition) : Result<
         | None ->
             structDef.Fields
             |> List.map (fun (name, typeDef) ->
-                match typeDef with
-                | UserDefined n when n = structDef.Name || n = fullName ->
+                match hasHole typeDef, resolveType fieldScope typeDef with
+                | true, _ -> Error $"field '{name}' of struct '{structDef.Name}' needs a written type; `_` can't be inferred here"
+                | false, Ok (UserDefined n) when n = fullName ->
                     Error $"struct '{structDef.Name}' cannot contain itself by value (field '{name}')"
-                | Inferred -> Error $"field '{name}' of struct '{structDef.Name}' needs a written type; `_` can't be inferred here"
-                | _ -> resolveType scope typeDef |> Result.map (fun t -> name, t))
+                | false, resolved -> resolved |> Result.map (fun t -> name, t))
             |> sequence
             |> Result.map (fun fields ->
                 { structDef with Fields = fields }, { FullName = fullName; Fields = fields })

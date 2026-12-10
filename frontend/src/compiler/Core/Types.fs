@@ -20,6 +20,16 @@ type TypeDefinitions =
   | TypeParam of string
   | Applied of head: TypeDefinitions * args: TypeDefinitions list
 
+let [<Literal>] RawPtrType = "RawPtr"
+
+let rawPtrTo (pointee: TypeDefinitions) = Applied (UserDefined RawPtrType, [ pointee ])
+
+/// A signature whose type parameters each call fills in
+type GenericSignature =
+  { TypeParams: string list
+    Parameters: TypeDefinitions list
+    ReturnType: TypeDefinitions }
+
 /// ADR-0010.1p: a single uppercase letter, or `T` followed by an uppercase letter or digit
 let isTypeParamName (name: string) =
   match List.ofSeq name with

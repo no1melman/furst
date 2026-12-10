@@ -524,3 +524,42 @@ TEST(Emitter, ExternExtendsNarrowIntegerParameters) {
                 std::string::npos)
         << result.ir;
 }
+
+// -- Raw pointers --
+
+TEST(Emitter, PointerOperationsEmitSingleInstructions) {
+    auto result = furst::compile("tests/fixtures/raw_pointer.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    for (const auto* expected :
+         {"define i64 @pairSize(ptr %p)", "getelementptr %Pair, ptr %p, i64 1",
+          "store %Pair %structval, ptr %offset", "load %Pair, ptr %offset", "ret ptr null",
+          "icmp eq ptr %calltmp"}) {
+        EXPECT_TRUE(result.ir.find(expected) != std::string::npos) << expected << "\n" << result.ir;
+    }
+}
+
+TEST(Emitter, SizeOfUsesTheTargetsLayoutAtEveryLevel) {
+    for (auto level : {furst::OptLevel::O0, furst::OptLevel::O2}) {
+        auto result = furst::compile("tests/fixtures/raw_pointer.fso", {.output_path = {},
+                                                                        .target_triple = {},
+                                                                        .opt_level = level,
+                                                                        .link_libs = {},
+                                                                        .manifests = {}});
+        ASSERT_TRUE(result.success) << result.error_message;
+        EXPECT_TRUE(result.ir.find("ret i64 16") != std::string::npos) << result.ir;
+    }
+}
+
+TEST(Emitter, ManifestPointersAreDeclaredAsPointers) {
+    char path[] = "/tmp/furst_manifest_XXXXXX";
+    int fd = mkstemp(path);
+    close(fd);
+    std::ofstream(path) << "Dep.Cell.get 2 RawPtr<RawPtr<u8>> i64 RawPtr<Dep.Cell.Box>\n";
+    auto result = furst::compile(
+        "tests/fixtures/simple_add.fso",
+        {.output_path = {}, .target_triple = {}, .link_libs = {}, .manifests = {path}});
+    unlink(path);
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("declare ptr @Dep__Cell__get(i64, ptr)") != std::string::npos)
+        << result.ir;
+}

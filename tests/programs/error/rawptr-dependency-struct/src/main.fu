@@ -1,0 +1,4 @@
+let main args =
+  let cell = Memory.Cell.create 21
+  ignore (Furst.Unsafe.RawPtr.read cell)
+  0

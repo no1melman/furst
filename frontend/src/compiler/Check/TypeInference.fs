@@ -34,6 +34,7 @@ type InferType =
     | TCon of string        // primitive keyword (i32) or fully qualified type name (Geo.Point, List)
     | TApp of InferType * InferType  // List<i32> = TApp (TCon "List", TCon "i32"); curried (ADR-0010 §2)
     | TFun of parameters: InferType list * returns: InferType  // param list until Epic 13 (ADR-0010.2p)
+    | TGeneric of GenericSignature  // every call gets its own type variables
 
 let tI8 = TCon "i8"
 let tI16 = TCon "i16"
@@ -70,7 +71,7 @@ let rec applySubst (subst: Substitution) (inferType: InferType) : InferType =
         // apply to all parts of a function type
         TFun (parameters |> List.map (applySubst subst), applySubst subst returnType)
     | TApp (head, argument) -> TApp (applySubst subst head, applySubst subst argument)
-    | TCon _ -> inferType
+    | TCon _ | TGeneric _ -> inferType
 
 /// Compose two substitutions: first apply s1, then s2.
 /// The result is a single substitution that does both.
@@ -89,7 +90,7 @@ let rec occursIn (typeVar: TypeVar) (inferType: InferType) : bool =
     | TFun (parameters, returnType) ->
         parameters |> List.exists (occursIn typeVar) || occursIn typeVar returnType
     | TApp (head, argument) -> occursIn typeVar head || occursIn typeVar argument
-    | TCon _ -> false
+    | TCon _ | TGeneric _ -> false
 
 // -- Unification --
 // The core of type inference. Given two types that must be equal,
@@ -120,6 +121,9 @@ let rec inferTypeName (inferType: InferType) : string =
     | TFun (parameters, returns) ->
         let paramStr = parameters |> List.map inferTypeName |> String.concat ", "
         $"({paramStr}) -> {inferTypeName returns}"
+    | TGeneric signature ->
+        let paramStr = signature.Parameters |> List.map typeName |> String.concat ", "
+        $"({paramStr}) -> {typeName signature.ReturnType}"
 
 let formatType = inferTypeName
 
@@ -239,12 +243,21 @@ let private nestedFunctions = new System.Threading.ThreadLocal<NestedFunction li
 let private enclosingFunction = new System.Threading.ThreadLocal<string>(fun () -> "")
 /// Type of each let binding, keyed by the binding's location (unique per binding)
 let private boundLets = new System.Threading.ThreadLocal<(SourceLocation * InferType) list>(fun () -> [])
+/// Type arguments of each call to a generic function, keyed by the call's location
+let private genericCalls = new System.Threading.ThreadLocal<(SourceLocation * InferType list) list>(fun () -> [])
 
 let resetVars () =
     nextVar.Value <- 0
     deferred.Value <- []
     nestedFunctions.Value <- []
     boundLets.Value <- []
+    genericCalls.Value <- []
+
+/// Remove and return the type arguments of generic calls inferred since the last call
+let takeGenericCalls () : (SourceLocation * InferType list) list =
+    let found = genericCalls.Value
+    genericCalls.Value <- []
+    List.rev found
 
 /// Remove and return the let binding types inferred since the last call
 let takeLetTypes () : (SourceLocation * InferType) list =
@@ -274,17 +287,31 @@ type TypeEnv = Map<string, InferType>
 
 // -- Convert TypeDefinitions to InferType --
 
-/// None for no annotation (`Inferred`); a hole inside an application (`List<_>`) becomes a fresh variable
-let rec fromTypeDefinition (td: TypeDefinitions) : InferType option =
+let rec private withTypeParams (typeParams: Map<string, InferType>) (td: TypeDefinitions) : InferType option =
     match td with
     | Inferred -> None
     | UserDefined name -> Some (TCon name)
     | Applied (head, args) ->
-        fromTypeDefinition head
+        withTypeParams typeParams head
         |> Option.map (fun headType ->
-            args |> List.fold (fun acc arg -> TApp (acc, fromTypeDefinition arg |> Option.defaultWith freshVar)) headType)
-    | TypeParam name -> invalidOp $"internal compiler error: type parameter '{name}' reached inference (rejected by StructResolver until EPICS 8.3)"
+            args |> List.fold (fun acc arg -> TApp (acc, withTypeParams typeParams arg |> Option.defaultWith freshVar)) headType)
+    | TypeParam name ->
+        match Map.tryFind name typeParams with
+        | Some typeArg -> Some typeArg
+        | None -> invalidOp $"internal compiler error: type parameter '{name}' reached inference (rejected by StructResolver until EPICS 8.3)"
     | primitive -> Some (TCon (typeName primitive))
+
+/// None for no annotation (`Inferred`); a hole inside an application (`List<_>`) becomes a fresh variable
+let fromTypeDefinition (td: TypeDefinitions) : InferType option = withTypeParams Map.empty td
+
+/// A function type as one call sees it, and the type arguments still to be solved
+let private instantiate (fnType: InferType) : InferType * InferType list =
+    match fnType with
+    | TGeneric signature ->
+        let typeArgs = signature.TypeParams |> List.map (fun name -> name, freshVar ())
+        let typeOf = withTypeParams (Map.ofList typeArgs) >> Option.defaultWith freshVar
+        TFun (List.map typeOf signature.Parameters, typeOf signature.ReturnType), List.map snd typeArgs
+    | _ -> fnType, []
 
 type StructInfo = {
     Name: string
@@ -567,7 +594,8 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
             | Some fnType ->
                 // we know the function — build an expected type from the args and unify
                 let expectedType = TFun (argTypes, returnTypeVar)
-                let fnType' = applySubst argSubst fnType
+                let fnType', typeArgs = fnType |> applySubst argSubst |> instantiate
+                if not typeArgs.IsEmpty then genericCalls.Value <- (node.Location, typeArgs) :: genericCalls.Value
                 match unify fnType' expectedType with
                 | Result.Error err ->
                     match mismatchedArgument fnType' argTypes functionCall.Arguments with
@@ -801,7 +829,15 @@ and inferFunction (structs: StructEnv) (env: TypeEnv) (loweredName: string) (det
 let rec toTypeDefinition (inferType: InferType) : Result<TypeDefinitions, string> =
     match inferType with
     | TCon name -> Ok (tryPrimitiveType name |> Option.defaultValue (UserDefined name))
+    | TApp (TCon RawPtrType, pointee) -> toPointee pointee |> Result.map rawPtrTo
     | TApp _ -> Error $"generic type {inferTypeName inferType} can't be compiled yet (needs monomorphisation, EPICS 8.8)"
     | TVar _ -> Ok I32  // unconstrained → default to i32 (no generics yet)
     | TFun ([], returnType) -> toTypeDefinition returnType
-    | TFun _ -> Error "function type not representable as a value"
+    | TFun _ | TGeneric _ -> Error "function type not representable as a value"
+
+/// ADR-0011.3p §3–4: a pointee is never guessed, and always has a size
+and toPointee (inferType: InferType) : Result<TypeDefinitions, string> =
+    match inferType with
+    | TVar _ -> Error "nothing says what this pointer points to; annotate it, e.g. `RawPtr<u8>`"
+    | TCon "unit" -> Error Intrinsics.rawPtrToUnit
+    | _ -> toTypeDefinition inferType

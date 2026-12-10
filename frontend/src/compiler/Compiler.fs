@@ -145,7 +145,12 @@ let loadManifest (path: string) (table: SymbolTable.SymbolTable) : Result<Symbol
 
 /// Typed signatures from a .fsi manifest: "qualified.path paramCount returnType paramTypes..."
 let manifestExternals (path: string) : Pipeline.External list =
-    let inferType name = tryPrimitiveType name |> Option.bind TypeInference.fromTypeDefinition
+    let rec manifestType (name: string) =
+        let pointer = $"{RawPtrType}<"
+        match name.StartsWith pointer && name.EndsWith '>' with
+        | true -> rawPtrTo (manifestType name[pointer.Length .. name.Length - 2])
+        | false -> tryPrimitiveType name |> Option.defaultValue (UserDefined name)
+    let inferType name = manifestType name |> TypeInference.fromTypeDefinition
     match File.Exists path with
     | false -> []
     | true ->
@@ -228,7 +233,7 @@ let compileFiles (options: CompileOptions) (files: string list) : Result<Lowered
 
     // files lower in order: a file sees the signatures and structs of the files before it
     if errors.IsEmpty then
-        let dependencies = { Pipeline.noneKnown with Functions = manifests |> List.collect manifestExternals }
+        let dependencies = { Pipeline.noneKnown with Functions = Pipeline.intrinsics @ (manifests |> List.collect manifestExternals) }
         files |> List.fold (fun (known: Pipeline.Known) file ->
             match errors.IsEmpty with
             | false -> known
@@ -252,13 +257,16 @@ let compileFiles (options: CompileOptions) (files: string list) : Result<Lowered
         let ordered =
             [0 .. files.Length - 1]
             |> List.collect (fun i -> results.[i])
+        let builtins =
+            Pipeline.intrinsics |> List.fold (fun table intrinsic ->
+                table |> Result.bind (SymbolTable.addSymbol intrinsic.Path intrinsic.Visibility 1)) (Ok SymbolTable.empty)
         // seed symbol table with dependency symbols from manifests
         let seedResult =
             manifests |> List.fold (fun acc path ->
                 match acc with
                 | Result.Error _ -> acc
                 | Ok tbl -> loadManifest path tbl
-            ) (Ok SymbolTable.empty)
+            ) builtins
         match seedResult with
         | Result.Error error -> Result.Error error
         | Ok seedTable ->
@@ -273,8 +281,10 @@ let compileFiles (options: CompileOptions) (files: string list) : Result<Lowered
                         match def with
                         | Lowered.TopFunction fn when isEntryPoint fn -> SymbolTable.redirect (pathOf fn) [ fn.Name ] table
                         | _ -> table) symTable
-                Pipeline.resolveNames symTable ordered
-                |> List.map (function
-                    | Lowered.TopFunction fn when isEntryPoint fn -> Lowered.TopFunction { fn with ModulePath = ModulePath [] }
-                    | def -> def)
-                |> Result.Ok
+                let resolved = Pipeline.resolveNames symTable ordered
+                Pipeline.checkUnsafeNames options.AllowUnsafe resolved
+                |> Result.bind (fun () -> Pipeline.checkPointeeLayouts resolved)
+                |> Result.map (fun () ->
+                    resolved |> List.map (function
+                        | Lowered.TopFunction fn when isEntryPoint fn -> Lowered.TopFunction { fn with ModulePath = ModulePath [] }
+                        | def -> def))

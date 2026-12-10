@@ -21,6 +21,7 @@ message BuiltinType {
     U32 = 11;
     U64 = 12;
     CHAR = 13;
+    RAW_PTR = 14;  // the pointee type is on each PointerOperation
   }
   Kind kind = 1;
 }
@@ -93,6 +94,7 @@ message Expression {
     Unit unit = 9;
     StructConstruct struct_construct = 12;
     FieldAccess field_access = 13;
+    PointerOperation pointer_operation = 14;
   }
   TypeRef resolved_type = 10;
   SourceLocation location = 11;
@@ -129,6 +131,22 @@ message UnaryOperation {
 message Conversion {
   TypeRef target = 1;
   Expression operand = 2;
+}
+
+// A `Furst.Unsafe.RawPtr` operation; arguments in source order
+message PointerOperation {
+  enum Kind {
+    NULL_POINTER = 0;
+    IS_NULL = 1;
+    OFFSET = 2;
+    READ = 3;
+    WRITE = 4;
+    CAST = 5;
+    SIZE_OF = 6;
+  }
+  Kind op = 1;
+  TypeRef pointee = 2;
+  repeated Expression arguments = 3;
 }
 
 message StructFieldInit {

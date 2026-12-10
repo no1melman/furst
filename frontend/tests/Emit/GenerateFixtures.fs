@@ -11,7 +11,7 @@ open Lowered
 let private fixtureDir =
     Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", "backend", "tests", "fixtures")
 
-let private lowerInContext (ctx: Types.CompileContext) (source: string) =
+let private lowerKnowing (known: Pipeline.Known) (ctx: Types.CompileContext) (source: string) =
     let fileName = "test.fu"
     match Lexer.tokenise fileName source with
     | Error e -> failwith $"Parse error: {e}"
@@ -20,9 +20,11 @@ let private lowerInContext (ctx: Types.CompileContext) (source: string) =
             match RowParser.parseFile rows emptyState with
             | Error e -> failwith $"AST error: {e.Message}"
             | Ok (nodes, _) -> nodes
-        match Pipeline.lower ctx nodes with
+        match Pipeline.lowerWith known ctx nodes with
         | Ok defs -> defs
         | Error e -> failwith $"Type error: {e}"
+
+let private lowerInContext = lowerKnowing Pipeline.noneKnown
 
 let private lowerWithPath (modPath: string list) (source: string) =
     lowerInContext { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath modPath } source
@@ -482,3 +484,31 @@ let ``Generate fixture: executable_main`` () =
     Directory.CreateDirectory(fixtureDir) |> ignore
     let defs = lowerWithPath [ "App" ] "let main args = 0\n"
     FsoWriter.writeFso (Path.Combine(fixtureDir, "executable_main.fso")) "executable_main.fu" defs
+
+[<Fact>]
+let ``Generate fixture: raw_pointer`` () =
+    Directory.CreateDirectory(fixtureDir) |> ignore
+    let ctx: Types.CompileContext = { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath [] }
+    let known = { Pipeline.noneKnown with Functions = Pipeline.intrinsics }
+    let defs = lowerKnowing known ctx """
+struct Pair {
+  small: i32
+  big: i64
+}
+
+extern malloc (size: u64) : RawPtr<u8>
+
+let pairSize (p: RawPtr<Pair>) = Furst.Unsafe.RawPtr.sizeOf p
+
+let store (p: RawPtr<Pair>) = Furst.Unsafe.RawPtr.write (Furst.Unsafe.RawPtr.offset p 1L) (Pair { small = 1; big = 26L })
+
+let load (p: RawPtr<Pair>) = (Furst.Unsafe.RawPtr.read (Furst.Unsafe.RawPtr.offset p 1L)).big
+
+let none () : RawPtr<u8> = Furst.Unsafe.RawPtr.null ()
+
+let main args =
+  let p : RawPtr<Pair> = Furst.Unsafe.RawPtr.cast (malloc 32UL)
+  store p
+  Furst.Unsafe.RawPtr.isNull (none ()) then i32 (load p) + i32 (pairSize p) | 1
+"""
+    FsoWriter.writeFso (Path.Combine(fixtureDir, "raw_pointer.fso")) "raw_pointer.fu" defs

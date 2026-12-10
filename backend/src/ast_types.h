@@ -24,7 +24,8 @@ enum class BuiltinKind {
     U16,
     U32,
     U64,
-    Char
+    Char,
+    RawPtr // the pointee type is on each PointerOperation
 };
 
 using TypeRef = std::variant<BuiltinKind, std::string>;
@@ -54,6 +55,8 @@ enum class Operator {
 
 enum class UnaryOperator { Negate, Not, BitwiseNot };
 
+enum class PointerOperator { Null, IsNull, Offset, Read, Write, Cast, SizeOf };
+
 // -- Source locations --
 
 struct SourceLocation {
@@ -75,6 +78,7 @@ struct FunctionCall;
 struct Operation;
 struct UnaryOperation;
 struct Conversion;
+struct PointerOperation;
 struct StructConstruct;
 struct FieldAccess;
 struct IfExpression;
@@ -82,7 +86,7 @@ struct Unit {};
 
 using ExpressionKind =
     std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue, UnaryOperation,
-                 Conversion, StructConstruct, FieldAccess, IfExpression, Unit>;
+                 Conversion, PointerOperation, StructConstruct, FieldAccess, IfExpression, Unit>;
 
 struct Expression {
     std::unique_ptr<ExpressionKind> kind;
@@ -115,6 +119,12 @@ struct UnaryOperation {
 struct Conversion {
     TypeRef target = BuiltinKind::Void;
     Expression operand;
+};
+
+struct PointerOperation {
+    PointerOperator op = PointerOperator::Null;
+    TypeRef pointee = BuiltinKind::Void;
+    std::vector<Expression> arguments;
 };
 
 struct StructFieldInit {

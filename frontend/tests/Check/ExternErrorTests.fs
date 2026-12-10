@@ -19,7 +19,7 @@ let private unsafeError files = compileUnsafeSource files |> errorOf
 [<InlineData("struct Point {\n  x: i32\n}\n\nextern f (p: Point) : i32", "Point")>]
 let ``A type C can't take is an error`` (declaration: string, typeName: string) =
     let error = unsafeError [ "main.fu", $"{declaration}\n\nlet main args = 0\n" ]
-    Assert.Contains($"'f': `{typeName}` can't cross into C; use an integer type, `float`, `double` or `bool`", error)
+    Assert.Contains($"'f': `{typeName}` can't cross into C; use an integer type, `float`, `double`, `bool` or a `RawPtr` to one of them", error)
 
 [<Fact>]
 let ``Unit next to other parameters is an error`` () =

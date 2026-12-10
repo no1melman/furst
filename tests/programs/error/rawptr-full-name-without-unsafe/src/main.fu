@@ -1,0 +1,3 @@
+let peek (p: RawPtr<u8>) = Furst.Unsafe.RawPtr.read p
+
+let main args = 0

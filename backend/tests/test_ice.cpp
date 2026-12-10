@@ -211,3 +211,44 @@ TEST(Emitter, TwoFunctionsWithOneFullNameIsAnError) {
     EXPECT_EQ(furst::format_error(result.error()),
               "error: function A__half is defined twice at 1:1");
 }
+
+// -- Pointer operations --
+
+static furst::ast::FurstModule module_with_pointer_operation(furst::ast::PointerOperator op,
+                                                             furst::ast::TypeRef pointee,
+                                                             bool pass_number) {
+    auto operation =
+        furst::ast::PointerOperation{.op = op, .pointee = std::move(pointee), .arguments = {}};
+    if (pass_number) {
+        operation.arguments.push_back(make_lit_i32(1));
+    } else {
+        operation.arguments.push_back(furst::ast::Expression{
+            .kind = std::make_unique<furst::ast::ExpressionKind>(furst::ast::PointerOperation{}),
+            .resolved_type = furst::ast::BuiltinKind::RawPtr,
+            .location = {},
+        });
+    }
+    auto body = std::vector<furst::ast::Expression>{};
+    body.push_back(furst::ast::Expression{
+        .kind = std::make_unique<furst::ast::ExpressionKind>(std::move(operation)),
+        .resolved_type = furst::ast::BuiltinKind::I32,
+        .location = {.start_line = 4, .start_col = 2},
+    });
+    auto fns = std::vector<furst::ast::FunctionDef>{};
+    fns.push_back(make_fn("main", {}, furst::ast::BuiltinKind::I32, std::move(body)));
+    return make_module(std::move(fns));
+}
+
+TEST(ICE, PointerOperationOnANumberAborts) {
+    auto mod = module_with_pointer_operation(furst::ast::PointerOperator::Read,
+                                             furst::ast::BuiltinKind::I32, true);
+    EXPECT_DEATH(furst::emit_module(mod), "ICE.*pointer operation.*wrong arguments.*4:2");
+}
+
+TEST(ICE, PointeeWithoutASizeAborts) {
+    for (const auto& pointee :
+         {furst::ast::TypeRef{furst::ast::BuiltinKind::Void}, furst::ast::TypeRef{"Missing"}}) {
+        auto mod = module_with_pointer_operation(furst::ast::PointerOperator::Read, pointee, false);
+        EXPECT_DEATH(furst::emit_module(mod), "ICE.*pointer operation.*pointee has no size.*4:2");
+    }
+}

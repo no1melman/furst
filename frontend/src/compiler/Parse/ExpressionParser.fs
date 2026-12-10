@@ -80,7 +80,7 @@ let private userOperator : TParser<ExpressionNode -> ExpressionNode -> Expressio
         | t :: rest ->
             match t.Token with
             | OperatorUse opName ->
-                POk ((fun l r -> binary l r (FunctionCallExpression { FunctionName = opName; Arguments = [l; r] })), rest, st)
+                POk ((fun l r -> binary l r (FunctionCallExpression { FunctionName = opName; TypeArgs = []; Arguments = [l; r] })), rest, st)
             | _ -> PError (CompileError.Empty "not a user op")
         | _ -> PError (CompileError.Empty "not a user op")
 
@@ -217,7 +217,7 @@ and pApp : TParser<ExpressionNode> =
                     | None ->
                         match args with
                         | [] -> POk (first, toks, st)
-                        | _ -> POk (nodeAt location (FunctionCallExpression { FunctionName = funcName; Arguments = args }), toks, st)
+                        | _ -> POk (nodeAt location (FunctionCallExpression { FunctionName = funcName; TypeArgs = []; Arguments = args }), toks, st)
             | _ -> POk (first, rest, state')
 
 /// Prefix operators: `-` (folded into literals), `not`, `~~~`

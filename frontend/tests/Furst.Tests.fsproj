@@ -35,6 +35,8 @@
     <Compile Include="Check/GenericAnnotationCheckTests.fs" />
     <Compile Include="Check/ExternTests.fs" />
     <Compile Include="Check/ExternErrorTests.fs" />
+    <Compile Include="Check/RawPtrTests.fs" />
+    <Compile Include="Check/RawPtrErrorTests.fs" />
     <Compile Include="Core/AstWalkerTests.fs" />
     <Compile Include="Parse/Ast/LetBindingTests.fs" />
     <Compile Include="Parse/Ast/FunctionDefinitionTests.fs" />

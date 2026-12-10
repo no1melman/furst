@@ -107,7 +107,7 @@ let liftLambdas (modulePath: ModulePath) (opens: string list list) (nodes: Expre
                 Map.tryFind rewrittenName captures
                 |> Option.defaultValue []
                 |> List.map (fun param -> nodeAt node.Location (IdentifierExpression param.Name))
-            { node with Expr = FunctionCallExpression { FunctionName = rewrittenName; Arguments = extraArgs @ List.map lift functionCall.Arguments } }
+            { node with Expr = FunctionCallExpression { functionCall with FunctionName = rewrittenName; Arguments = extraArgs @ List.map lift functionCall.Arguments } }
         | IfExpression ifExpr ->
             { node with
                 Expr = IfExpression {

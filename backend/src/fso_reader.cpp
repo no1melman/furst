@@ -46,6 +46,8 @@ static ast::BuiltinKind map_builtin_kind(::furst::BuiltinType_Kind kind) {
         return ast::BuiltinKind::U64;
     case ::furst::BuiltinType_Kind_CHAR:
         return ast::BuiltinKind::Char;
+    case ::furst::BuiltinType_Kind_RAW_PTR:
+        return ast::BuiltinKind::RawPtr;
     default:
         std::cerr << "fatal: unknown builtin kind: " << kind << "\n";
         std::abort();
@@ -175,6 +177,28 @@ static ast::Conversion map_conversion(const ::furst::Conversion& proto) {
     };
 }
 
+static ast::PointerOperator map_pointer_operator(::furst::PointerOperation_Kind kind) {
+    switch (kind) {
+    case ::furst::PointerOperation_Kind_NULL_POINTER:
+        return ast::PointerOperator::Null;
+    case ::furst::PointerOperation_Kind_IS_NULL:
+        return ast::PointerOperator::IsNull;
+    case ::furst::PointerOperation_Kind_OFFSET:
+        return ast::PointerOperator::Offset;
+    case ::furst::PointerOperation_Kind_READ:
+        return ast::PointerOperator::Read;
+    case ::furst::PointerOperation_Kind_WRITE:
+        return ast::PointerOperator::Write;
+    case ::furst::PointerOperation_Kind_CAST:
+        return ast::PointerOperator::Cast;
+    case ::furst::PointerOperation_Kind_SIZE_OF:
+        return ast::PointerOperator::SizeOf;
+    default:
+        std::cerr << "fatal: unknown pointer operation: " << kind << "\n";
+        std::abort();
+    }
+}
+
 static ast::StructConstruct map_struct_construct(const ::furst::StructConstruct& proto) {
     auto fields = std::vector<ast::StructFieldInit>{};
     fields.reserve(proto.fields_size());
@@ -205,6 +229,14 @@ map_body(const google::protobuf::RepeatedPtrField<::furst::Expression>& proto) {
         body.push_back(map_expression(e));
     }
     return body;
+}
+
+static ast::PointerOperation map_pointer_operation(const ::furst::PointerOperation& proto) {
+    return ast::PointerOperation{
+        .op = map_pointer_operator(proto.op()),
+        .pointee = map_type_ref(proto.pointee()),
+        .arguments = map_body(proto.arguments()),
+    };
 }
 
 static ast::IfExpression map_if(const ::furst::IfExpression& proto) {
@@ -255,6 +287,8 @@ static ast::Expression map_expression(const ::furst::Expression& proto) {
         *kind = ast::Unit{};
     } else if (proto.has_conversion()) {
         *kind = map_conversion(proto.conversion());
+    } else if (proto.has_pointer_operation()) {
+        *kind = map_pointer_operation(proto.pointer_operation());
     }
 
     return ast::Expression{
