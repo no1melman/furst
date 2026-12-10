@@ -1,0 +1,15 @@
+extern putchar (c: i32) : i32
+
+let same (x: unit) = x
+
+let show (x: unit) (c: i32) = putchar c
+
+let main args =
+  let a = ()
+  ignore (show a 65)
+  let b = ignore (putchar 66)
+  same b
+  let c = same a
+  let nested (n: i32) = show c n
+  ignore (nested 67)
+  0

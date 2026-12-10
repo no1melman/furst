@@ -23,6 +23,7 @@
 
 namespace furst {
 
+// A unit name maps to nullptr
 using NamedValues = std::unordered_map<std::string, llvm::Value*>;
 using NameMap = std::unordered_map<std::string, std::string>;
 
@@ -524,6 +525,9 @@ static llvm::Value* emit_let_binding(llvm::IRBuilder<>& builder, llvm::Module& m
                                      std::optional<CompileError>* err) {
     auto* val = emit_expression(builder, mod, names, dbg, name_map, structs, binding.value, err);
     if (val == nullptr) {
+        if (!err->has_value() && is_unit(binding.type)) {
+            names[binding.name] = nullptr;
+        }
         return nullptr;
     }
 
@@ -629,7 +633,7 @@ static std::optional<StructPointer> struct_pointer(llvm::IRBuilder<>& builder, N
         if (it == names.end()) {
             return std::nullopt;
         }
-        auto* alloca = llvm::dyn_cast<llvm::AllocaInst>(it->second);
+        auto* alloca = llvm::dyn_cast_if_present<llvm::AllocaInst>(it->second);
         if (alloca == nullptr) {
             return std::nullopt;
         }
@@ -911,7 +915,7 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
             return emit_constant_ref(builder, mod, name_map, name, expr.location, err);
         }
         auto* val = it->second;
-        if (auto* alloca = llvm::dyn_cast<llvm::AllocaInst>(val)) {
+        if (auto* alloca = llvm::dyn_cast_if_present<llvm::AllocaInst>(val)) {
             return builder.CreateLoad(alloca->getAllocatedType(), alloca, name);
         }
         return val;
@@ -1462,6 +1466,11 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
                                        .loop_header = nullptr,
                                        .loop_params = {}};
         auto names = NamedValues{};
+        for (const auto& p : fn.parameters) {
+            if (is_unit(p.type)) {
+                names[p.name] = nullptr;
+            }
+        }
         if (has_self_tail_call(fn.body, name_map, context.symbol)) {
             context.loop_header = llvm::BasicBlock::Create(*ctx, "tailrec", llvm_fn);
             builder.CreateBr(context.loop_header);
