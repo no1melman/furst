@@ -237,10 +237,10 @@ TEST(Emitter, LibraryMainKeepsModuleQualifiedName) {
 }
 
 TEST(Emitter, ExecutableMainBecomesEntrySymbol) {
-    auto result = furst::compile("tests/fixtures/library_main.fso", {});
+    auto result = furst::compile("tests/fixtures/executable_main.fso", {});
     ASSERT_TRUE(result.success) << result.error_message;
     EXPECT_TRUE(result.ir.find("define i32 @furst_main") != std::string::npos) << result.ir;
-    EXPECT_TRUE(result.ir.find("Lib__main") == std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("App__main") == std::string::npos) << result.ir;
 }
 
 // -- Float arithmetic --

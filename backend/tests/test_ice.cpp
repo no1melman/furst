@@ -154,3 +154,60 @@ TEST(ICE, ReturnTypeMismatchAborts) {
     EXPECT_DEATH(furst::emit_module(mod),
                  "ICE.*type mismatch.*main return.*expected i32.*got double.*3:");
 }
+
+// -- Names must be full paths --
+
+static furst::ast::FunctionDef make_fn_in(const std::string& module_name, const std::string& name,
+                                          std::vector<furst::ast::Expression> body) {
+    auto fn = make_fn(name, {}, furst::ast::BuiltinKind::I32, std::move(body));
+    fn.module_path = {module_name};
+    return fn;
+}
+
+static furst::ast::Expression make_name(const std::string& name, int64_t line, int64_t col) {
+    return furst::ast::Expression{
+        .kind = std::make_unique<furst::ast::ExpressionKind>(name),
+        .resolved_type = furst::ast::BuiltinKind::I32,
+        .location = {.start_line = line, .start_col = col},
+    };
+}
+
+static furst::ast::FurstModule module_using(furst::ast::Expression use) {
+    auto half_body = std::vector<furst::ast::Expression>{};
+    half_body.push_back(make_lit_i32(1));
+    auto main_body = std::vector<furst::ast::Expression>{};
+    main_body.push_back(std::move(use));
+
+    auto fns = std::vector<furst::ast::FunctionDef>{};
+    fns.push_back(make_fn_in("A", "half", std::move(half_body)));
+    fns.push_back(make_fn("main", {}, furst::ast::BuiltinKind::I32, std::move(main_body)));
+    return make_module(std::move(fns));
+}
+
+TEST(ICE, ShortCalleeNameAborts) {
+    auto mod = module_using(make_call("half", {}, 4, 2));
+    EXPECT_DEATH(furst::emit_module(mod), "ICE.*undefined function half at 4:2");
+}
+
+TEST(ICE, ShortValueNameAborts) {
+    auto mod = module_using(make_name("half", 4, 2));
+    EXPECT_DEATH(furst::emit_module(mod), "ICE.*undefined function half at 4:2");
+}
+
+TEST(Emitter, FullPathReachesItsFunction) {
+    EXPECT_FALSE(furst::emit_module(module_using(make_call("A.half", {}))).is_error());
+    EXPECT_FALSE(furst::emit_module(module_using(make_name("A.half", 1, 1))).is_error());
+}
+
+TEST(Emitter, TwoFunctionsWithOneFullNameIsAnError) {
+    auto fns = std::vector<furst::ast::FunctionDef>{};
+    for (auto value : {1, 2}) {
+        auto body = std::vector<furst::ast::Expression>{};
+        body.push_back(make_lit_i32(value));
+        fns.push_back(make_fn_in("A", "half", std::move(body)));
+    }
+    auto result = furst::emit_module(make_module(std::move(fns)));
+    ASSERT_TRUE(result.is_error());
+    EXPECT_EQ(furst::format_error(result.error()),
+              "error: function A__half is defined twice at 1:1");
+}

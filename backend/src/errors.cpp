@@ -36,6 +36,10 @@ struct ErrorFormatter {
         return "error: undefined function " + e.name + location_suffix(e.line, e.col);
     }
 
+    std::string operator()(const DuplicateFunction& e) const {
+        return "error: function " + e.name + " is defined twice" + location_suffix(e.line, e.col);
+    }
+
     std::string operator()(const LinkError& e) const {
         auto message = "error: link failed: " + e.detail;
         if (!e.output.empty()) {

@@ -473,6 +473,12 @@ let main (x: i32) =
   x + 1
 
 let run (x: i32) =
-  main x
+  Lib.main x
 """
     FsoWriter.writeFso (Path.Combine(fixtureDir, "library_main.fso")) "library_main.fu" defs
+
+[<Fact>]
+let ``Generate fixture: executable_main`` () =
+    Directory.CreateDirectory(fixtureDir) |> ignore
+    let defs = lowerWithPath [ "App" ] "let main args = 0\n"
+    FsoWriter.writeFso (Path.Combine(fixtureDir, "executable_main.fso")) "executable_main.fu" defs

@@ -776,9 +776,15 @@ static llvm::CallInst* emit_call(llvm::IRBuilder<>& builder, llvm::Module& mod, 
 
 // A top-level constant is a zero-parameter function; a reference to it calls it.
 static llvm::Value* emit_constant_ref(llvm::IRBuilder<>& builder, llvm::Module& mod,
-                                      const NameMap& name_map, const std::string& name) {
+                                      const NameMap& name_map, const std::string& name,
+                                      const ast::SourceLocation& loc,
+                                      std::optional<CompileError>* err) {
     auto* constant = mod.getFunction(callee_symbol(name_map, name));
-    if (constant == nullptr || constant->arg_size() != 0 || constant->getReturnType()->isVoidTy()) {
+    if (constant == nullptr) {
+        *err = UndefinedFunction{.name = name, .line = loc.start_line, .col = loc.start_col};
+        return nullptr;
+    }
+    if (constant->arg_size() != 0 || constant->getReturnType()->isVoidTy()) {
         return nullptr;
     }
     return builder.CreateCall(constant, {}, name);
@@ -902,7 +908,7 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
         const auto& name = std::get<std::string>(kind);
         auto it = names.find(name);
         if (it == names.end()) {
-            return emit_constant_ref(builder, mod, name_map, name);
+            return emit_constant_ref(builder, mod, name_map, name, expr.location, err);
         }
         auto* val = it->second;
         if (auto* alloca = llvm::dyn_cast<llvm::AllocaInst>(val)) {
@@ -1314,7 +1320,6 @@ static std::optional<CompileError> declare_extern(llvm::LLVMContext& ctx, llvm::
     for (const auto& part : ext.module_path) {
         dotted += part + ".";
     }
-    name_map[ext.name] = ext.symbol;
     name_map[dotted + ext.name] = ext.symbol;
     return std::nullopt;
 }
@@ -1339,7 +1344,7 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         return *struct_error;
     }
 
-    // Build name map: original name -> mangled name
+    // Build name map: full path -> mangled name
     auto name_map =
         output_kind == OutputKind::Executable ? NameMap{{entry_name, entry_symbol}} : NameMap{};
     declare_externals(*ctx, *llvm_mod, manifests, name_map);
@@ -1357,7 +1362,6 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
             }
             mangled += fn.name;
             dotted += fn.name;
-            name_map[fn.name] = mangled;
             name_map[dotted] = mangled;
         }
     }
@@ -1407,6 +1411,12 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         auto* fn_type = llvm::FunctionType::get(ret_type, param_types, false);
         auto* llvm_fn =
             llvm::Function::Create(fn_type, linkage_of(fn, output_kind), mangled_name, *llvm_mod);
+        // LLVM renames a function whose name is taken
+        if (llvm_fn->getName() != mangled_name) {
+            return CompileError(DuplicateFunction{.name = mangled_name,
+                                                  .line = fn.location.start_line,
+                                                  .col = fn.location.start_col});
+        }
         for (size_t i = 0; i < params.size(); ++i) {
             llvm_fn->getArg(static_cast<unsigned>(i))->setName(params[i]->name);
         }
