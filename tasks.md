@@ -48,6 +48,7 @@ Items 1–6 done 2026-11-29.
 
 ## Assess later
 - [ ] Null from C (user, 2026-12-10): Furst has no nulls, but an `extern` can return a null `RawPtr`, and today only convention (the wrapper calls `RawPtr.isNull`) stops it reaching ordinary code. Idea: an annotation on the wrapper function that makes the compiler analyse its whole body and prove no unchecked pointer gets out. Alternative: a nullable pointer type for `extern` returns that must be checked before use (needs `Option`/`match`, Epic 9). Needs its own ADR
+- [ ] `RawPtr.read`/`write` at an unaligned address are undefined behaviour, as in C: leave it, or add unaligned versions (`docs/discussions/step6-rawptr.md`, item 5). Matters for parsing binary data
 - [ ] Recursive types alternatives to explicit `Ptr<T>` (ADR-0004.1p): `indirect` keyword (Swift-style, marked in the declaration, no `Ptr` in the type); stack-placed `Ptr` targets for trees that never escape (memory.md "Recursive data types")
 - [ ] Dot-method syntax (`p.eq q`): revisit once the BCL shows whether pipes plus free functions read badly
 - [ ] List destructuring (user design): `[ ;; b ]` tail-end elements, `[ a; _ ]` head-end, `[ a;; b ]` both ends, `[ a :: b ]` head + rest. Idea: in `let`, element bindings come out as `Option<T>` (rest as `List<T>`) so the pattern can't fail; alternative: one `Option` for the whole pattern. Decide with Epic 9
@@ -72,6 +73,7 @@ Not blocking Milestone 1; take up when the relevant epic starts. One topic per m
 
 ## Queued
 - [ ] Epic 8 (rest): generics — after ADR-0010 review
+- [ ] Docs site on GitHub Pages (user, 2026-12-10), after the wrappers. First page: low-level I/O, i.e. the rules from `docs/discussions/step6-io-wrappers.md`, incl. why `open` takes pointer + length. Framework undecided, compare first: mdBook, Hugo, Eleventy, Astro, React-based ones (Docusaurus, Next.js). Repo is public, Pages is off, no CI yet
 
 ## Next — Milestone 1: first libraries (Console, File)
 
@@ -85,17 +87,18 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] 4. EPICS 8.1 + 8.5 — generic types in annotations only: `TCon`/`TApp` (ADR-0010.2p), `List<i32>`/`T`/`List<_>` (ADR-0010.3p) and `<T>` lists parse; checker rejects type params, generic structs and every application until 8.3–8.7. Design log: `docs/discussions/step4-generic-annotations.md`
 - [x] 5. Tree-sitter grammar for `.fu` (`tree-sitter-furst/`, external indent scanner, highlights/indents/folds, 31 corpus tests) and flake outputs `furst`, `furstc`, `tree-sitter-furst`, `furst-nvim`, `templates.default`; see README "Writing Furst". Pulled forward from step 7 (2026-12-09) to make the language readable sooner; steps 6–7 extend it. Design log: `docs/discussions/step5-tree-sitter.md`
 - [x] Before 6: comments per ADR-0015 + ADR-0015.1p (`//` own line only, one line, code above and below, `///` an error; `//` after code is a definable operator): lexer, tree-sitter, nvim
-- [ ] 6. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`; extend the grammar (`extern`)
+- [x] 6. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`; extend the grammar (`extern`)
   - [x] Top-level values are constants (ADR-0012.2p): calls are a compile error, so nothing runs before `main`
   - [x] An `extern` can't be named outside its project (ADR-0011.2p)
   - [x] `extern` syntax: lexer, parser, AST, tree-sitter; the checker still rejects it
   - [x] `extern` through checker, `.fso`, backend (12.1, 12.2), gated by `unsafe: true` in `furst.yaml` (12.8 stays open until the gate covers `open Furst.Unsafe`)
-  - [x] `RawPtr<T>` + intrinsics (12.3), `RawPtr<T>` in `extern` types, the `unsafe` gate on `Furst.Unsafe` with or without an `open` (12.8), pointer types in the `.fsi` manifest (ADR-0011.3p)
-  - [ ] **Next:** dependency calls are typed `i32` in the `.fso` (Known Issues): wrong answers with no error
-  - [ ] `furst_rt_open/read/write/close` wrappers
-  - [ ] EPICS 12.4 and 12.6 look already built (runtime library, startup) but unticked; 12.5 lacks only the `panic` builtin (needs `b"..."`, step 7) and bounds checks. Confirm with user, then tick + bump VERSION
-- [ ] 7. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3; extend the grammar
+  - [x] (076bab5) `RawPtr<T>` + intrinsics (12.3), `RawPtr<T>` in `extern` types, the `unsafe` gate on `Furst.Unsafe` with or without an `open` (12.8), pointer types in the `.fsi` manifest (ADR-0011.3p)
+  - [x] (1110475) Dependency calls were typed `i32` in the `.fso`: wrong answers with no error
+  - [x] (f9f9305) `furst_rt_open/read/write/close` wrappers, ADR-0011.4p
+  - [x] EPICS 12.4, 12.6, 12.9 ticked, VERSION 0.95.0. 12.5 stays open: the `panic` builtin (needs `b"..."`) and bounds checks come with step 7
+- [ ] 7. **Next:** `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3; extend the grammar
 - [ ] 8. LSP, diagnostics only (roadmap step 8): `frontend/src/lsp` on `Furst.Compiler` + `Ionide.LanguageServerProtocol` (regen `nix/deps.json`), stdio, `vim.lsp.start` in `furst-nvim`. First fix Known Issues: `furst check` without inference, caret off by one, `furst build q.fu` crash. Hover/go-to-definition later (position-indexed symbol table, ADR-0001)
+- [ ] 9. Plain sum types (no type parameters) + `match`: EPICS 9.1–9.3, 9.5–9.8, before the File library, which reports errors as sum types (user, 2026-12-10). Named case fields (`WriteBlocked of Remaining: i64`) are wanted but in no ADR: design first
 - Then: features pulled by the libraries (roadmap "Milestone 2 onward"); library types (`String`, `List`, `Map`, `HashSet`, JSON, HTTP) each get their own ADR when designed
 
 ## Known Issues
@@ -136,8 +139,9 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] (edf9d6c: backend looked up dotted name, declared mangled) Executables can't call into a library dependency: qualified `MyLib.Utils.f 21` lowers to `ret 0`, `open`ed call fails entry-point type check ("must return i32"); root cause not investigated
 - [ ] Library function named `main` with an empty module path would still emit symbol `main` (clashes with the runtime's C `main`); libraries always have a module path today
 - [ ] `furst build q.fu` (bare filename, no directory) crashes: `Directory.CreateDirectory("")` in `Commands.Build.run`
+- [ ] `let private f (x: i32) = x` (F# order; Furst wants `private let`) silently defines a function called `private` with parameters `f` and `x`. Should be an error with the fix. Found 2026-12-10
 - [x] (168f413) Using a `unit` name (`let y = ()` then `f y`) crashed the backend: regression from 6e4fbdb
-- [ ] Calls into a dependency are typed `i32` in the `.fso`, whatever they return (`FsoWriter.resolveExprType`): `Dep.A.big () > 5uy` compares as signed and gives the wrong answer with no error, and passing a `unit` result on crashes the backend. Found 2026-12-10
+- [x] (1110475) Calls into a dependency were typed `i32` in the `.fso`, whatever they return (`FsoWriter.resolveExprType`): `Dep.A.big () > 5uy` compares as signed and gives the wrong answer with no error, and passing a `unit` result on crashes the backend. Found 2026-12-10
 - [ ] `furst check` doesn't run type inference — `let f = true + 1` reports OK; only `build` catches type errors
 - [ ] Error caret is one column right of the reported column (`Compiler.formatError`: pads `col` spaces, but `col` is 1-based)
 - [ ] Library manifest (`.fsi`) writes struct-typed params/returns as `i32` (`BuildCommand.fs` `typeToString`); a library function taking a struct gets the wrong type in callers. Needs struct defs in the manifest
