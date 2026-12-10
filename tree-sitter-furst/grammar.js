@@ -38,13 +38,20 @@ module.exports = grammar({
       $.library_declaration,
       $.open_declaration,
       $.struct_declaration,
+      $.extern_declaration,
       $._statement,
     ),
 
     module_declaration: $ => seq(
       'mod',
       field('name', $._module_name),
-      choice($._newline, field('body', $.block)),
+      choice($._newline, field('body', alias($._module_block, $.block))),
+    ),
+
+    _module_block: $ => seq(
+      $._indent,
+      repeat1(choice($.open_declaration, $.struct_declaration, $.extern_declaration, $._statement)),
+      $._dedent,
     ),
 
     library_declaration: $ => seq('lib', field('name', $._module_name), $._newline),
@@ -73,6 +80,21 @@ module.exports = grammar({
       ':',
       field('type', $._type),
     ),
+
+    extern_declaration: $ => seq(
+      optional($.visibility_modifier),
+      'extern',
+      optional(field('symbol', $.c_symbol)),
+      field('name', $.identifier),
+      field('parameters', alias($._extern_parameters, $.parameters)),
+      ':',
+      field('return_type', $._type),
+      $._newline,
+    ),
+
+    c_symbol: _ => token(seq('"', /[a-zA-Z_][a-zA-Z0-9_]*/, '"')),
+
+    _extern_parameters: $ => choice($.unit, repeat1($.typed_parameter)),
 
     _statement: $ => choice(
       $.let_definition,

@@ -666,6 +666,7 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
     | ModuleDeclaration _ -> Result.Ok (freshVar (), emptySubst)
     | LibDeclaration _ -> Result.Ok (freshVar (), emptySubst)
     | OpenDeclaration _ -> Result.Ok (freshVar (), emptySubst)
+    | ExternDeclaration _ -> Result.Ok (freshVar (), emptySubst)
 
 /// Infer a sequence of expressions; the last one gives the type. Earlier ones must be unit,
 /// let bindings extend the environment, and nested functions are inferred and recorded.

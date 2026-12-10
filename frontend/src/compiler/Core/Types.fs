@@ -83,6 +83,8 @@ type Tokens =
   | Lib
   | Private
   | Let
+  | Extern
+  | CSymbol of string
   | Struct
   | OpenBrace
   | ClosedBrace

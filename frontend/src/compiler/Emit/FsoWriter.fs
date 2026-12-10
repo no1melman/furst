@@ -261,6 +261,10 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
     | OpenDeclaration _ ->
         protoExpr.Identifier <- "<error:unlowered-open>"
         protoExpr.ResolvedType <- mapType Inferred
+
+    | ExternDeclaration _ ->
+        protoExpr.Identifier <- "<error:unlowered-extern>"
+        protoExpr.ResolvedType <- mapType Inferred
     protoExpr.Location <- mapSourceLoc node.Location
     protoExpr
 

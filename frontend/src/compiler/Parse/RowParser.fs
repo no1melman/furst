@@ -48,12 +48,24 @@ and private parseRowHead (row: Row) (state: ParseState) : Result<ExpressionNode 
         parseLetOrFunc row state Visibility.Private
     | Let :: _ ->
         parseLetOrFunc row state Visibility.Public
+    | Tokens.Private :: Extern :: _ ->
+        parseExtern { row with Expressions = row.Expressions.Tail } loc state Visibility.Private
+    | Extern :: _ ->
+        parseExtern row loc state Visibility.Public
     | Struct :: _ ->
         parseStructChain row state
     | _ ->
         match runOnRow pExprComplete row state with
         | POk (expr, _, state') -> Ok (expr, state')
         | PError e -> Error e
+
+and private parseExtern (row: Row) (loc: SourceLocation) (state: ParseState) (visibility: Visibility) : Result<ExpressionNode * ParseState, CompileError> =
+    let parser =
+        pExtern visibility >>= fun details ->
+            registerSymbol details.Identifier details.Parameters.Length |>> fun () -> details
+    match runOnRow parser row state with
+    | POk (details, _, state') -> Ok (nodeAt loc (ExternDeclaration details), state')
+    | PError e -> Error e
 
 and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Result<ExpressionNode * ParseState, CompileError> =
     let loc = rowLocation row
@@ -240,7 +252,14 @@ and parseStructChain (row: Row) (state: ParseState) : Result<ExpressionNode * Pa
             Ok (nodeAt loc (StructExpression { Name = name; Fields = fields; TypeParams = typeParams }), state'')
 
 and parseBody (bodyRows: Row list) (state: ParseState) : Result<ExpressionNode list * ParseState, CompileError> =
-    parseRows bodyRows state
+    match parseRows bodyRows state with
+    | Error e -> Error e
+    | Ok (nodes, st) ->
+        match nodes |> List.tryFind (fun node -> node.Expr.IsExternDeclaration) with
+        | Some node ->
+            Error { Message = "`extern` can't be declared inside a `let`; move it to the top of the file or `mod`"
+                    Line = node.Location.StartLine; Column = node.Location.StartCol; Length = TokenLength 6 }
+        | None -> Ok (nodes, st)
 
 /// Sibling rows: groups `let rec` rows with their `and` rows
 and parseRows (rows: Row list) (state: ParseState) : Result<ExpressionNode list * ParseState, CompileError> =

@@ -75,6 +75,20 @@ let letBlockParser =
 let andBlockParser =
   bindingHeadParser (andWordTokenParser .>> pManyWhitespace1 |>> List.singleton)
 
+let externBlockParser =
+  let introducer =
+    attempt (opt (privateWordTokenParser .>> pManyWhitespace) .>>. externWordTokenParser) .>> pManyWhitespace
+    |>> fun (maybePrivate, externToken) -> Option.toList maybePrivate @ [ externToken ]
+  pipe5
+    introducer
+    (opt (cSymbolTokenParser .>> pManyWhitespace))
+    (wordTokenParser <?> "Expecting a name for the C function" .>> pManyWhitespace)
+    (opt (parameterDefinitionParser .>> pManyWhitespace))
+    (opt (typeIdentifierTokenParser .>> pManyWhitespace1 .>>. typeChoicesTokenParser |>> List.fromPair))
+    (fun introducerTokens symbol name parameters returnType ->
+        [ yield! introducerTokens; yield! Option.toList symbol; name
+          yield! Option.defaultValue [] parameters; yield! Option.defaultValue [] returnType ])
+
 let fieldParser =
   pipe3
     (spaces >>. wordTokenParser .>> spaces <?> "Expecting a field name")
@@ -212,6 +226,7 @@ braceGroupParserRef.Value <-
 let pPotentialExpr =
   (attempt letBlockParser <!> "let block")
   <|> attempt andBlockParser
+  <|> externBlockParser
   <|> braceGroupParser
   <|> (tokenParser |>> List.singleton <!> "Token parser")
 
@@ -368,6 +383,7 @@ let rec printRow (row: Row) : unit =
        | Lib
        | Private
        | Let
+       | Extern
        | Struct
        | Goto
        | Assignment
@@ -412,6 +428,7 @@ let rec printRow (row: Row) : unit =
        | NumberLiteral (FloatValue (f, kind)) -> sprintf "%g%s " f (typeName kind) |> append
        | BooleanLiteral b -> sprintf "%b " b |> append
        | CharacterLiteral c -> sprintf "'%s' " (System.Char.ConvertFromUtf32 c) |> append
+       | CSymbol symbol -> sprintf "\"%s\" " symbol |> append
        | OperatorName n -> sprintf "%s " n |> append
        | OperatorUse n -> sprintf "%s " n |> append
        | NoToken -> ()

@@ -38,6 +38,7 @@ let openWordTokenParser : Parser<_> = withPosition (keyword "open" >>% Open)
 let libWordTokenParser : Parser<_> = withPosition (keyword "lib" >>% Lib)
 let privateWordTokenParser : Parser<_> = withPosition (keyword "private" >>% Private)
 let letWordTokenParser : Parser<_> = withPosition (keyword "let" >>% Let)
+let externWordTokenParser : Parser<_> = withPosition (keyword "extern" >>% Extern)
 let recWordTokenParser : Parser<_> = withPosition (keyword "rec" >>% RecKeyword)
 let andWordTokenParser : Parser<_> = withPosition (keyword "and" >>% AndKeyword)
 let structWordTokenParser : Parser<_> = withPosition (keyword "struct" <?> "Expecting struct" >>% Struct)
@@ -167,6 +168,8 @@ let qualifiedNameParser : Parser<_> =
 let fieldSuffixTokenParser : Parser<_> =
     withPosition (pchar '.' >>. sepBy1 wordParser (pchar '.') |>> FieldSuffix)
 let wordTokenParser : Parser<_> = withPosition (wordParser |>> (Word >> Name))
+let cSymbolTokenParser : Parser<_> =
+    withPosition (between (pchar '"') (pchar '"') (manySatisfy (fun c -> c <> '"' && c <> '\n')) |>> CSymbol)
 let parameterTokenParser : Parser<_> = withPosition (wordParser |>> Parameter)
 
 let private integerSuffixes =

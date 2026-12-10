@@ -128,6 +128,8 @@ let rec private resolveExpr (scope: Scope) (locals: Set<string>) (node: Expressi
         match recurse ifExpr.Condition, resolveBody scope locals ifExpr.Then, resolveBody scope locals ifExpr.Else with
         | Ok condition, Ok thenBody, Ok elseBody -> resolved (IfExpression { Condition = condition; Then = thenBody; Else = elseBody })
         | Error e, _, _ | _, Error e, _ | _, _, Error e -> Error e
+    | ExternDeclaration details ->
+        Error (node.Location, $"'{details.Identifier}': `extern` isn't supported yet (EPICS 12.1)")
     | LiteralExpression _ | StructExpression _ | ModuleDeclaration _ | LibDeclaration _ | OpenDeclaration _ ->
         Ok node
 

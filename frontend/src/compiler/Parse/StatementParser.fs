@@ -42,6 +42,47 @@ let pParams : TParser<ParameterExpression list> =
     let pParam = pTypedParam <|> pUntypedParam
     many pParam
 
+let private isCIdentifier (symbol: string) =
+    symbol <> ""
+    && not (System.Char.IsAsciiDigit symbol.[0])
+    && symbol |> Seq.forall (fun c -> System.Char.IsAsciiLetterOrDigit c || c = '_')
+
+let private pCSymbol : TParser<string option> =
+    fun tokens state ->
+        match tokens with
+        | ({ Token = CSymbol symbol } as t) :: rest ->
+            if isCIdentifier symbol then POk (Some symbol, rest, state)
+            else pfailAt $"\"{symbol}\" isn't a C function name" t tokens state
+        | _ -> POk (None, tokens, state)
+
+let private pExternReturn (name: TokenWithMetadata) (parameters: ParameterExpression list) : TParser<TypeDefinitions> =
+    fun tokens state ->
+        match tokens with
+        | ({ Token = OpenParen | Parameter _ } as t) :: _ ->
+            pfailAt "every `extern` parameter needs a type, e.g. `(count: i32)`" t tokens state
+        | _ when parameters.IsEmpty ->
+            pfailAt "an `extern` needs parameters; write `()` if the C function takes none" name tokens state
+        | { Token = TypeIdentifier } :: { Token = TypeDefinition returnType } :: rest when returnType <> Inferred ->
+            match rest with
+            | [] -> POk (returnType, [], state)
+            | t :: _ -> pfailAt "an `extern` ends after its return type; it has no body" t tokens state
+        | _ -> pfailAt "an `extern` needs a return type; write `: unit` if the C function returns nothing" name tokens state
+
+/// extern "symbol" name (param: type) : type
+let pExtern (visibility: Visibility) : TParser<ExternFunction> =
+    let pWrittenType =
+        pTypedParam >>= fun parameter ->
+            if parameter.Type = Inferred then pfail "Expected a written type" else preturn parameter
+    expect Extern >>. pCSymbol .>>. (fun tokens state -> (expectName |>> fun name -> name, tokens.Head) tokens state)
+    >>= fun (symbol, (name, nameToken)) ->
+        many pWrittenType >>= fun parameters ->
+            pExternReturn nameToken parameters |>> fun returnType ->
+                { Identifier = name
+                  Symbol = defaultArg symbol name
+                  Parameters = parameters
+                  ReturnType = returnType
+                  Visibility = visibility }
+
 /// Parse a let binding value (tokens after `=`)
 let pLetBinding (name: string) : TParser<ExpressionNode> =
     expect Assignment >>. pExprComplete

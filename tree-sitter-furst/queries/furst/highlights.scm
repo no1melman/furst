@@ -24,6 +24,7 @@
   "open"
   "lib"
   "struct"
+  "extern"
 ] @keyword
 
 (rec_modifier) @keyword
@@ -88,7 +89,12 @@
 (let_definition
   name: (operator_name) @operator)
 
+(extern_declaration
+  name: (identifier) @function)
+
 ; Literals
+
+(c_symbol) @string
 
 (integer) @number
 
