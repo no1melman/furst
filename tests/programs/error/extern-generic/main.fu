@@ -1,0 +1,4 @@
+extern identity<T> (x: T) : T
+
+let main args =
+  0

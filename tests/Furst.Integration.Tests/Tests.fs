@@ -4,7 +4,7 @@ open System
 open System.IO
 open System.Diagnostics
 
-let private projectRoot =
+let projectRoot =
     let mutable dir = DirectoryInfo(__SOURCE_DIRECTORY__)
     while dir <> null && not (File.Exists(Path.Combine(dir.FullName, "flake.nix"))) do
         dir <- dir.Parent
@@ -22,6 +22,8 @@ let runTool (exe: string) (args: string list) (workDir: string) =
     let psi = ProcessStartInfo(exe)
     for arg in args do psi.ArgumentList.Add arg
     psi.WorkingDirectory <- workDir
+    let path = Path.GetDirectoryName furstBin + ":" + Environment.GetEnvironmentVariable "PATH"
+    psi.Environment["PATH"] <- path
     psi.RedirectStandardOutput <- true
     psi.RedirectStandardError <- true
     psi.UseShellExecute <- false
@@ -78,22 +80,11 @@ let createLibraryProject (name: string) (libName: string) (sources: (string * st
 /// A fresh temp directory whose path contains spaces.
 let createSpacedTempDir () = newTempDir "furst spaced "
 
-let buildProject (fixture: ProjectFixture) =
-    // Put furst on PATH
-    let env = Environment.GetEnvironmentVariable("PATH")
-    let buildDir = Path.GetDirectoryName(furstBin)
-    Environment.SetEnvironmentVariable("PATH", $"{buildDir}:{env}")
-    let result = runTool furstBin [ "build" ] fixture.Dir
-    Environment.SetEnvironmentVariable("PATH", env)
-    result
+let furst (args: string list) (dir: string) = runTool furstBin args dir
 
-let runProject (fixture: ProjectFixture) =
-    let env = Environment.GetEnvironmentVariable("PATH")
-    let buildDir = Path.GetDirectoryName(furstBin)
-    Environment.SetEnvironmentVariable("PATH", $"{buildDir}:{env}")
-    let result = runTool furstBin [ "run" ] fixture.Dir
-    Environment.SetEnvironmentVariable("PATH", env)
-    result
+let buildProject (fixture: ProjectFixture) = furst [ "build" ] fixture.Dir
+
+let runProject (fixture: ProjectFixture) = furst [ "run" ] fixture.Dir
 
 let cleanup (fixture: ProjectFixture) =
     try Directory.Delete(fixture.Dir, true) with _ -> ()

@@ -107,6 +107,7 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] Non-exported functions use ExternalLinkage (should use InternalLinkage)
 - [x] (f0f13fa) A multi-row `let` value silently kept only its last row, dropping calls in the earlier rows; now an error
 - [x] (bbe81a7) Rows indented under an expression, `open`, `lib` or `struct` row were silently dropped (`x` then `    + 41` returned `x`); now an error
+- [ ] `struct Point { x: i32; y: i32 }`: the compiler rejects `;` between fields of a struct declaration, tree-sitter accepts it (construction takes `;` in both). Decide which is right
 - [ ] Lex errors inside struct bodies (e.g. `x: i32 // note`, a stray `$`) report FParsec's generic error at the `struct` line, not the real position or hint
 - [ ] Workspace builds dependencies redundantly (needs build caching)
 - [x] (c3c7e06) `let f _ = 1` silently parses as `f` with no params; `_` wildcard unsupported (ADR-0014.1p)
