@@ -166,3 +166,40 @@ let outer x =
   inner later
 """
     Assert.Equal<string list>([ "y" ], (functionNamed "outer$inner" defs).Parameters |> List.map _.Name)
+
+let private lowerWith (source: string) =
+    match Furst.Tests.CompileHelper.compileSource [ "main.fu", source ] with
+    | Ok defs -> defs |> List.choose (function TopFunction fn -> Some fn.Name | _ -> None)
+    | Error e -> failwith $"expected it to compile: {e}"
+
+[<Fact>]
+let ``Lifted functions sit right before the function they were written in`` () =
+    let source = """
+let half x = x / 2
+
+let first x =
+  let a y = half y
+  a x
+
+let second x =
+  let b y =
+    let c z = first z
+    c y
+  b x
+"""
+    Assert.Equal<string list>([ "half"; "first$a"; "first"; "second$b$c"; "second$b"; "second" ], lowerWith source)
+
+[<Theory>]
+[<InlineData("let rec walk n =\n  let next x = walk (x - 1)\n  n < 1 then 0 | next n\n")>]
+[<InlineData("let rec ping n =\n  let next x = pong x\n  n < 1 then 0 | next (n - 1)\nand pong n = ping n\n")>]
+[<InlineData("let outer n =\n  let rec walk m =\n    let next x = walk (x - 1)\n    m < 1 then 0 | next m\n  walk n\n")>]
+let ``A nested function can call the recursive functions around it`` (source: string) =
+    lowerWith source |> ignore
+
+[<Theory>]
+[<InlineData("let f x =\n  let g y = later y\n  g x\n\nlet later x = x + 1\n", "later")>]
+[<InlineData("let f x =\n  let g y = f y\n  g x\n", "f")>]
+let ``A nested function can't call what its parent can't`` (source: string, name: string) =
+    match Furst.Tests.CompileHelper.compileSource [ "main.fu", source ] with
+    | Ok _ -> Assert.Fail "expected a compile error"
+    | Error e -> Assert.Contains($"forward reference to undeclared symbol '{name}' in 'f$g'", e)
