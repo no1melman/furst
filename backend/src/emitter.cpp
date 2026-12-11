@@ -522,6 +522,41 @@ static llvm::Value* emit_conversion(llvm::IRBuilder<>& builder, llvm::Module& mo
     return nullptr;
 }
 
+static llvm::Value* emit_slice_operation(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                         NamedValues& names, const DebugCtx& dbg,
+                                         const NameMap& name_map, const StructRegistry& structs,
+                                         const ast::SliceOperation& operation,
+                                         const ast::SourceLocation& loc,
+                                         std::optional<CompileError>* err) {
+    if (operation.arguments.size() != 1) {
+        *err = UnsupportedExpression{
+            .context = "slice operation",
+            .detail = "wrong arguments",
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return nullptr;
+    }
+    auto* slice =
+        emit_expression(builder, mod, names, dbg, name_map, structs, operation.arguments[0], err);
+    if (err->has_value()) {
+        return nullptr;
+    }
+    auto* slice_type = resolve_type(builder.getContext(), structs, ast::BuiltinKind::Slice);
+    if (slice == nullptr || slice->getType() != slice_type) {
+        *err = TypeMismatch{
+            .context = "Slice.length",
+            .expected = llvm_type_name(slice_type),
+            .actual = slice == nullptr ? "void" : llvm_type_name(slice->getType()),
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return nullptr;
+    }
+    set_debug_loc(builder, dbg, loc);
+    return builder.CreateExtractValue(slice, 1, "length");
+}
+
 // Offsets carry no `inbounds`: RawPtr promises nothing about the memory around it.
 static llvm::Value* emit_pointer_operation(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                            NamedValues& names, const DebugCtx& dbg,
@@ -1001,6 +1036,11 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
     if (const auto* operation = std::get_if<ast::PointerOperation>(&kind)) {
         return emit_pointer_operation(builder, mod, names, dbg, name_map, structs, *operation,
                                       expr.location, err);
+    }
+
+    if (const auto* operation = std::get_if<ast::SliceOperation>(&kind)) {
+        return emit_slice_operation(builder, mod, names, dbg, name_map, structs, *operation,
+                                    expr.location, err);
     }
 
     // Identifier — look up in named values

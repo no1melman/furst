@@ -528,3 +528,15 @@ let kept () =
   let s = b"ok"
   pass s
 """
+
+[<Fact>]
+let ``Generate fixture: slice_length`` () =
+    Directory.CreateDirectory(fixtureDir) |> ignore
+    let ctx: Types.CompileContext = { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath [] }
+    let known = { Pipeline.noneKnown with Functions = Pipeline.intrinsics }
+    let defs = lowerKnowing known ctx """
+let count (s: Slice<u8>) = Furst.Slice.length s
+
+let main args = i32 (count b"hello")
+"""
+    FsoWriter.writeFso (Path.Combine(fixtureDir, "slice_length.fso")) "slice_length.fu" Map.empty defs

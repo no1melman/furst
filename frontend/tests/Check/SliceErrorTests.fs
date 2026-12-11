@@ -29,3 +29,11 @@ let ``A byte string is not a number`` (source: string, message: string) =
 [<Fact>]
 let ``A slice can't cross into C`` () =
     Assert.Contains("'write': `Slice<u8>` can't cross into C", errorIn "extern write (s: Slice<u8>) : i32")
+
+[<Theory>]
+[<InlineData("let f () = Slice.length 5", "got i32")>]
+[<InlineData("let f (p: RawPtr<u8>) = Slice.length p", "got RawPtr<u8>")>]
+[<InlineData("let f (s: Slice<u8>) : i32 = Slice.length s", "i64")>]
+[<InlineData("let f s = Slice.length s", "nothing says what this slice holds; annotate it, e.g. `Slice<u8>`")>]
+let ``A misused Slice.length is a type error`` (source: string, message: string) =
+    Assert.Contains(message, errorIn source)

@@ -102,6 +102,13 @@ let private isBuiltinIgnore (typeEnv: Map<string, TypeDefinitions>) (call: Funct
 let private (|PointerCall|_|) (call: FunctionCall) =
     Intrinsics.tryPointerOperation call.FunctionName |> Option.map (fun operation -> operation, call.TypeArgs)
 
+let private (|SliceCall|_|) (call: FunctionCall) =
+    Intrinsics.trySliceOperation call.FunctionName |> Option.map (fun operation -> operation, call.TypeArgs)
+
+let private mapSliceOperation (operation: Intrinsics.SliceOperation) =
+    match operation with
+    | Intrinsics.Length -> Furst.SliceOperation.Types.Kind.Length
+
 let private mapPointerOperation (operation: Intrinsics.PointerOperation) =
     match operation with
     | Intrinsics.NullPointer -> Furst.PointerOperation.Types.Kind.NullPointer
@@ -128,6 +135,8 @@ let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, Ty
     | FunctionCallExpression call when isBuiltinIgnore typeEnv call -> Unit
     | FunctionCallExpression (PointerCall (operation, typeArgs)) ->
         Intrinsics.returnTypeOf (Intrinsics.pointerSignature operation) typeArgs
+    | FunctionCallExpression (SliceCall (operation, typeArgs)) ->
+        Intrinsics.returnTypeOf (Intrinsics.sliceSignature operation) typeArgs
     | FunctionCallExpression call -> typeOfName typeEnv call.FunctionName
     | NegateExpression inner -> resolveExprType structs typeEnv inner
     | UnaryExpression (Not, _) -> Bool
@@ -196,6 +205,13 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         pointer.Pointee <- mapType typeArgs.Head
         pointer.Arguments.AddRange(call.Arguments |> List.map (mapExpr structs typeEnv))
         protoExpr.PointerOperation <- pointer
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
+
+    | FunctionCallExpression (SliceCall (operation, _) as call) ->
+        let slice = Furst.SliceOperation()
+        slice.Op <- mapSliceOperation operation
+        slice.Arguments.AddRange(call.Arguments |> List.map (mapExpr structs typeEnv))
+        protoExpr.SliceOperation <- slice
         protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
     | FunctionCallExpression functionCall ->

@@ -58,6 +58,8 @@ enum class UnaryOperator { Negate, Not, BitwiseNot };
 
 enum class PointerOperator { Null, IsNull, Offset, Read, Write, Cast, SizeOf };
 
+enum class SliceOperator { Length };
+
 // -- Source locations --
 
 struct SourceLocation {
@@ -82,14 +84,15 @@ struct Operation;
 struct UnaryOperation;
 struct Conversion;
 struct PointerOperation;
+struct SliceOperation;
 struct StructConstruct;
 struct FieldAccess;
 struct IfExpression;
 struct Unit {};
 
-using ExpressionKind =
-    std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue, UnaryOperation,
-                 Conversion, PointerOperation, StructConstruct, FieldAccess, IfExpression, Unit>;
+using ExpressionKind = std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue,
+                                    UnaryOperation, Conversion, PointerOperation, SliceOperation,
+                                    StructConstruct, FieldAccess, IfExpression, Unit>;
 
 struct Expression {
     std::unique_ptr<ExpressionKind> kind;
@@ -127,6 +130,11 @@ struct Conversion {
 struct PointerOperation {
     PointerOperator op = PointerOperator::Null;
     TypeRef pointee = BuiltinKind::Void;
+    std::vector<Expression> arguments;
+};
+
+struct SliceOperation {
+    SliceOperator op = SliceOperator::Length;
     std::vector<Expression> arguments;
 };
 

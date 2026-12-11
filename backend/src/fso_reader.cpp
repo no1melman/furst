@@ -201,6 +201,16 @@ static ast::PointerOperator map_pointer_operator(::furst::PointerOperation_Kind 
     }
 }
 
+static ast::SliceOperator map_slice_operator(::furst::SliceOperation_Kind kind) {
+    switch (kind) {
+    case ::furst::SliceOperation_Kind_LENGTH:
+        return ast::SliceOperator::Length;
+    default:
+        std::cerr << "fatal: unknown slice operation: " << kind << "\n";
+        std::abort();
+    }
+}
+
 static ast::StructConstruct map_struct_construct(const ::furst::StructConstruct& proto) {
     auto fields = std::vector<ast::StructFieldInit>{};
     fields.reserve(proto.fields_size());
@@ -237,6 +247,13 @@ static ast::PointerOperation map_pointer_operation(const ::furst::PointerOperati
     return ast::PointerOperation{
         .op = map_pointer_operator(proto.op()),
         .pointee = map_type_ref(proto.pointee()),
+        .arguments = map_body(proto.arguments()),
+    };
+}
+
+static ast::SliceOperation map_slice_operation(const ::furst::SliceOperation& proto) {
+    return ast::SliceOperation{
+        .op = map_slice_operator(proto.op()),
         .arguments = map_body(proto.arguments()),
     };
 }
@@ -294,6 +311,8 @@ static ast::Expression map_expression(const ::furst::Expression& proto) {
         *kind = map_conversion(proto.conversion());
     } else if (proto.has_pointer_operation()) {
         *kind = map_pointer_operation(proto.pointer_operation());
+    } else if (proto.has_slice_operation()) {
+        *kind = map_slice_operation(proto.slice_operation());
     }
 
     return ast::Expression{

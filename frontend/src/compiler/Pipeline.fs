@@ -83,11 +83,12 @@ let private writtenSignature (paramTypes: TypeDefinitions list) (returnType: Typ
     | _ -> None
 
 let intrinsics : External list =
-    Intrinsics.pointerOperations
-    |> List.map (fun (name, operation) ->
-        { Path = Intrinsics.rawPtrModule @ [ name ]
-          Visibility = Visibility.Public
-          Type = TypeInference.TGeneric (Intrinsics.pointerSignature operation) })
+    let intrinsic modulePath name signature =
+        { Path = modulePath @ [ name ]; Visibility = Visibility.Public; Type = TypeInference.TGeneric signature }
+    (Intrinsics.pointerOperations
+     |> List.map (fun (name, operation) -> intrinsic Intrinsics.rawPtrModule name (Intrinsics.pointerSignature operation)))
+    @ (Intrinsics.sliceOperations
+       |> List.map (fun (name, operation) -> intrinsic Intrinsics.sliceModule name (Intrinsics.sliceSignature operation)))
 
 let externalOf (def: TopLevelDef) : External option =
     let external (ModulePath parts) name visibility (parameters: LoweredParam list) returnType =
@@ -253,13 +254,13 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (externa
 
     let genericCalls = TypeInference.takeGenericCalls ()
     let callTypeArgs (globalSubst: TypeInference.Substitution) =
-        genericCalls |> List.fold (fun acc (location, typeArgs) ->
+        genericCalls |> List.fold (fun acc (location, signature, typeArgs) ->
             match acc with
             | Error _ -> acc
             | Ok known ->
                 let converted =
                     typeArgs
-                    |> List.map (TypeInference.applySubst globalSubst >> TypeInference.toPointee)
+                    |> List.map (TypeInference.applySubst globalSubst >> TypeInference.toTypeArgument signature)
                     |> List.fold (fun acc typeArg ->
                         match acc, typeArg with
                         | Ok args, Ok arg -> Ok (args @ [ arg ])
@@ -420,7 +421,7 @@ let checkExternSignatures (defs: TopLevelDef list) : Result<unit, string> =
 /// Full lowering pipeline: Resolve structs -> Check -> Lower -> Apply types.
 let lowerWith (known: Known) (ctx: CompileContext) (nodes: ExpressionNode list) : Result<TopLevelDef list, string> =
     let knownStructs = known.Structs |> List.rev |> List.map toStructDecl
-    let opens = known.Opens @ (nodes |> List.choose (fun node -> match node.Expr with OpenDeclaration parts -> Some parts | _ -> None))
+    let opens = Intrinsics.coreModule :: known.Opens @ (nodes |> List.choose (fun node -> match node.Expr with OpenDeclaration parts -> Some parts | _ -> None))
     let externals = visibleExternals ctx.ModulePath opens known.Functions
     let knownValues =
         externals

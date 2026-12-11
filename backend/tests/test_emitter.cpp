@@ -594,3 +594,9 @@ TEST(Emitter, ManifestSlicesAreDeclaredAsSlices) {
                 std::string::npos)
         << result.ir;
 }
+
+TEST(Emitter, SliceLengthReadsTheSecondField) {
+    auto ir = compile_ir("tests/fixtures/slice_length.fso");
+    EXPECT_TRUE(contains(ir, "define i64 @count({ ptr, i64 } %s)")) << ir;
+    EXPECT_TRUE(contains(ir, "%length = extractvalue { ptr, i64 } %s, 1")) << ir;
+}

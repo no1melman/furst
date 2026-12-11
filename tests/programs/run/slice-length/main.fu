@@ -1,0 +1,1 @@
+let main args = i32 (Slice.length b"hello")

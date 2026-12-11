@@ -243,8 +243,8 @@ let private nestedFunctions = new System.Threading.ThreadLocal<NestedFunction li
 let private enclosingFunction = new System.Threading.ThreadLocal<string>(fun () -> "")
 /// Type of each let binding, keyed by the binding's location (unique per binding)
 let private boundLets = new System.Threading.ThreadLocal<(SourceLocation * InferType) list>(fun () -> [])
-/// Type arguments of each call to a generic function, keyed by the call's location
-let private genericCalls = new System.Threading.ThreadLocal<(SourceLocation * InferType list) list>(fun () -> [])
+/// Each call to a generic function: its location, the function's signature and its type arguments
+let private genericCalls = new System.Threading.ThreadLocal<(SourceLocation * GenericSignature * InferType list) list>(fun () -> [])
 
 let resetVars () =
     nextVar.Value <- 0
@@ -254,7 +254,7 @@ let resetVars () =
     genericCalls.Value <- []
 
 /// Remove and return the type arguments of generic calls inferred since the last call
-let takeGenericCalls () : (SourceLocation * InferType list) list =
+let takeGenericCalls () : (SourceLocation * GenericSignature * InferType list) list =
     let found = genericCalls.Value
     genericCalls.Value <- []
     List.rev found
@@ -596,7 +596,10 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
                 // we know the function — build an expected type from the args and unify
                 let expectedType = TFun (argTypes, returnTypeVar)
                 let fnType', typeArgs = fnType |> applySubst argSubst |> instantiate
-                if not typeArgs.IsEmpty then genericCalls.Value <- (node.Location, typeArgs) :: genericCalls.Value
+                match fnType with
+                | TGeneric signature when not typeArgs.IsEmpty ->
+                    genericCalls.Value <- (node.Location, signature, typeArgs) :: genericCalls.Value
+                | _ -> ()
                 match unify fnType' expectedType with
                 | Result.Error err ->
                     match mismatchedArgument fnType' argTypes functionCall.Arguments with
@@ -848,3 +851,9 @@ and private toElement (inferType: InferType) : Result<TypeDefinitions, string> =
     match inferType with
     | TVar _ -> Error "nothing says what this slice holds; annotate it, e.g. `Slice<u8>`"
     | _ -> toTypeDefinition inferType
+
+/// A type argument of a call to `signature`, never guessed (ADR-0011.3p §3)
+and toTypeArgument (signature: GenericSignature) (inferType: InferType) : Result<TypeDefinitions, string> =
+    match signature.Parameters with
+    | Applied (UserDefined SliceType, _) :: _ -> toElement inferType
+    | _ -> toPointee inferType

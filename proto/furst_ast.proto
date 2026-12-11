@@ -97,6 +97,7 @@ message Expression {
     StructConstruct struct_construct = 12;
     FieldAccess field_access = 13;
     PointerOperation pointer_operation = 14;
+    SliceOperation slice_operation = 15;
   }
   TypeRef resolved_type = 10;
   SourceLocation location = 11;
@@ -149,6 +150,15 @@ message PointerOperation {
   Kind op = 1;
   TypeRef pointee = 2;
   repeated Expression arguments = 3;
+}
+
+// A `Furst.Slice` operation; arguments in source order
+message SliceOperation {
+  enum Kind {
+    LENGTH = 0;
+  }
+  Kind op = 1;
+  repeated Expression arguments = 2;
 }
 
 message StructFieldInit {

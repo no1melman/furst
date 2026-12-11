@@ -48,3 +48,28 @@ let ``A dependency's slice types come from its manifest`` () =
         let fn = functionNamed "f" defs
         Assert.Equal(([ "Slice<u8>" ], "Slice<u8>"), (fn.Parameters |> List.map (_.Type >> typeName), typeName fn.ReturnType))
     | Error e -> Assert.Fail e
+
+[<Theory>]
+[<InlineData("let f (s: Slice<u8>) = Slice.length s", "Slice<u8>", "i64")>]
+[<InlineData("let f (s: Slice<u8>) = Furst.Slice.length s", "Slice<u8>", "i64")>]
+[<InlineData("open Furst\n\nlet f (s: Slice<u8>) = Slice.length s", "Slice<u8>", "i64")>]
+[<InlineData("let f (s: Slice<i64>) = Slice.length s + 1L", "Slice<i64>", "i64")>]
+[<InlineData("let f (n: i64) = n + Slice.length b\"abc\"", "i64", "i64")>]
+let ``Slice.length is an i64 for any element type`` (source: string, parameter: string, returns: string) =
+    Assert.Equal(([ parameter ], returns), signatureOf "f" source)
+
+[<Fact>]
+let ``Slice.length calls carry their full name`` () =
+    match (compiled "let f (s: Slice<u8>) = Slice.length s" |> functionNamed "f").Body with
+    | [ { Expr = FunctionCallExpression call } ] -> Assert.Equal("Furst.Slice.length", call.FunctionName)
+    | other -> Assert.Fail $"unexpected body {other}"
+
+[<Fact>]
+let ``A module of the project's own beats the built-in one`` () =
+    let defs =
+        match compileSource [ "slice.fu", "mod Slice\n\nlet length (x: i32) = x\n"; "main.fu", "let f () = Slice.length 3\n\nlet main args = 0\n" ] with
+        | Ok defs -> defs
+        | Error e -> failwith $"expected it to compile: {e}"
+    match (functionNamed "f" defs).Body with
+    | [ { Expr = FunctionCallExpression call } ] -> Assert.Equal("Slice.length", call.FunctionName)
+    | other -> Assert.Fail $"unexpected body {other}"
