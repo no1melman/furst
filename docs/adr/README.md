@@ -65,3 +65,4 @@ Amendments and supersessions are listed in the index below next to the ADR they 
 | [ADR-0014.1p](ADR-0014.1p-no-underscores-wildcard.md) | ↳ No Underscores in Identifiers, `_` Is the Wildcard | Proposed | 2026-11-28 |
 | [ADR-0015](ADR-0015-comments.md) | Comments Are Single Isolated Lines | Proposed | 2026-12-09 |
 | [ADR-0015.1p](ADR-0015.1p-slash-slash-operator.md) | ↳ `//` After Code Is an Operator | Proposed | 2026-12-09 |
+| [ADR-0016](ADR-0016-core-module-and-sdk.md) | Core Module and SDK | Proposed | 2026-12-11 |

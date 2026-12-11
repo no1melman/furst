@@ -73,6 +73,7 @@ Not blocking Milestone 1; take up when the relevant epic starts. One topic per m
 - [ ] Proposed ADRs (0010–0015 and all `.Np` amendments) await review and collapse on acceptance
 
 ## Queued
+- [ ] Core module and SDK (ADR-0016, user 2026-12-11): built-ins declared in `lib Furst` in this repo, shipped with every compiler; the framework beside it in the SDK. Until then the compiler supplies built-ins under their final full names. Open: intrinsic declaration syntax, `[<Cleanup(Reason = "...")>]` behaviour, linking, one framework library or several
 - [ ] Epic 8 (rest): generics — after ADR-0010 review
 - [ ] Docs site on GitHub Pages (user, 2026-12-10), after the wrappers. First page: low-level I/O, i.e. the rules from `docs/discussions/step6-io-wrappers.md`, incl. why `open` takes pointer + length. Framework undecided, compare first: mdBook, Hugo, Eleventy, Astro, React-based ones (Docusaurus, Next.js). Repo is public, Pages is off, no CI yet
 
