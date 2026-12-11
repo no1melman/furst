@@ -522,13 +522,67 @@ static llvm::Value* emit_conversion(llvm::IRBuilder<>& builder, llvm::Module& mo
     return nullptr;
 }
 
+static llvm::Value* emit_slice_item_or(llvm::IRBuilder<>& builder, const StructRegistry& structs,
+                                       const ast::TypeRef& element_ref, llvm::Value* fallback,
+                                       llvm::Value* index, llvm::Value* slice,
+                                       const ast::SourceLocation& loc,
+                                       std::optional<CompileError>* err) {
+    auto* element = resolve_type(builder.getContext(), structs, element_ref);
+    if (element == nullptr || !element->isSized()) {
+        *err = UnsupportedExpression{
+            .context = "Slice.itemOr",
+            .detail = "element has no size",
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return nullptr;
+    }
+    auto mismatch = [&](std::string context, llvm::Type* expected, llvm::Value* actual) {
+        *err = TypeMismatch{
+            .context = std::move(context),
+            .expected = llvm_type_name(expected),
+            .actual = actual == nullptr ? "void" : llvm_type_name(actual->getType()),
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return nullptr;
+    };
+    if (fallback == nullptr || fallback->getType() != element) {
+        return mismatch("Slice.itemOr fallback", element, fallback);
+    }
+    if (index == nullptr || index->getType() != builder.getInt64Ty()) {
+        return mismatch("Slice.itemOr index", builder.getInt64Ty(), index);
+    }
+    auto& ctx = builder.getContext();
+    auto* fn = builder.GetInsertBlock()->getParent();
+    auto* length = builder.CreateExtractValue(slice, 1, "length");
+    auto* in_range = builder.CreateICmpULT(index, length, "inrange"); // unsigned: false when < 0
+    auto* from_bb = builder.GetInsertBlock();
+    auto* read_bb = llvm::BasicBlock::Create(ctx, "item.read", fn);
+    auto* done_bb = llvm::BasicBlock::Create(ctx, "item.done", fn);
+    builder.CreateCondBr(in_range, read_bb, done_bb);
+
+    builder.SetInsertPoint(read_bb);
+    auto* data = builder.CreateExtractValue(slice, 0, "ptr");
+    auto* address = builder.CreateInBoundsGEP(element, data, index, "item.addr");
+    auto* value = builder.CreateLoad(element, address, "element");
+    builder.CreateBr(done_bb);
+
+    builder.SetInsertPoint(done_bb);
+    auto* item = builder.CreatePHI(element, 2, "item");
+    item->addIncoming(value, read_bb);
+    item->addIncoming(fallback, from_bb);
+    return item;
+}
+
 static llvm::Value* emit_slice_operation(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                          NamedValues& names, const DebugCtx& dbg,
                                          const NameMap& name_map, const StructRegistry& structs,
                                          const ast::SliceOperation& operation,
                                          const ast::SourceLocation& loc,
                                          std::optional<CompileError>* err) {
-    if (operation.arguments.size() != 1) {
+    auto arity = operation.op == ast::SliceOperator::ItemOr ? 3U : 1U;
+    if (operation.arguments.size() != arity) {
         *err = UnsupportedExpression{
             .context = "slice operation",
             .detail = "wrong arguments",
@@ -537,11 +591,14 @@ static llvm::Value* emit_slice_operation(llvm::IRBuilder<>& builder, llvm::Modul
         };
         return nullptr;
     }
-    auto* slice =
-        emit_expression(builder, mod, names, dbg, name_map, structs, operation.arguments[0], err);
-    if (err->has_value()) {
-        return nullptr;
+    auto args = std::vector<llvm::Value*>{};
+    for (const auto& argument : operation.arguments) {
+        args.push_back(emit_expression(builder, mod, names, dbg, name_map, structs, argument, err));
+        if (err->has_value()) {
+            return nullptr;
+        }
     }
+    auto* slice = args.back();
     auto* slice_type = resolve_type(builder.getContext(), structs, ast::BuiltinKind::Slice);
     if (slice == nullptr || slice->getType() != slice_type) {
         *err = TypeMismatch{
@@ -559,6 +616,9 @@ static llvm::Value* emit_slice_operation(llvm::IRBuilder<>& builder, llvm::Modul
         return builder.CreateExtractValue(slice, 1, "length");
     case ast::SliceOperator::Pointer:
         return builder.CreateExtractValue(slice, 0, "ptr");
+    case ast::SliceOperator::ItemOr:
+        return emit_slice_item_or(builder, structs, operation.element, args[0], args[1], slice, loc,
+                                  err);
     }
     return nullptr;
 }

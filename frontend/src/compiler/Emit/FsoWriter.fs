@@ -109,6 +109,7 @@ let private mapSliceOperation (operation: Intrinsics.SliceOperation) =
     match operation with
     | Intrinsics.Length -> Furst.SliceOperation.Types.Kind.Length
     | Intrinsics.Pointer -> Furst.SliceOperation.Types.Kind.Pointer
+    | Intrinsics.ItemOr -> Furst.SliceOperation.Types.Kind.ItemOr
 
 let private mapPointerOperation (operation: Intrinsics.PointerOperation) =
     match operation with
@@ -208,9 +209,10 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         protoExpr.PointerOperation <- pointer
         protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
-    | FunctionCallExpression (SliceCall (operation, _) as call) ->
+    | FunctionCallExpression (SliceCall (operation, typeArgs) as call) ->
         let slice = Furst.SliceOperation()
         slice.Op <- mapSliceOperation operation
+        slice.Element <- mapType typeArgs.Head
         slice.Arguments.AddRange(call.Arguments |> List.map (mapExpr structs typeEnv))
         protoExpr.SliceOperation <- slice
         protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)

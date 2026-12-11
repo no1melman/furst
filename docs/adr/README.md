@@ -45,6 +45,7 @@ Amendments and supersessions are listed in the index below next to the ADR they 
 | [ADR-0007](ADR-0007-string-collection-types.md) | String and Collection Types | Proposed | 2026-03-24 |
 | [ADR-0007.1p](ADR-0007.1p-byte-string-literals.md) | ↳ Byte String Literals | Proposed | 2026-11-28 |
 | [ADR-0007.2p](ADR-0007.2p-collection-primitives-only.md) | ↳ Collection Primitives Only | Proposed | 2026-11-28 |
+| [ADR-0007.3p](ADR-0007.3p-element-access-falls-back.md) | ↳ Element Access Falls Back, Never Panics (also amends ADR-0011 §4) | Proposed | 2026-12-11 |
 | [ADR-0008](ADR-0008-module-system.md) | Module System (lib + mod) | Accepted | 2026-03-27 |
 | [ADR-0009](ADR-0009-monadic-ast-parsing.md) | Monadic AST Parsing | Accepted | 2026-03-28 |
 | [ADR-0010](ADR-0010-generics-and-traits.md) | Generics and Traits | Proposed | 2026-11-27 |

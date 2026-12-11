@@ -37,3 +37,12 @@ let ``A slice can't cross into C`` () =
 [<InlineData("let f s = Slice.length s", "nothing says what this slice holds; annotate it, e.g. `Slice<u8>`")>]
 let ``A misused Slice.length is a type error`` (source: string, message: string) =
     Assert.Contains(message, errorIn source)
+
+[<Theory>]
+[<InlineData("let f (s: Slice<u8>) = Slice.itemOr 0uy 0 s", "expected i64, got i32")>]
+[<InlineData("let f (s: Slice<u8>) = Slice.itemOr 0 0L s", "u8")>]
+[<InlineData("let f () = Slice.itemOr 0 0L 5", "got i32")>]
+[<InlineData("let f (s: Slice<u8>) : i32 = Slice.itemOr 0uy 0L s", "u8")>]
+[<InlineData("let f x s = Slice.itemOr x 0L s", "nothing says what this slice holds; annotate it, e.g. `Slice<u8>`")>]
+let ``A misused Slice.itemOr is a type error`` (source: string, message: string) =
+    Assert.Contains(message, errorIn source)

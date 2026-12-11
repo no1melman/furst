@@ -1,0 +1,1 @@
+let main args = i32 (Slice.itemOr 7uy 0L b"hello")

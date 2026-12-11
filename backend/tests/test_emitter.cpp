@@ -607,3 +607,13 @@ TEST(Emitter, UnsafePtrReadsTheFirstField) {
     EXPECT_TRUE(contains(ir, "%ptr = extractvalue { ptr, i64 } %s, 0")) << ir;
     EXPECT_TRUE(contains(ir, "load i8, ptr %ptr")) << ir;
 }
+
+TEST(Emitter, SliceItemOrReadsOnlyInRange) {
+    auto ir = compile_ir("tests/fixtures/slice_operations.fso");
+    EXPECT_TRUE(contains(ir, "define i8 @third({ ptr, i64 } %s)")) << ir;
+    EXPECT_TRUE(contains(ir, "%inrange = icmp ult i64 2, %length")) << ir;
+    EXPECT_TRUE(contains(ir, "br i1 %inrange, label %item.read, label %item.done")) << ir;
+    EXPECT_TRUE(contains(ir, "%item.addr = getelementptr inbounds i8, ptr %ptr, i64 2")) << ir;
+    EXPECT_TRUE(contains(ir, "%item = phi i8 [ %element, %item.read ], [ 0, %entry ]")) << ir;
+    EXPECT_FALSE(contains(ir, "furst_panic")) << ir;
+}

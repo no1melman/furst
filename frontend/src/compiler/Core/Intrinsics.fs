@@ -49,20 +49,24 @@ let pointerSignature (operation: PointerOperation) : GenericSignature =
 type SliceOperation =
   | Length
   | Pointer
+  | ItemOr
 
 /// `ptr` hands out a raw pointer, so it lives in `Furst.Unsafe` (ADR-0007.1p §3)
 let sliceOperations : (string list * SliceOperation) list =
   [ sliceModule @ [ "length" ], Length
-    unsafeModule @ [ "ptr" ], Pointer ]
+    unsafeModule @ [ "ptr" ], Pointer
+    sliceModule @ [ "itemOr" ], ItemOr ]
 
 let trySliceOperation (fullName: string) : SliceOperation option = tryOperation sliceOperations fullName
 
 let sliceSignature (operation: SliceOperation) : GenericSignature =
   let element = TypeParam "T"
-  let signature returnType = { TypeParams = [ "T" ]; Parameters = [ sliceOf element ]; ReturnType = returnType }
+  let slice = sliceOf element
+  let signature parameters returnType = { TypeParams = [ "T" ]; Parameters = parameters; ReturnType = returnType }
   match operation with
-  | Length -> signature I64
-  | Pointer -> signature (rawPtrTo element)
+  | Length -> signature [ slice ] I64
+  | Pointer -> signature [ slice ] (rawPtrTo element)
+  | ItemOr -> signature [ element; I64; slice ] element
 
 /// Whether the operation depends on the pointee's size or layout
 let needsLayout (operation: PointerOperation) =

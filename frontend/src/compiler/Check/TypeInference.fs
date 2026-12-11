@@ -854,6 +854,10 @@ and private toElement (inferType: InferType) : Result<TypeDefinitions, string> =
 
 /// A type argument of a call to `signature`, never guessed (ADR-0011.3p §3)
 and toTypeArgument (signature: GenericSignature) (inferType: InferType) : Result<TypeDefinitions, string> =
-    match signature.Parameters with
-    | Applied (UserDefined SliceType, _) :: _ -> toElement inferType
-    | _ -> toPointee inferType
+    let isSlice parameter =
+        match parameter with
+        | Applied (UserDefined SliceType, _) -> true
+        | _ -> false
+    match List.exists isSlice signature.Parameters with
+    | true -> toElement inferType
+    | false -> toPointee inferType

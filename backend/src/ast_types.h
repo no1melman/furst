@@ -58,7 +58,7 @@ enum class UnaryOperator { Negate, Not, BitwiseNot };
 
 enum class PointerOperator { Null, IsNull, Offset, Read, Write, Cast, SizeOf };
 
-enum class SliceOperator { Length, Pointer };
+enum class SliceOperator { Length, Pointer, ItemOr };
 
 // -- Source locations --
 
@@ -135,6 +135,7 @@ struct PointerOperation {
 
 struct SliceOperation {
     SliceOperator op = SliceOperator::Length;
+    TypeRef element = BuiltinKind::Void;
     std::vector<Expression> arguments;
 };
 

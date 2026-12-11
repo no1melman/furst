@@ -539,6 +539,8 @@ let count (s: Slice<u8>) = Furst.Slice.length s
 
 let first (s: Slice<u8>) = Furst.Unsafe.RawPtr.read (Furst.Unsafe.ptr s)
 
+let third (s: Slice<u8>) = Furst.Slice.itemOr 0uy 2L s
+
 let main args = i32 (count b"hello")
 """
     FsoWriter.writeFso (Path.Combine(fixtureDir, "slice_operations.fso")) "slice_operations.fu" Map.empty defs

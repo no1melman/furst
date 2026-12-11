@@ -207,6 +207,8 @@ static ast::SliceOperator map_slice_operator(::furst::SliceOperation_Kind kind) 
         return ast::SliceOperator::Length;
     case ::furst::SliceOperation_Kind_POINTER:
         return ast::SliceOperator::Pointer;
+    case ::furst::SliceOperation_Kind_ITEM_OR:
+        return ast::SliceOperator::ItemOr;
     default:
         std::cerr << "fatal: unknown slice operation: " << kind << "\n";
         std::abort();
@@ -256,6 +258,7 @@ static ast::PointerOperation map_pointer_operation(const ::furst::PointerOperati
 static ast::SliceOperation map_slice_operation(const ::furst::SliceOperation& proto) {
     return ast::SliceOperation{
         .op = map_slice_operator(proto.op()),
+        .element = map_type_ref(proto.element()),
         .arguments = map_body(proto.arguments()),
     };
 }
