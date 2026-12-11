@@ -252,7 +252,7 @@ Unresolved questions:
 - [ ] 12.7 `[<Align(Preserve)>]` required on any struct crossing the C boundary: `extern` params/returns and `RawPtr<S>` targets (compile error otherwise)
 - [x] 12.8 `unsafe: true` yaml flag gating `open Furst.Unsafe` and `extern` declarations (built now, not deferred)
 - [x] 12.9 Tests — call `write` to stdout, `getpid`, `malloc`/`free` round trip, panic exit code and message
-- [ ] 12.10 Byte string literals — `b"..."` (ASCII + `\n \r \t \\ \" \0 \xHH`), `Slice<u8>` over static data with hidden trailing NUL, `Unsafe.ptr`, `Slice.length`/bounds-checked access as intrinsics (ADR-0007.1p)
+- [x] 12.10 Byte string literals — `b"..."` (ASCII + `\n \r \t \\ \" \0 \xHH`), `Slice<u8>` over static data with hidden trailing NUL, `Unsafe.ptr`, `Slice.length`/bounds-checked access as intrinsics (ADR-0007.1p)
 
 ## Epic 13: First-Class Functions & Closures
 
