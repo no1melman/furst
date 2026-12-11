@@ -24,6 +24,10 @@ let [<Literal>] RawPtrType = "RawPtr"
 
 let rawPtrTo (pointee: TypeDefinitions) = Applied (UserDefined RawPtrType, [ pointee ])
 
+let [<Literal>] SliceType = "Slice"
+
+let sliceOf (element: TypeDefinitions) = Applied (UserDefined SliceType, [ element ])
+
 /// A signature whose type parameters each call fills in
 type GenericSignature =
   { TypeParams: string list

@@ -54,4 +54,6 @@ let returnTypeOf (signature: GenericSignature) (typeArgs: TypeDefinitions list) 
     | other -> other
   substitute signature.ReturnType
 
+let sliceOfUnit = "`unit` has no size, so `Slice<unit>` can't exist"
+
 let rawPtrToUnit = "`unit` has no size, so `RawPtr<unit>` can't exist; use `RawPtr<u8>` and `RawPtr.cast`"

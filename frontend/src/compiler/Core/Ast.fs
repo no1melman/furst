@@ -55,6 +55,7 @@ type LiteralValue =
   | StringLiteral of string
   | BoolLiteral of bool
   | CharLiteral of int
+  | BytesLiteral of byte[]
   | SizedIntLiteral of value: bigint * kind: TypeDefinitions
   | Float32Literal of float32
   | UnitLiteral

@@ -39,6 +39,7 @@ let rec printExpr (indent: int) (node: ExpressionNode) =
         | StringLiteral s -> printfn "%sStringLiteral \"%s\"" pad s
         | BoolLiteral b -> printfn "%sBoolLiteral %b" pad b
         | CharLiteral c -> printfn "%sCharLiteral U+%04X" pad c
+        | BytesLiteral bytes -> printfn $"{pad}BytesLiteral {Lexer.byteStringText bytes}"
         | SizedIntLiteral (value, kind) -> printfn "%sIntLiteral %O : %s" pad value (Types.typeName kind)
         | Float32Literal f -> printfn "%sFloatLiteral %g : float" pad f
         | UnitLiteral -> printfn "%sUnitLiteral" pad

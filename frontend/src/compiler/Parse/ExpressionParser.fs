@@ -46,7 +46,7 @@ let private ofResult (rest: TokenWithMetadata list) (state: ParseState) (result:
 
 let private isAtomStart (token: Tokens) =
     match token with
-    | NumberLiteral _ | BooleanLiteral _ | CharacterLiteral _
+    | NumberLiteral _ | BooleanLiteral _ | CharacterLiteral _ | ByteStringLiteral _
     | Name _ | QualifiedName _ | Parameter _ | OpenParen -> true
     | _ -> false
 
@@ -119,6 +119,7 @@ let rec pAtom : TParser<ExpressionNode> =
             | NumberLiteral number -> numberLiteral (tokenLocation t) t false number |> ofResult rest state
             | BooleanLiteral b -> leaf (LiteralExpression (BoolLiteral b))
             | CharacterLiteral c -> leaf (LiteralExpression (CharLiteral c))
+            | ByteStringLiteral bytes -> leaf (LiteralExpression (BytesLiteral bytes))
             | Name (Word n) ->
                 match rest with
                 | b :: _ when b.Token = OpenBrace -> pStructConstruct t n rest state

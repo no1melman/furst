@@ -87,6 +87,7 @@ let private literalType (lit: LiteralValue) : TypeDefinitions =
     | StringLiteral _ -> String
     | BoolLiteral _ -> Bool
     | CharLiteral _ -> Char
+    | BytesLiteral _ -> sliceOf U8
     | SizedIntLiteral (_, kind) -> kind
     | Float32Literal _ -> Float
     | UnitLiteral -> Unit
@@ -224,6 +225,7 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         | StringLiteral s -> protoLiteral.StringLiteral <- s
         | BoolLiteral b -> protoLiteral.BoolLiteral <- b
         | CharLiteral c -> protoLiteral.CharLiteral <- uint32 c
+        | BytesLiteral _ -> invalidOp "internal compiler error: the .fso format has no byte strings"
         | Float32Literal f -> protoLiteral.FloatLiteral <- float f
         | SizedIntLiteral (value, kind) when isSignedInteger kind -> protoLiteral.Int64Literal <- int64 value
         | SizedIntLiteral (value, _) -> protoLiteral.Uint64Literal <- uint64 value

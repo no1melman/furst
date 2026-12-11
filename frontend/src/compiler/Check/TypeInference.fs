@@ -511,6 +511,7 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
             | StringLiteral _ -> tString
             | BoolLiteral _ -> tBool
             | CharLiteral _ -> tChar
+            | BytesLiteral _ -> TApp (TCon SliceType, tU8)
             | Float32Literal _ -> tFloat
             | SizedIntLiteral (_, kind) -> fromTypeDefinition kind |> Option.defaultValue tI32
             | UnitLiteral -> tUnit
@@ -830,6 +831,7 @@ let rec toTypeDefinition (inferType: InferType) : Result<TypeDefinitions, string
     match inferType with
     | TCon name -> Ok (tryPrimitiveType name |> Option.defaultValue (UserDefined name))
     | TApp (TCon RawPtrType, pointee) -> toPointee pointee |> Result.map rawPtrTo
+    | TApp (TCon SliceType, element) -> toElement element |> Result.map sliceOf
     | TApp _ -> Error $"generic type {inferTypeName inferType} can't be compiled yet (needs monomorphisation, EPICS 8.8)"
     | TVar _ -> Ok I32  // unconstrained → default to i32 (no generics yet)
     | TFun ([], returnType) -> toTypeDefinition returnType
@@ -840,4 +842,9 @@ and toPointee (inferType: InferType) : Result<TypeDefinitions, string> =
     match inferType with
     | TVar _ -> Error "nothing says what this pointer points to; annotate it, e.g. `RawPtr<u8>`"
     | TCon "unit" -> Error Intrinsics.rawPtrToUnit
+    | _ -> toTypeDefinition inferType
+
+and private toElement (inferType: InferType) : Result<TypeDefinitions, string> =
+    match inferType with
+    | TVar _ -> Error "nothing says what this slice holds; annotate it, e.g. `Slice<u8>`"
     | _ -> toTypeDefinition inferType

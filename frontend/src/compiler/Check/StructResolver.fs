@@ -46,12 +46,14 @@ let rec private resolveType (scope: Scope) (typeDef: TypeDefinitions) : Result<T
     | UserDefined name ->
         match resolveStructName scope name with
         | Some fullName -> Ok (UserDefined fullName)
-        | None when name = RawPtrType -> Error $"`{RawPtrType}` needs a type argument, e.g. `RawPtr<u8>`"
+        | None when name = RawPtrType || name = SliceType -> Error $"`{name}` needs a type argument, e.g. `{name}<u8>`"
         | None -> Error $"unknown type '{name}'"
     | TypeParam name -> Error $"type parameter '{name}': generic functions and structs aren't supported yet (EPICS 8.3–8.7)"
     | Applied (UserDefined RawPtrType, [ Unit ]) -> Error Intrinsics.rawPtrToUnit
+    | Applied (UserDefined SliceType, [ Unit ]) -> Error Intrinsics.sliceOfUnit
     | Applied (UserDefined RawPtrType, [ pointee ]) -> resolveType scope pointee |> Result.map rawPtrTo
-    | Applied (UserDefined RawPtrType, _) -> Error $"`{RawPtrType}` takes one type argument"
+    | Applied (UserDefined SliceType, [ element ]) -> resolveType scope element |> Result.map sliceOf
+    | Applied (UserDefined (RawPtrType | SliceType as name), _) -> Error $"`{name}` takes one type argument"
     | Applied (head, args) ->
         resolveType scope head
         |> Result.bind (fun _ -> args |> List.map (resolveType scope) |> sequence)
@@ -209,8 +211,8 @@ let private declareStruct (scope: Scope) (structDef: StructDefinition) : Result<
     let duplicateField =
         structDef.Fields |> List.countBy fst |> List.tryFind (fun (_, count) -> count > 1)
     let fieldScope = { scope with Known = { FullName = fullName; Fields = [] } :: scope.Known }
-    if structDef.Name = RawPtrType then
-        Error $"'{RawPtrType}' is a built-in type"
+    if structDef.Name = RawPtrType || structDef.Name = SliceType then
+        Error $"'{structDef.Name}' is a built-in type"
     elif not structDef.TypeParams.IsEmpty then
         Error $"struct '{structDef.Name}': generic structs aren't supported yet (EPICS 8.7)"
     elif scope.Known |> List.exists (fun s -> s.FullName = fullName) then

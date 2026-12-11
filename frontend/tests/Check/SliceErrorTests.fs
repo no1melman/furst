@@ -1,0 +1,31 @@
+module Furst.Tests.Check.SliceErrorTests
+
+open Xunit
+open Furst.Tests.CompileHelper
+
+let private errorIn (source: string) =
+    match compileUnsafeSource [ "main.fu", $"{source}\n\nlet main args = 0\n" ] with
+    | Ok _ -> failwith "expected a compile error"
+    | Error e -> e
+
+[<Theory>]
+[<InlineData("let f (s: Slice) = 0", "`Slice` needs a type argument, e.g. `Slice<u8>`")>]
+[<InlineData("let f (s: Slice<u8, u8>) = 0", "`Slice` takes one type argument")>]
+[<InlineData("let f (s: Slice<unit>) = 0", "`unit` has no size, so `Slice<unit>` can't exist")>]
+[<InlineData("let f (s: Slice<Missing>) = 0", "unknown type 'Missing'")>]
+[<InlineData("let keep (s: Slice<_>) = 0", "nothing says what this slice holds; annotate it, e.g. `Slice<u8>`")>]
+[<InlineData("struct Slice {\n  x: i32\n}", "'Slice' is a built-in type")>]
+let ``A malformed slice type is an error`` (source: string, message: string) =
+    Assert.Contains(message, errorIn source)
+
+[<Theory>]
+[<InlineData("let f () = b\"a\" = b\"a\"", "needs a number, char or bool, got Slice<u8>")>]
+[<InlineData("let f () = b\"a\" + b\"b\"", "needs a numeric type, got Slice<u8>")>]
+[<InlineData("let f () : Slice<i32> = b\"a\"", "annotated as Slice<i32> but has type Slice<u8>")>]
+[<InlineData("let f (n: i32) = n\n\nlet g () = f b\"a\"", "Slice<u8>")>]
+let ``A byte string is not a number`` (source: string, message: string) =
+    Assert.Contains(message, errorIn source)
+
+[<Fact>]
+let ``A slice can't cross into C`` () =
+    Assert.Contains("'write': `Slice<u8>` can't cross into C", errorIn "extern write (s: Slice<u8>) : i32")

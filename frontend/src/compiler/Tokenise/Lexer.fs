@@ -379,6 +379,11 @@ let private escapeByte (value: byte) : string =
   | c when c >= ' ' && c <= '~' -> string c
   | _ -> $"\\x%02X{value}"
 
+/// `b"..."` source text for the bytes, for printing tokens and the AST
+let byteStringText (bytes: byte[]) =
+  let text = bytes |> Array.map escapeByte |> String.concat ""
+  $"b\"{text}\""
+
 let rec printRow (row: Row) : unit =
   let sb = StringBuilder()
   let append (s: string) = sb.Append(s) |> ignore
@@ -436,7 +441,7 @@ let rec printRow (row: Row) : unit =
        | NumberLiteral (FloatValue (f, kind)) -> sprintf "%g%s " f (typeName kind) |> append
        | BooleanLiteral b -> sprintf "%b " b |> append
        | CharacterLiteral c -> sprintf "'%s' " (System.Char.ConvertFromUtf32 c) |> append
-       | ByteStringLiteral bytes -> sprintf "b\"%s\" " (bytes |> Array.map escapeByte |> String.concat "") |> append
+       | ByteStringLiteral bytes -> $"{byteStringText bytes} " |> append
        | CSymbol symbol -> sprintf "\"%s\" " symbol |> append
        | OperatorName n -> sprintf "%s " n |> append
        | OperatorUse n -> sprintf "%s " n |> append
