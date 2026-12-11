@@ -73,7 +73,7 @@ let run (files: string list) (projectName: string) (targetTriple: string option)
                     let typeToString (t: Types.TypeDefinitions) =
                         match t with
                         | Types.Inferred | Types.UserDefined _ -> "i32"
-                        | Types.Applied (Types.UserDefined Types.RawPtrType, _) -> Types.typeName t
+                        | Types.Applied (Types.UserDefined (Types.RawPtrType | Types.SliceType), _) -> Types.typeName t
                         | Types.TypeParam _ | Types.Applied _ ->
                             invalidOp $"internal compiler error: generic type '{Types.typeName t}' in a library manifest (EPICS 8.10)"
                         | primitive -> Types.typeName primitive

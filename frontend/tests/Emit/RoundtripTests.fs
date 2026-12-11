@@ -308,3 +308,10 @@ let ``Roundtrip extern keeps its C symbol and types`` () =
     Assert.Equal<Furst.BuiltinType.Types.Kind list>(
         [ Furst.BuiltinType.Types.Kind.I32; Furst.BuiltinType.Types.Kind.U64 ],
         ext.Parameters |> Seq.map _.Type.Builtin.Kind |> Seq.toList)
+
+[<Fact>]
+let ``Roundtrip keeps a byte string's bytes and slice type`` () =
+    let m = roundtrip "let greeting () = b\"hi\\n\"\n"
+    let literal = m.Definitions.[0].Function.Body.[0]
+    Assert.Equal<byte[]>([| 104uy; 105uy; 10uy |], literal.Literal.BytesLiteral.ToByteArray())
+    Assert.Equal(Furst.BuiltinType.Types.Kind.Slice, literal.ResolvedType.Builtin.Kind)

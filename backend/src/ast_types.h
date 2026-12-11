@@ -25,7 +25,8 @@ enum class BuiltinKind {
     U32,
     U64,
     Char,
-    RawPtr // the pointee type is on each PointerOperation
+    RawPtr, // the pointee type is on each PointerOperation
+    Slice   // every slice is { pointer, i64 length }, whatever it holds
 };
 
 using TypeRef = std::variant<BuiltinKind, std::string>;
@@ -68,8 +69,10 @@ struct SourceLocation {
 
 // -- Literals --
 
-// int64_t holds i8/i16/i64, uint64_t holds u8..u64; the width comes from resolved_type
-using LiteralValue = std::variant<int32_t, double, std::string, bool, int64_t, uint64_t, char32_t>;
+// int64_t holds i8/i16/i64, uint64_t holds u8..u64; the width comes from resolved_type.
+// The byte vector is a `Slice<u8>`.
+using LiteralValue = std::variant<int32_t, double, std::string, bool, int64_t, uint64_t, char32_t,
+                                  std::vector<uint8_t>>;
 
 // -- Expressions --
 

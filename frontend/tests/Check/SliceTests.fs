@@ -39,3 +39,12 @@ let ``Slice types are written like RawPtr`` (source: string, parameter: string, 
 [<Fact>]
 let ``A byte string can be passed to a function taking a slice`` () =
     Assert.Equal(([ "unit" ], "i32"), signatureOf "g" "let f (s: Slice<u8>) = 0\n\nlet g () = f b\"x\"")
+
+[<Fact>]
+let ``A dependency's slice types come from its manifest`` () =
+    let source = "let f s = Dep.Text.trim s\n\nlet main args = 0\n"
+    match compileWithManifest [| "Dep.Text.trim 1 Slice<u8> Slice<u8>" |] [ "main.fu", source ] with
+    | Ok defs ->
+        let fn = functionNamed "f" defs
+        Assert.Equal(([ "Slice<u8>" ], "Slice<u8>"), (fn.Parameters |> List.map (_.Type >> typeName), typeName fn.ReturnType))
+    | Error e -> Assert.Fail e

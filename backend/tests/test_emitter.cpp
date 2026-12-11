@@ -563,3 +563,34 @@ TEST(Emitter, ManifestPointersAreDeclaredAsPointers) {
     EXPECT_TRUE(result.ir.find("declare ptr @Dep__Cell__get(i64, ptr)") != std::string::npos)
         << result.ir;
 }
+
+// -- Byte strings (ADR-0007.1p) --
+
+TEST(Emitter, ByteStringIsAReadOnlyGlobalWithAHiddenNul) {
+    auto ir = compile_ir("tests/fixtures/byte_string.fso");
+    EXPECT_TRUE(contains(ir, R"(private unnamed_addr constant [4 x i8] c"hi\0A\00")")) << ir;
+    EXPECT_TRUE(contains(ir, R"(private unnamed_addr constant [1 x i8] zeroinitializer)")) << ir;
+}
+
+TEST(Emitter, ByteStringIsAPointerAndLength) {
+    auto ir = compile_ir("tests/fixtures/byte_string.fso");
+    EXPECT_TRUE(contains(ir, "define { ptr, i64 } @greeting()")) << ir;
+    EXPECT_TRUE(contains(ir, "ret { ptr, i64 } { ptr @bytes, i64 3 }")) << ir;
+    EXPECT_TRUE(contains(ir, "i64 0 }")) << ir;
+    EXPECT_TRUE(contains(ir, "define { ptr, i64 } @pass({ ptr, i64 } %s)")) << ir;
+}
+
+TEST(Emitter, ManifestSlicesAreDeclaredAsSlices) {
+    char path[] = "/tmp/furst_manifest_XXXXXX";
+    int fd = mkstemp(path);
+    close(fd);
+    std::ofstream(path) << "Dep.Text.trim 1 Slice<u8> Slice<u8>\n";
+    auto result = furst::compile(
+        "tests/fixtures/simple_add.fso",
+        {.output_path = {}, .target_triple = {}, .link_libs = {}, .manifests = {path}});
+    unlink(path);
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("declare { ptr, i64 } @Dep__Text__trim({ ptr, i64 })") !=
+                std::string::npos)
+        << result.ir;
+}

@@ -226,6 +226,7 @@ module.exports = grammar({
       $.integer,
       $.float,
       $.char,
+      $.byte_string,
       $.boolean,
       $.unit,
     ),
@@ -267,6 +268,8 @@ module.exports = grammar({
     float: _ => token(/[0-9][0-9_]*(\.[0-9][0-9_]*([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)[fF]?/),
 
     char: _ => token(seq("'", choice(/[^'\\\n]/, /\\[ntr0\\'"]/, /\\u\{[0-9a-fA-F]+\}/), "'")),
+
+    byte_string: _ => token(seq('b"', repeat(choice(/[\x00-\x09\x0B\x0C\x0E-\x21\x23-\x5B\x5D-\x7F]/, /\\[nrt0\\"]/, /\\x[0-9a-fA-F]{2}/)), '"')),
 
     boolean: _ => choice('true', 'false'),
 

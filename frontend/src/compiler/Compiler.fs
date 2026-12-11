@@ -145,11 +145,16 @@ let loadManifest (path: string) (table: SymbolTable.SymbolTable) : Result<Symbol
 
 /// Typed signatures from a .fsi manifest: "qualified.path paramCount returnType paramTypes..."
 let manifestExternals (path: string) : Pipeline.External list =
+    let (|AppliedTo|_|) (head: string) (name: string) =
+        let prefix = $"{head}<"
+        match name.StartsWith prefix && name.EndsWith '>' with
+        | true -> Some name[prefix.Length .. name.Length - 2]
+        | false -> None
     let rec manifestType (name: string) =
-        let pointer = $"{RawPtrType}<"
-        match name.StartsWith pointer && name.EndsWith '>' with
-        | true -> rawPtrTo (manifestType name[pointer.Length .. name.Length - 2])
-        | false -> tryPrimitiveType name |> Option.defaultValue (UserDefined name)
+        match name with
+        | AppliedTo RawPtrType pointee -> rawPtrTo (manifestType pointee)
+        | AppliedTo SliceType element -> sliceOf (manifestType element)
+        | _ -> tryPrimitiveType name |> Option.defaultValue (UserDefined name)
     let inferType name = manifestType name |> TypeInference.fromTypeDefinition
     match File.Exists path with
     | false -> []

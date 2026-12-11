@@ -101,6 +101,7 @@
 (float) @number.float
 
 (char) @character
+(byte_string) @string
 
 (boolean) @boolean
 

@@ -30,6 +30,7 @@ let private builtinKind (typeDef: TypeDefinitions) : Furst.BuiltinType.Types.Kin
     | Char -> Furst.BuiltinType.Types.Kind.Char
     | Unit -> Furst.BuiltinType.Types.Kind.Void
     | Applied (UserDefined RawPtrType, _) -> Furst.BuiltinType.Types.Kind.RawPtr
+    | Applied (UserDefined SliceType, _) -> Furst.BuiltinType.Types.Kind.Slice
     | Inferred | UserDefined _ -> Furst.BuiltinType.Types.Kind.I32
     | TypeParam _ | Applied _ -> invalidOp $"internal compiler error: generic type '{typeName typeDef}' reached the .fso writer"
 
@@ -225,7 +226,7 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         | StringLiteral s -> protoLiteral.StringLiteral <- s
         | BoolLiteral b -> protoLiteral.BoolLiteral <- b
         | CharLiteral c -> protoLiteral.CharLiteral <- uint32 c
-        | BytesLiteral _ -> invalidOp "internal compiler error: the .fso format has no byte strings"
+        | BytesLiteral bytes -> protoLiteral.BytesLiteral <- Google.Protobuf.ByteString.CopyFrom bytes
         | Float32Literal f -> protoLiteral.FloatLiteral <- float f
         | SizedIntLiteral (value, kind) when isSignedInteger kind -> protoLiteral.Int64Literal <- int64 value
         | SizedIntLiteral (value, _) -> protoLiteral.Uint64Literal <- uint64 value

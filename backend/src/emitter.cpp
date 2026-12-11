@@ -111,6 +111,9 @@ static llvm::Type* resolve_type(llvm::LLVMContext& ctx, const StructRegistry& st
         case ast::BuiltinKind::String:
         case ast::BuiltinKind::RawPtr:
             return llvm::PointerType::getUnqual(ctx);
+        case ast::BuiltinKind::Slice:
+            return llvm::StructType::get(
+                ctx, {llvm::PointerType::getUnqual(ctx), llvm::Type::getInt64Ty(ctx)});
         }
     }
     auto it = structs.find(std::get<std::string>(type_ref));
@@ -176,6 +179,13 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
                                     const NameMap& name_map, const StructRegistry& structs,
                                     const ast::Expression& expr, std::optional<CompileError>* err);
 
+// CreateGlobalString adds the hidden NUL of ADR-0007.1p §3; the length leaves it out
+static llvm::Value* emit_bytes(llvm::IRBuilder<>& builder, const std::vector<uint8_t>& bytes) {
+    auto text = llvm::StringRef(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    auto* data = builder.CreateGlobalString(text, "bytes");
+    return llvm::ConstantStruct::getAnon({data, builder.getInt64(bytes.size())});
+}
+
 static llvm::Value* emit_literal(llvm::IRBuilder<>& builder, const StructRegistry& structs,
                                  const ast::LiteralValue& lit, const ast::TypeRef& resolved_type) {
     auto* type = resolve_type(builder.getContext(), structs, resolved_type);
@@ -184,6 +194,8 @@ static llvm::Value* emit_literal(llvm::IRBuilder<>& builder, const StructRegistr
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, std::string>) {
                 return nullptr;
+            } else if constexpr (std::is_same_v<T, std::vector<uint8_t>>) {
+                return emit_bytes(builder, value);
             } else if constexpr (std::is_same_v<T, bool>) {
                 return builder.getInt1(value);
             } else if constexpr (std::is_same_v<T, char32_t>) {
@@ -1055,6 +1067,9 @@ static llvm::Type* type_from_string(llvm::LLVMContext& ctx, const std::string& s
     if (s.starts_with("RawPtr<")) {
         return resolve_type(ctx, StructRegistry{}, ast::BuiltinKind::RawPtr);
     }
+    if (s.starts_with("Slice<")) {
+        return resolve_type(ctx, StructRegistry{}, ast::BuiltinKind::Slice);
+    }
     auto it = kinds.find(s);
     return resolve_type(ctx, StructRegistry{},
                         it != kinds.end() ? it->second : ast::BuiltinKind::I32);
@@ -1285,6 +1300,18 @@ static llvm::DIType* debug_type(llvm::DIBuilder& dib, const ast::TypeRef& type_r
         return dib.createBasicType("double", 64, llvm::dwarf::DW_ATE_float);
     case ast::BuiltinKind::RawPtr:
         return dib.createPointerType(nullptr, 64);
+    case ast::BuiltinKind::Slice: {
+        auto* pointer = dib.createPointerType(nullptr, 64);
+        auto* length = dib.createBasicType("i64", 64, llvm::dwarf::DW_ATE_signed);
+        auto fields = std::vector<llvm::Metadata*>{
+            dib.createMemberType(nullptr, "ptr", nullptr, 0, 64, 64, 0, llvm::DINode::FlagZero,
+                                 pointer),
+            dib.createMemberType(nullptr, "length", nullptr, 0, 64, 64, 64, llvm::DINode::FlagZero,
+                                 length),
+        };
+        return dib.createStructType(nullptr, "Slice", nullptr, 0, 128, 64, llvm::DINode::FlagZero,
+                                    nullptr, dib.getOrCreateArray(fields));
+    }
     case ast::BuiltinKind::Void:
         return nullptr;
     default:

@@ -24,87 +24,88 @@ namespace Furst {
     static FurstAstReflection() {
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
-            "Cg9mdXJzdF9hc3QucHJvdG8SBWZ1cnN0ItEBCgtCdWlsdGluVHlwZRIlCgRr",
-            "aW5kGAEgASgOMhcuZnVyc3QuQnVpbHRpblR5cGUuS2luZCKaAQoES2luZBIH",
+            "Cg9mdXJzdF9hc3QucHJvdG8SBWZ1cnN0ItwBCgtCdWlsdGluVHlwZRIlCgRr",
+            "aW5kGAEgASgOMhcuZnVyc3QuQnVpbHRpblR5cGUuS2luZCKlAQoES2luZBIH",
             "CgNJMzIQABIHCgNJNjQQARIJCgVGTE9BVBACEgoKBkRPVUJMRRADEgoKBlNU",
             "UklORxAEEggKBFZPSUQQBRIICgRCT09MEAYSBgoCSTgQBxIHCgNJMTYQCBIG",
             "CgJVOBAJEgcKA1UxNhAKEgcKA1UzMhALEgcKA1U2NBAMEggKBENIQVIQDRIL",
-            "CgdSQVdfUFRSEA4iUAoHVHlwZVJlZhIlCgdidWlsdGluGAEgASgLMhIuZnVy",
-            "c3QuQnVpbHRpblR5cGVIABIWCgx1c2VyX2RlZmluZWQYAiABKAlIAEIGCgRr",
-            "aW5kIloKDlNvdXJjZUxvY2F0aW9uEhIKCnN0YXJ0X2xpbmUYASABKAMSEQoJ",
-            "c3RhcnRfY29sGAIgASgDEhAKCGVuZF9saW5lGAMgASgDEg8KB2VuZF9jb2wY",
-            "BCABKAMiwwEKDExpdGVyYWxWYWx1ZRIVCgtpbnRfbGl0ZXJhbBgBIAEoBUgA",
-            "EhcKDWZsb2F0X2xpdGVyYWwYAiABKAFIABIYCg5zdHJpbmdfbGl0ZXJhbBgD",
-            "IAEoCUgAEhYKDGJvb2xfbGl0ZXJhbBgEIAEoCEgAEhcKDWludDY0X2xpdGVy",
-            "YWwYBSABKANIABIYCg51aW50NjRfbGl0ZXJhbBgGIAEoBEgAEhYKDGNoYXJf",
-            "bGl0ZXJhbBgHIAEoDUgAQgYKBGtpbmQizQQKCkV4cHJlc3Npb24SKAoLbGV0",
-            "X2JpbmRpbmcYASABKAsyES5mdXJzdC5MZXRCaW5kaW5nSAASLAoNZnVuY3Rp",
-            "b25fY2FsbBgCIAEoCzITLmZ1cnN0LkZ1bmN0aW9uQ2FsbEgAEiUKCW9wZXJh",
-            "dGlvbhgDIAEoCzIQLmZ1cnN0Lk9wZXJhdGlvbkgAEhQKCmlkZW50aWZpZXIY",
-            "BCABKAlIABImCgdsaXRlcmFsGAUgASgLMhMuZnVyc3QuTGl0ZXJhbFZhbHVl",
-            "SAASJgoFdW5hcnkYBiABKAsyFS5mdXJzdC5VbmFyeU9wZXJhdGlvbkgAEicK",
-            "CmNvbnZlcnNpb24YByABKAsyES5mdXJzdC5Db252ZXJzaW9uSAASJgoHaWZf",
-            "ZXhwchgIIAEoCzITLmZ1cnN0LklmRXhwcmVzc2lvbkgAEhsKBHVuaXQYCSAB",
-            "KAsyCy5mdXJzdC5Vbml0SAASMgoQc3RydWN0X2NvbnN0cnVjdBgMIAEoCzIW",
-            "LmZ1cnN0LlN0cnVjdENvbnN0cnVjdEgAEioKDGZpZWxkX2FjY2VzcxgNIAEo",
-            "CzISLmZ1cnN0LkZpZWxkQWNjZXNzSAASNAoRcG9pbnRlcl9vcGVyYXRpb24Y",
-            "DiABKAsyFy5mdXJzdC5Qb2ludGVyT3BlcmF0aW9uSAASJQoNcmVzb2x2ZWRf",
-            "dHlwZRgKIAEoCzIOLmZ1cnN0LlR5cGVSZWYSJwoIbG9jYXRpb24YCyABKAsy",
-            "FS5mdXJzdC5Tb3VyY2VMb2NhdGlvbkIGCgRraW5kIloKCkxldEJpbmRpbmcS",
-            "DAoEbmFtZRgBIAEoCRIcCgR0eXBlGAIgASgLMg4uZnVyc3QuVHlwZVJlZhIg",
-            "CgV2YWx1ZRgDIAEoCzIRLmZ1cnN0LkV4cHJlc3Npb24iQgoMRnVuY3Rpb25D",
-            "YWxsEgwKBG5hbWUYASABKAkSJAoJYXJndW1lbnRzGAIgAygLMhEuZnVyc3Qu",
-            "RXhwcmVzc2lvbiJrCglPcGVyYXRpb24SHwoEbGVmdBgBIAEoCzIRLmZ1cnN0",
-            "LkV4cHJlc3Npb24SGwoCb3AYAiABKA4yDy5mdXJzdC5PcGVyYXRvchIgCgVy",
-            "aWdodBgDIAEoCzIRLmZ1cnN0LkV4cHJlc3Npb24iigEKDlVuYXJ5T3BlcmF0",
-            "aW9uEiYKAm9wGAEgASgOMhouZnVyc3QuVW5hcnlPcGVyYXRpb24uS2luZBIi",
-            "CgdvcGVyYW5kGAIgASgLMhEuZnVyc3QuRXhwcmVzc2lvbiIsCgRLaW5kEgoK",
-            "Bk5FR0FURRAAEgcKA05PVBABEg8KC0JJVFdJU0VfTk9UEAIiUAoKQ29udmVy",
-            "c2lvbhIeCgZ0YXJnZXQYASABKAsyDi5mdXJzdC5UeXBlUmVmEiIKB29wZXJh",
-            "bmQYAiABKAsyES5mdXJzdC5FeHByZXNzaW9uIuIBChBQb2ludGVyT3BlcmF0",
-            "aW9uEigKAm9wGAEgASgOMhwuZnVyc3QuUG9pbnRlck9wZXJhdGlvbi5LaW5k",
-            "Eh8KB3BvaW50ZWUYAiABKAsyDi5mdXJzdC5UeXBlUmVmEiQKCWFyZ3VtZW50",
-            "cxgDIAMoCzIRLmZ1cnN0LkV4cHJlc3Npb24iXQoES2luZBIQCgxOVUxMX1BP",
-            "SU5URVIQABILCgdJU19OVUxMEAESCgoGT0ZGU0VUEAISCAoEUkVBRBADEgkK",
-            "BVdSSVRFEAQSCAoEQ0FTVBAFEgsKB1NJWkVfT0YQBiJBCg9TdHJ1Y3RGaWVs",
-            "ZEluaXQSDAoEbmFtZRgBIAEoCRIgCgV2YWx1ZRgCIAEoCzIRLmZ1cnN0LkV4",
-            "cHJlc3Npb24iTgoPU3RydWN0Q29uc3RydWN0EhMKC3N0cnVjdF9uYW1lGAEg",
-            "ASgJEiYKBmZpZWxkcxgCIAMoCzIWLmZ1cnN0LlN0cnVjdEZpZWxkSW5pdCKA",
-            "AQoMSWZFeHByZXNzaW9uEiQKCWNvbmRpdGlvbhgBIAEoCzIRLmZ1cnN0LkV4",
-            "cHJlc3Npb24SJAoJdGhlbl9ib2R5GAIgAygLMhEuZnVyc3QuRXhwcmVzc2lv",
-            "bhIkCgllbHNlX2JvZHkYAyADKAsyES5mdXJzdC5FeHByZXNzaW9uIgYKBFVu",
-            "aXQiRAoLRmllbGRBY2Nlc3MSIQoGdGFyZ2V0GAEgASgLMhEuZnVyc3QuRXhw",
-            "cmVzc2lvbhISCgpmaWVsZF9uYW1lGAIgASgJIjcKCVBhcmFtZXRlchIMCgRu",
-            "YW1lGAEgASgJEhwKBHR5cGUYAiABKAsyDi5mdXJzdC5UeXBlUmVmItkBCgtG",
-            "dW5jdGlvbkRlZhIMCgRuYW1lGAEgASgJEiMKC3JldHVybl90eXBlGAIgASgL",
-            "Mg4uZnVyc3QuVHlwZVJlZhIkCgpwYXJhbWV0ZXJzGAMgAygLMhAuZnVyc3Qu",
-            "UGFyYW1ldGVyEh8KBGJvZHkYBCADKAsyES5mdXJzdC5FeHByZXNzaW9uEicK",
+            "CgdSQVdfUFRSEA4SCQoFU0xJQ0UQDyJQCgdUeXBlUmVmEiUKB2J1aWx0aW4Y",
+            "ASABKAsyEi5mdXJzdC5CdWlsdGluVHlwZUgAEhYKDHVzZXJfZGVmaW5lZBgC",
+            "IAEoCUgAQgYKBGtpbmQiWgoOU291cmNlTG9jYXRpb24SEgoKc3RhcnRfbGlu",
+            "ZRgBIAEoAxIRCglzdGFydF9jb2wYAiABKAMSEAoIZW5kX2xpbmUYAyABKAMS",
+            "DwoHZW5kX2NvbBgEIAEoAyLcAQoMTGl0ZXJhbFZhbHVlEhUKC2ludF9saXRl",
+            "cmFsGAEgASgFSAASFwoNZmxvYXRfbGl0ZXJhbBgCIAEoAUgAEhgKDnN0cmlu",
+            "Z19saXRlcmFsGAMgASgJSAASFgoMYm9vbF9saXRlcmFsGAQgASgISAASFwoN",
+            "aW50NjRfbGl0ZXJhbBgFIAEoA0gAEhgKDnVpbnQ2NF9saXRlcmFsGAYgASgE",
+            "SAASFgoMY2hhcl9saXRlcmFsGAcgASgNSAASFwoNYnl0ZXNfbGl0ZXJhbBgI",
+            "IAEoDEgAQgYKBGtpbmQizQQKCkV4cHJlc3Npb24SKAoLbGV0X2JpbmRpbmcY",
+            "ASABKAsyES5mdXJzdC5MZXRCaW5kaW5nSAASLAoNZnVuY3Rpb25fY2FsbBgC",
+            "IAEoCzITLmZ1cnN0LkZ1bmN0aW9uQ2FsbEgAEiUKCW9wZXJhdGlvbhgDIAEo",
+            "CzIQLmZ1cnN0Lk9wZXJhdGlvbkgAEhQKCmlkZW50aWZpZXIYBCABKAlIABIm",
+            "CgdsaXRlcmFsGAUgASgLMhMuZnVyc3QuTGl0ZXJhbFZhbHVlSAASJgoFdW5h",
+            "cnkYBiABKAsyFS5mdXJzdC5VbmFyeU9wZXJhdGlvbkgAEicKCmNvbnZlcnNp",
+            "b24YByABKAsyES5mdXJzdC5Db252ZXJzaW9uSAASJgoHaWZfZXhwchgIIAEo",
+            "CzITLmZ1cnN0LklmRXhwcmVzc2lvbkgAEhsKBHVuaXQYCSABKAsyCy5mdXJz",
+            "dC5Vbml0SAASMgoQc3RydWN0X2NvbnN0cnVjdBgMIAEoCzIWLmZ1cnN0LlN0",
+            "cnVjdENvbnN0cnVjdEgAEioKDGZpZWxkX2FjY2VzcxgNIAEoCzISLmZ1cnN0",
+            "LkZpZWxkQWNjZXNzSAASNAoRcG9pbnRlcl9vcGVyYXRpb24YDiABKAsyFy5m",
+            "dXJzdC5Qb2ludGVyT3BlcmF0aW9uSAASJQoNcmVzb2x2ZWRfdHlwZRgKIAEo",
+            "CzIOLmZ1cnN0LlR5cGVSZWYSJwoIbG9jYXRpb24YCyABKAsyFS5mdXJzdC5T",
+            "b3VyY2VMb2NhdGlvbkIGCgRraW5kIloKCkxldEJpbmRpbmcSDAoEbmFtZRgB",
+            "IAEoCRIcCgR0eXBlGAIgASgLMg4uZnVyc3QuVHlwZVJlZhIgCgV2YWx1ZRgD",
+            "IAEoCzIRLmZ1cnN0LkV4cHJlc3Npb24iQgoMRnVuY3Rpb25DYWxsEgwKBG5h",
+            "bWUYASABKAkSJAoJYXJndW1lbnRzGAIgAygLMhEuZnVyc3QuRXhwcmVzc2lv",
+            "biJrCglPcGVyYXRpb24SHwoEbGVmdBgBIAEoCzIRLmZ1cnN0LkV4cHJlc3Np",
+            "b24SGwoCb3AYAiABKA4yDy5mdXJzdC5PcGVyYXRvchIgCgVyaWdodBgDIAEo",
+            "CzIRLmZ1cnN0LkV4cHJlc3Npb24iigEKDlVuYXJ5T3BlcmF0aW9uEiYKAm9w",
+            "GAEgASgOMhouZnVyc3QuVW5hcnlPcGVyYXRpb24uS2luZBIiCgdvcGVyYW5k",
+            "GAIgASgLMhEuZnVyc3QuRXhwcmVzc2lvbiIsCgRLaW5kEgoKBk5FR0FURRAA",
+            "EgcKA05PVBABEg8KC0JJVFdJU0VfTk9UEAIiUAoKQ29udmVyc2lvbhIeCgZ0",
+            "YXJnZXQYASABKAsyDi5mdXJzdC5UeXBlUmVmEiIKB29wZXJhbmQYAiABKAsy",
+            "ES5mdXJzdC5FeHByZXNzaW9uIuIBChBQb2ludGVyT3BlcmF0aW9uEigKAm9w",
+            "GAEgASgOMhwuZnVyc3QuUG9pbnRlck9wZXJhdGlvbi5LaW5kEh8KB3BvaW50",
+            "ZWUYAiABKAsyDi5mdXJzdC5UeXBlUmVmEiQKCWFyZ3VtZW50cxgDIAMoCzIR",
+            "LmZ1cnN0LkV4cHJlc3Npb24iXQoES2luZBIQCgxOVUxMX1BPSU5URVIQABIL",
+            "CgdJU19OVUxMEAESCgoGT0ZGU0VUEAISCAoEUkVBRBADEgkKBVdSSVRFEAQS",
+            "CAoEQ0FTVBAFEgsKB1NJWkVfT0YQBiJBCg9TdHJ1Y3RGaWVsZEluaXQSDAoE",
+            "bmFtZRgBIAEoCRIgCgV2YWx1ZRgCIAEoCzIRLmZ1cnN0LkV4cHJlc3Npb24i",
+            "TgoPU3RydWN0Q29uc3RydWN0EhMKC3N0cnVjdF9uYW1lGAEgASgJEiYKBmZp",
+            "ZWxkcxgCIAMoCzIWLmZ1cnN0LlN0cnVjdEZpZWxkSW5pdCKAAQoMSWZFeHBy",
+            "ZXNzaW9uEiQKCWNvbmRpdGlvbhgBIAEoCzIRLmZ1cnN0LkV4cHJlc3Npb24S",
+            "JAoJdGhlbl9ib2R5GAIgAygLMhEuZnVyc3QuRXhwcmVzc2lvbhIkCgllbHNl",
+            "X2JvZHkYAyADKAsyES5mdXJzdC5FeHByZXNzaW9uIgYKBFVuaXQiRAoLRmll",
+            "bGRBY2Nlc3MSIQoGdGFyZ2V0GAEgASgLMhEuZnVyc3QuRXhwcmVzc2lvbhIS",
+            "CgpmaWVsZF9uYW1lGAIgASgJIjcKCVBhcmFtZXRlchIMCgRuYW1lGAEgASgJ",
+            "EhwKBHR5cGUYAiABKAsyDi5mdXJzdC5UeXBlUmVmItkBCgtGdW5jdGlvbkRl",
+            "ZhIMCgRuYW1lGAEgASgJEiMKC3JldHVybl90eXBlGAIgASgLMg4uZnVyc3Qu",
+            "VHlwZVJlZhIkCgpwYXJhbWV0ZXJzGAMgAygLMhAuZnVyc3QuUGFyYW1ldGVy",
+            "Eh8KBGJvZHkYBCADKAsyES5mdXJzdC5FeHByZXNzaW9uEicKCGxvY2F0aW9u",
+            "GAUgASgLMhUuZnVyc3QuU291cmNlTG9jYXRpb24SEwoLbW9kdWxlX3BhdGgY",
+            "BiADKAkSEgoKaXNfcHJpdmF0ZRgHIAEoCCJ5CglTdHJ1Y3REZWYSDAoEbmFt",
+            "ZRgBIAEoCRIgCgZmaWVsZHMYAiADKAsyEC5mdXJzdC5QYXJhbWV0ZXISJwoI",
+            "bG9jYXRpb24YAyABKAsyFS5mdXJzdC5Tb3VyY2VMb2NhdGlvbhITCgttb2R1",
+            "bGVfcGF0aBgEIAMoCSKyAQoJRXh0ZXJuRGVmEgwKBG5hbWUYASABKAkSDgoG",
+            "c3ltYm9sGAIgASgJEiMKC3JldHVybl90eXBlGAMgASgLMg4uZnVyc3QuVHlw",
+            "ZVJlZhIkCgpwYXJhbWV0ZXJzGAQgAygLMhAuZnVyc3QuUGFyYW1ldGVyEicK",
             "CGxvY2F0aW9uGAUgASgLMhUuZnVyc3QuU291cmNlTG9jYXRpb24SEwoLbW9k",
-            "dWxlX3BhdGgYBiADKAkSEgoKaXNfcHJpdmF0ZRgHIAEoCCJ5CglTdHJ1Y3RE",
-            "ZWYSDAoEbmFtZRgBIAEoCRIgCgZmaWVsZHMYAiADKAsyEC5mdXJzdC5QYXJh",
-            "bWV0ZXISJwoIbG9jYXRpb24YAyABKAsyFS5mdXJzdC5Tb3VyY2VMb2NhdGlv",
-            "bhITCgttb2R1bGVfcGF0aBgEIAMoCSKyAQoJRXh0ZXJuRGVmEgwKBG5hbWUY",
-            "ASABKAkSDgoGc3ltYm9sGAIgASgJEiMKC3JldHVybl90eXBlGAMgASgLMg4u",
-            "ZnVyc3QuVHlwZVJlZhIkCgpwYXJhbWV0ZXJzGAQgAygLMhAuZnVyc3QuUGFy",
-            "YW1ldGVyEicKCGxvY2F0aW9uGAUgASgLMhUuZnVyc3QuU291cmNlTG9jYXRp",
-            "b24SEwoLbW9kdWxlX3BhdGgYBiADKAkiigEKCFRvcExldmVsEiYKCGZ1bmN0",
-            "aW9uGAEgASgLMhIuZnVyc3QuRnVuY3Rpb25EZWZIABImCgpzdHJ1Y3RfZGVm",
-            "GAIgASgLMhAuZnVyc3QuU3RydWN0RGVmSAASJgoKZXh0ZXJuX2RlZhgDIAEo",
-            "CzIQLmZ1cnN0LkV4dGVybkRlZkgAQgYKBGtpbmQiSAoLRnVyc3RNb2R1bGUS",
-            "EwoLc291cmNlX2ZpbGUYASABKAkSJAoLZGVmaW5pdGlvbnMYAiADKAsyDy5m",
-            "dXJzdC5Ub3BMZXZlbCrwAQoIT3BlcmF0b3ISCgoGT1BfQUREEAASDwoLT1Bf",
-            "U1VCVFJBQ1QQARIPCgtPUF9NVUxUSVBMWRACEg0KCU9QX0RJVklERRADEhAK",
-            "DE9QX1JFTUFJTkRFUhAEEgkKBU9QX0VREAUSCQoFT1BfTkUQBhIJCgVPUF9M",
-            "VBAHEgkKBU9QX0dUEAgSCQoFT1BfTEUQCRIJCgVPUF9HRRAKEgoKBk9QX0FO",
-            "RBALEgkKBU9QX09SEAwSCwoHT1BfQkFORBANEgoKBk9QX0JPUhAOEgsKB09Q",
-            "X0JYT1IQDxIKCgZPUF9TSEwQEBIKCgZPUF9TSFIQEUID+AEBYgZwcm90bzM="));
+            "dWxlX3BhdGgYBiADKAkiigEKCFRvcExldmVsEiYKCGZ1bmN0aW9uGAEgASgL",
+            "MhIuZnVyc3QuRnVuY3Rpb25EZWZIABImCgpzdHJ1Y3RfZGVmGAIgASgLMhAu",
+            "ZnVyc3QuU3RydWN0RGVmSAASJgoKZXh0ZXJuX2RlZhgDIAEoCzIQLmZ1cnN0",
+            "LkV4dGVybkRlZkgAQgYKBGtpbmQiSAoLRnVyc3RNb2R1bGUSEwoLc291cmNl",
+            "X2ZpbGUYASABKAkSJAoLZGVmaW5pdGlvbnMYAiADKAsyDy5mdXJzdC5Ub3BM",
+            "ZXZlbCrwAQoIT3BlcmF0b3ISCgoGT1BfQUREEAASDwoLT1BfU1VCVFJBQ1QQ",
+            "ARIPCgtPUF9NVUxUSVBMWRACEg0KCU9QX0RJVklERRADEhAKDE9QX1JFTUFJ",
+            "TkRFUhAEEgkKBU9QX0VREAUSCQoFT1BfTkUQBhIJCgVPUF9MVBAHEgkKBU9Q",
+            "X0dUEAgSCQoFT1BfTEUQCRIJCgVPUF9HRRAKEgoKBk9QX0FORBALEgkKBU9Q",
+            "X09SEAwSCwoHT1BfQkFORBANEgoKBk9QX0JPUhAOEgsKB09QX0JYT1IQDxIK",
+            "CgZPUF9TSEwQEBIKCgZPUF9TSFIQEUID+AEBYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Furst.Operator), }, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.BuiltinType), global::Furst.BuiltinType.Parser, new[]{ "Kind" }, null, new[]{ typeof(global::Furst.BuiltinType.Types.Kind) }, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.TypeRef), global::Furst.TypeRef.Parser, new[]{ "Builtin", "UserDefined" }, new[]{ "Kind" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.SourceLocation), global::Furst.SourceLocation.Parser, new[]{ "StartLine", "StartCol", "EndLine", "EndCol" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Furst.LiteralValue), global::Furst.LiteralValue.Parser, new[]{ "IntLiteral", "FloatLiteral", "StringLiteral", "BoolLiteral", "Int64Literal", "Uint64Literal", "CharLiteral" }, new[]{ "Kind" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Furst.LiteralValue), global::Furst.LiteralValue.Parser, new[]{ "IntLiteral", "FloatLiteral", "StringLiteral", "BoolLiteral", "Int64Literal", "Uint64Literal", "CharLiteral", "BytesLiteral" }, new[]{ "Kind" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.Expression), global::Furst.Expression.Parser, new[]{ "LetBinding", "FunctionCall", "Operation", "Identifier", "Literal", "Unary", "Conversion", "IfExpr", "Unit", "StructConstruct", "FieldAccess", "PointerOperation", "ResolvedType", "Location" }, new[]{ "Kind" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.LetBinding), global::Furst.LetBinding.Parser, new[]{ "Name", "Type", "Value" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Furst.FunctionCall), global::Furst.FunctionCall.Parser, new[]{ "Name", "Arguments" }, null, null, null, null),
@@ -376,6 +377,10 @@ namespace Furst {
         /// the pointee type is on each PointerOperation
         /// </summary>
         [pbr::OriginalName("RAW_PTR")] RawPtr = 14,
+        /// <summary>
+        /// every slice is { pointer, i64 length }, whatever it holds
+        /// </summary>
+        [pbr::OriginalName("SLICE")] Slice = 15,
       }
 
     }
@@ -1044,6 +1049,9 @@ namespace Furst {
         case KindOneofCase.CharLiteral:
           CharLiteral = other.CharLiteral;
           break;
+        case KindOneofCase.BytesLiteral:
+          BytesLiteral = other.BytesLiteral;
+          break;
       }
 
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
@@ -1246,6 +1254,35 @@ namespace Furst {
       }
     }
 
+    /// <summary>Field number for the "bytes_literal" field.</summary>
+    public const int BytesLiteralFieldNumber = 8;
+    /// <summary>
+    /// a `Slice&lt;u8>`
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pb::ByteString BytesLiteral {
+      get { return HasBytesLiteral ? (pb::ByteString) kind_ : pb::ByteString.Empty; }
+      set {
+        kind_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+        kindCase_ = KindOneofCase.BytesLiteral;
+      }
+    }
+    /// <summary>Gets whether the "bytes_literal" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasBytesLiteral {
+      get { return kindCase_ == KindOneofCase.BytesLiteral; }
+    }
+    /// <summary> Clears the value of the oneof if it's currently set to "bytes_literal" </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearBytesLiteral() {
+      if (HasBytesLiteral) {
+        ClearKind();
+      }
+    }
+
     private object kind_;
     /// <summary>Enum of possible cases for the "kind" oneof.</summary>
     public enum KindOneofCase {
@@ -1257,6 +1294,7 @@ namespace Furst {
       Int64Literal = 5,
       Uint64Literal = 6,
       CharLiteral = 7,
+      BytesLiteral = 8,
     }
     private KindOneofCase kindCase_ = KindOneofCase.None;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1294,6 +1332,7 @@ namespace Furst {
       if (Int64Literal != other.Int64Literal) return false;
       if (Uint64Literal != other.Uint64Literal) return false;
       if (CharLiteral != other.CharLiteral) return false;
+      if (BytesLiteral != other.BytesLiteral) return false;
       if (KindCase != other.KindCase) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -1309,6 +1348,7 @@ namespace Furst {
       if (HasInt64Literal) hash ^= Int64Literal.GetHashCode();
       if (HasUint64Literal) hash ^= Uint64Literal.GetHashCode();
       if (HasCharLiteral) hash ^= CharLiteral.GetHashCode();
+      if (HasBytesLiteral) hash ^= BytesLiteral.GetHashCode();
       hash ^= (int) kindCase_;
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -1356,6 +1396,10 @@ namespace Furst {
         output.WriteRawTag(56);
         output.WriteUInt32(CharLiteral);
       }
+      if (HasBytesLiteral) {
+        output.WriteRawTag(66);
+        output.WriteBytes(BytesLiteral);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1394,6 +1438,10 @@ namespace Furst {
         output.WriteRawTag(56);
         output.WriteUInt32(CharLiteral);
       }
+      if (HasBytesLiteral) {
+        output.WriteRawTag(66);
+        output.WriteBytes(BytesLiteral);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1424,6 +1472,9 @@ namespace Furst {
       }
       if (HasCharLiteral) {
         size += 1 + pb::CodedOutputStream.ComputeUInt32Size(CharLiteral);
+      }
+      if (HasBytesLiteral) {
+        size += 1 + pb::CodedOutputStream.ComputeBytesSize(BytesLiteral);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -1458,6 +1509,9 @@ namespace Furst {
           break;
         case KindOneofCase.CharLiteral:
           CharLiteral = other.CharLiteral;
+          break;
+        case KindOneofCase.BytesLiteral:
+          BytesLiteral = other.BytesLiteral;
           break;
       }
 
@@ -1508,6 +1562,10 @@ namespace Furst {
             CharLiteral = input.ReadUInt32();
             break;
           }
+          case 66: {
+            BytesLiteral = input.ReadBytes();
+            break;
+          }
         }
       }
     #endif
@@ -1553,6 +1611,10 @@ namespace Furst {
           }
           case 56: {
             CharLiteral = input.ReadUInt32();
+            break;
+          }
+          case 66: {
+            BytesLiteral = input.ReadBytes();
             break;
           }
         }

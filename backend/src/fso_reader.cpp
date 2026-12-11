@@ -48,6 +48,8 @@ static ast::BuiltinKind map_builtin_kind(::furst::BuiltinType_Kind kind) {
         return ast::BuiltinKind::Char;
     case ::furst::BuiltinType_Kind_RAW_PTR:
         return ast::BuiltinKind::RawPtr;
+    case ::furst::BuiltinType_Kind_SLICE:
+        return ast::BuiltinKind::Slice;
     default:
         std::cerr << "fatal: unknown builtin kind: " << kind << "\n";
         std::abort();
@@ -278,6 +280,9 @@ static ast::Expression map_expression(const ::furst::Expression& proto) {
             *kind = ast::LiteralValue{static_cast<uint64_t>(lit.uint64_literal())};
         } else if (lit.has_char_literal()) {
             *kind = ast::LiteralValue{static_cast<char32_t>(lit.char_literal())};
+        } else if (lit.has_bytes_literal()) {
+            const auto& bytes = lit.bytes_literal();
+            *kind = ast::LiteralValue{std::vector<uint8_t>(bytes.begin(), bytes.end())};
         }
     } else if (proto.has_unary()) {
         *kind = map_unary(proto.unary());

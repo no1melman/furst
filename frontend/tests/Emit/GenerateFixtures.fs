@@ -512,3 +512,19 @@ let main args =
   Furst.Unsafe.RawPtr.isNull (none ()) then i32 (load p) + i32 (pairSize p) | 1
 """
     FsoWriter.writeFso (Path.Combine(fixtureDir, "raw_pointer.fso")) "raw_pointer.fu" Map.empty defs
+
+[<Fact>]
+let ``Generate fixture: byte_string`` () =
+    writeFixture "byte_string" """
+let greeting () = b"hi\n"
+
+let again () = b"hi\n"
+
+let empty () = b""
+
+let pass (s: Slice<u8>) = s
+
+let kept () =
+  let s = b"ok"
+  pass s
+"""
