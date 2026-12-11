@@ -198,6 +198,7 @@ let tokenParser =
     typeWordTokenParser
     numberLiteralTokenParser
     charLiteralTokenParser
+    byteStringTokenParser
     fieldSuffixTokenParser
     qualifiedNameParser
   ]
@@ -371,6 +372,13 @@ let tokenise docName code =
   stripComments docName code |> Result.bind (lex docName)
 
 
+let private escapeByte (value: byte) : string =
+  match char value with
+  | '"' -> "\\\""
+  | '\\' -> "\\\\"
+  | c when c >= ' ' && c <= '~' -> string c
+  | _ -> $"\\x%02X{value}"
+
 let rec printRow (row: Row) : unit =
   let sb = StringBuilder()
   let append (s: string) = sb.Append(s) |> ignore
@@ -428,6 +436,7 @@ let rec printRow (row: Row) : unit =
        | NumberLiteral (FloatValue (f, kind)) -> sprintf "%g%s " f (typeName kind) |> append
        | BooleanLiteral b -> sprintf "%b " b |> append
        | CharacterLiteral c -> sprintf "'%s' " (System.Char.ConvertFromUtf32 c) |> append
+       | ByteStringLiteral bytes -> sprintf "b\"%s\" " (bytes |> Array.map escapeByte |> String.concat "") |> append
        | CSymbol symbol -> sprintf "\"%s\" " symbol |> append
        | OperatorName n -> sprintf "%s " n |> append
        | OperatorUse n -> sprintf "%s " n |> append

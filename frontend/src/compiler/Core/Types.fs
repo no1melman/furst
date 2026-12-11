@@ -142,6 +142,7 @@ type Tokens =
   | NumberLiteral of NumberValue
   | BooleanLiteral of bool
   | CharacterLiteral of int
+  | ByteStringLiteral of byte[]
   | OperatorName of string
   | OperatorUse of string
   | NoToken

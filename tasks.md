@@ -47,6 +47,7 @@ Items 1–6 done 2026-11-29.
 - [x] 6. (f737e82) Unskipped 3; the private top-level value test waits for step 3
 
 ## Assess later
+- [ ] Triple-quoted literals `"""..."""` for text over several lines (user, 2026-12-11; `docs/discussions/step7-byte-strings.md` item 1). The lexer works a row at a time and `stripComments` blanks every line starting with `//` before lexing, so both must learn to skip the inside of such a literal
 - [ ] Null from C (user, 2026-12-10): Furst has no nulls, but an `extern` can return a null `RawPtr`, and today only convention (the wrapper calls `RawPtr.isNull`) stops it reaching ordinary code. Idea: an annotation on the wrapper function that makes the compiler analyse its whole body and prove no unchecked pointer gets out. Alternative: a nullable pointer type for `extern` returns that must be checked before use (needs `Option`/`match`, Epic 9). Needs its own ADR
 - [ ] `RawPtr.read`/`write` at an unaligned address are undefined behaviour, as in C: leave it, or add unaligned versions (`docs/discussions/step6-rawptr.md`, item 5). Matters for parsing binary data
 - [ ] Recursive types alternatives to explicit `Ptr<T>` (ADR-0004.1p): `indirect` keyword (Swift-style, marked in the declaration, no `Ptr` in the type); stack-placed `Ptr` targets for trees that never escape (memory.md "Recursive data types")
