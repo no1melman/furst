@@ -55,13 +55,14 @@ let private mkFn name modPath paramNames bodyExprs : TopLevelDef =
         ModulePath = ModulePath modPath
         Visibility = Public
         RecursiveGroup = []
+        Opens = []
     }
 
 [<Fact>]
 let ``Forward reference is rejected`` () =
     // bar calls foo, but foo is declared after bar
     let defs = [
-        mkFn "bar" ["Test"] [] [FunctionCallExpression { FunctionName = "foo"; Arguments = [] }]
+        mkFn "bar" ["Test"] [] [FunctionCallExpression { FunctionName = "foo"; TypeArgs = []; Arguments = [] }]
         mkFn "foo" ["Test"] [] [LiteralExpression (IntLiteral 1)]
     ]
     match Pipeline.checkForwardReferences SymbolTable.empty defs with
@@ -73,7 +74,7 @@ let ``Valid declaration order succeeds`` () =
     // foo declared first, bar calls foo — valid
     let defs = [
         mkFn "foo" ["Test"] [] [LiteralExpression (IntLiteral 1)]
-        mkFn "bar" ["Test"] [] [FunctionCallExpression { FunctionName = "foo"; Arguments = [] }]
+        mkFn "bar" ["Test"] [] [FunctionCallExpression { FunctionName = "foo"; TypeArgs = []; Arguments = [] }]
     ]
     match Pipeline.checkForwardReferences SymbolTable.empty defs with
     | Ok table -> Assert.True(table.Symbols.Count = 2)
@@ -105,7 +106,7 @@ let ``Private function is accessible from same module`` () =
     let defs = [
         mkFn "helper" ["App"] [] [LiteralExpression (IntLiteral 1)]
         |> fun d -> match d with TopFunction fn -> TopFunction { fn with Visibility = Visibility.Private } | x -> x
-        mkFn "main" ["App"] [] [FunctionCallExpression { FunctionName = "helper"; Arguments = [] }]
+        mkFn "main" ["App"] [] [FunctionCallExpression { FunctionName = "helper"; TypeArgs = []; Arguments = [] }]
     ]
     match Pipeline.checkForwardReferences SymbolTable.empty defs with
     | Ok _ -> ()
@@ -116,7 +117,7 @@ let ``Private function is not accessible from different module`` () =
     let defs = [
         mkFn "secret" ["Internal"] [] [LiteralExpression (IntLiteral 1)]
         |> fun d -> match d with TopFunction fn -> TopFunction { fn with Visibility = Visibility.Private } | x -> x
-        mkFn "caller" ["App"] [] [FunctionCallExpression { FunctionName = "Internal.secret"; Arguments = [] }]
+        mkFn "caller" ["App"] [] [FunctionCallExpression { FunctionName = "Internal.secret"; TypeArgs = []; Arguments = [] }]
     ]
     match Pipeline.checkForwardReferences SymbolTable.empty defs with
     | Ok _ -> Assert.Fail("Expected error for private access")

@@ -1,0 +1,6 @@
+private extern "furst_rt_write" rtWrite (fd: i32) (buffer: RawPtr<u8>) (count: u64) : i64
+
+let main args =
+  let message = b"hello from a byte string\n"
+  let written = rtWrite 1 (Unsafe.ptr message) (u64 (Slice.length message))
+  written = Slice.length message then 0 | 1

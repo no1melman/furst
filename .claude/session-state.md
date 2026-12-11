@@ -1,19 +1,24 @@
 # Session Handoff
 
 ## What was worked on
-Milestone 1 step 3 is done (cb69bc7): top-level constant values. A top-level `let` stays a zero-param function and a reference calls it (backend `emit_constant_ref`, used when a name isn't a local). Externals from other files/libraries with no params are typed as their value (`Pipeline.signatureType`). `StructResolver` splits a dotted name at the longest prefix naming a visible top-level value, so `origin.x`, `Mod.origin.x`, `seg.start.x` are field access. `private let` is honoured (`LetBinding.Visibility`).
+Reviewed the three step 6 groundwork commits (comments, multi-row `let` values, top-level constants): they match their ADRs. The review found that rows indented under an expression, `open`, `lib` or `struct` row were silently dropped; that is now an error (`bbe81a7`). It also found that the draft ADR-0011.2p conflicted with ADR-0010 §4, so it was reworded; it is now written and also amends ADR-0008.
 
 ## Current state
-- Only worktree: `main` on `feat/mvp-roadmap` @ the sign-off commit after cb69bc7, not pushed. Green: backend 92, frontend 695 (0 skipped), integration 81.
+- `feat/mvp-roadmap` is ahead of `main` (`390dabd`), not pushed.
+- Green: frontend 755, integration 81 (run on a scratch copy with the fix), backend 92, tree-sitter corpus. nvim comment indent and `gcc` checked headless.
+- `build/` was published before `bbe81a7`: run `./dev.sh publish` before using it.
+- No `extern` code written yet.
 
 ## Next step
-Milestone 1 step 4: EPICS 8.1 + 8.5, generic types in annotations only (type application representation, `<…>` in type position).
+Bring the `extern` diff, syntax first (lexer, parser, tree-sitter), with the `unsafe: true` gate in the same slice (12.1, 12.2, 12.8; first test `getpid`). ADR-0011.2p is written: an `extern` can't be named outside its project. After that `RawPtr<T>` intrinsics, then the `furst_rt_*` wrappers.
 
 ## Key decisions / constraints
-- Top-level values: option A (zero-param function) chosen over LLVM globals. The constant-only rule is **deferred to step 5** (FFI), when re-evaluation becomes observable; ~30 test harnesses use `let run = f x` and would need rewriting if calls are banned. Parked under step 5 in tasks.md.
-- Parked in "Assess later": constants as literals at use sites (`[<Literal>]`-style, value in `.fsi`), and aggregate constants as `unnamed_addr` rodata globals (with step 6).
-- Library struct constants don't work yet: `.fsi` writes struct types as `i32` (existing Known issue).
-- `.claude/tasks.md` is a stale legacy list; the live list is root `tasks.md`.
-- **Show every change as a diff and wait for a yes**, one per message, every layer during a feature step.
-- Integration tests must run inside the devshell: `nix develop .#default -c ./dev.sh publish`, then `nix develop .#default -c dotnet test tests/Furst.Integration.Tests` (outside it, `cc` is missing and everything exits 1).
-- Unchanged: rebase, don't merge. ADRs are immutable. Don't tick EPICS boxes or bump VERSION (0.66.0) without confirmation: Epics 6 and 7 still await their ticks.
+- Only `let` and `mod` rows open a block. Deeper-indented `|` rows are an error too; allowing them is still under "Assess later".
+- Comments: `//` on its own line, one line, code above and below; `///` is an error. `//` after code is a definable operator. Documentation is parked: the user prefers self-documenting code and wants something new.
+- `extern` plumbing: `Compiler.compileFiles` takes no project settings beyond `libRoot`, so the flag must be threaded from `ProjectConfig` through `BuildCommand.run`. Single files and `furstp` have no `furst.yaml`.
+- Show every change as a diff and wait for a yes; one design topic per message; ADRs immutable (amend with `.Np`); rebase, not merge; don't tick EPICS or bump VERSION without confirmation.
+- **Never add `Co-Authored-By: Claude`** or any AI attribution to commits.
+- Commits since `737a259` have an empty author email (`user.email` is blank in `~/.config/git/config`); raised with the user, no answer yet.
+- `main` on GitHub only takes squash-merged PRs: push a branch, open a PR, the user merges, then reset local `main` and `feat/mvp-roadmap` onto the squash commit (check the trees match first). The bare repo has no fetch refspec: `git fetch origin main` + `FETCH_HEAD`.
+- Every syntax change must also update `tree-sitter-furst/` (`nix develop .#treesitter -c ./dev.sh ts-test`). A `PackageReference` change needs `nix/deps.json` regenerated.
+- Integration tests use `build/furst`: run `./dev.sh publish` first, inside `nix develop .#default`.

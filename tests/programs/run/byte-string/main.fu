@@ -1,0 +1,7 @@
+let greeting () = b"hi\n"
+
+let pass (s: Slice<u8>) = s
+
+let main args =
+  let s = pass (greeting ())
+  7

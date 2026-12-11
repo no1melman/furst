@@ -1,0 +1,5 @@
+private let half x = 100
+
+let other x = half x
+
+let rec count n = n < 1 then 60 | count (n - 1)

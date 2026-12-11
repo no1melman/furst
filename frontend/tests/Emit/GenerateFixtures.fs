@@ -11,7 +11,7 @@ open Lowered
 let private fixtureDir =
     Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", "backend", "tests", "fixtures")
 
-let private lowerInContext (ctx: Types.CompileContext) (source: string) =
+let private lowerKnowing (known: Pipeline.Known) (ctx: Types.CompileContext) (source: string) =
     let fileName = "test.fu"
     match Lexer.tokenise fileName source with
     | Error e -> failwith $"Parse error: {e}"
@@ -20,9 +20,11 @@ let private lowerInContext (ctx: Types.CompileContext) (source: string) =
             match RowParser.parseFile rows emptyState with
             | Error e -> failwith $"AST error: {e.Message}"
             | Ok (nodes, _) -> nodes
-        match Pipeline.lower ctx nodes with
+        match Pipeline.lowerWith known ctx nodes with
         | Ok defs -> defs
         | Error e -> failwith $"Type error: {e}"
+
+let private lowerInContext = lowerKnowing Pipeline.noneKnown
 
 let private lowerWithPath (modPath: string list) (source: string) =
     lowerInContext { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath modPath } source
@@ -33,7 +35,7 @@ let private writeFixture (name: string) (source: string) =
     Directory.CreateDirectory(fixtureDir) |> ignore
     let outputPath = Path.Combine(fixtureDir, name + ".fso")
     let defs = lower source
-    FsoWriter.writeFso outputPath (name + ".fu") defs
+    FsoWriter.writeFso outputPath (name + ".fu") Map.empty defs
 
 [<Fact>]
 let ``Generate fixture: simple_add`` () =
@@ -137,7 +139,7 @@ let private writeFixtureWithPath (name: string) (modPath: string list) (source: 
     Directory.CreateDirectory(fixtureDir) |> ignore
     let outputPath = Path.Combine(fixtureDir, name + ".fso")
     let defs = lowerWithPath modPath source
-    FsoWriter.writeFso outputPath (name + ".fu") defs
+    FsoWriter.writeFso outputPath (name + ".fu") Map.empty defs
 
 [<Fact>]
 let ``Generate fixture: module_path`` () =
@@ -445,6 +447,26 @@ let main args =
 """
 
 [<Fact>]
+let ``Generate fixture: extern_call`` () =
+    writeFixture "extern_call" """
+extern "abs" distance (n: i32) : i32
+extern getpid () : i32
+extern exit (code: i32) : unit
+
+let main args =
+  getpid () > 0 then exit (distance (0 - 42))
+  0
+"""
+
+[<Fact>]
+let ``Generate fixture: extern_narrow`` () =
+    writeFixture "extern_narrow" """
+extern narrow (a: i8) (b: u16) (c: bool) (d: i32) : bool
+
+let call (a: i8) = narrow a 2us true 3
+"""
+
+[<Fact>]
 let ``Generate fixture: library_main`` () =
     Directory.CreateDirectory(fixtureDir) |> ignore
     let ctx: Types.CompileContext = { ProjectType = Types.Library; EntryPoint = None; ModulePath = Types.ModulePath [ "Lib" ] }
@@ -453,6 +475,70 @@ let main (x: i32) =
   x + 1
 
 let run (x: i32) =
-  main x
+  Lib.main x
 """
-    FsoWriter.writeFso (Path.Combine(fixtureDir, "library_main.fso")) "library_main.fu" defs
+    FsoWriter.writeFso (Path.Combine(fixtureDir, "library_main.fso")) "library_main.fu" Map.empty defs
+
+[<Fact>]
+let ``Generate fixture: executable_main`` () =
+    Directory.CreateDirectory(fixtureDir) |> ignore
+    let defs = lowerWithPath [ "App" ] "let main args = 0\n"
+    FsoWriter.writeFso (Path.Combine(fixtureDir, "executable_main.fso")) "executable_main.fu" Map.empty defs
+
+[<Fact>]
+let ``Generate fixture: raw_pointer`` () =
+    Directory.CreateDirectory(fixtureDir) |> ignore
+    let ctx: Types.CompileContext = { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath [] }
+    let known = { Pipeline.noneKnown with Functions = Pipeline.intrinsics }
+    let defs = lowerKnowing known ctx """
+struct Pair {
+  small: i32
+  big: i64
+}
+
+extern malloc (size: u64) : RawPtr<u8>
+
+let pairSize (p: RawPtr<Pair>) = Furst.Unsafe.RawPtr.sizeOf p
+
+let store (p: RawPtr<Pair>) = Furst.Unsafe.RawPtr.write (Furst.Unsafe.RawPtr.offset p 1L) (Pair { small = 1; big = 26L })
+
+let load (p: RawPtr<Pair>) = (Furst.Unsafe.RawPtr.read (Furst.Unsafe.RawPtr.offset p 1L)).big
+
+let none () : RawPtr<u8> = Furst.Unsafe.RawPtr.null ()
+
+let main args =
+  let p : RawPtr<Pair> = Furst.Unsafe.RawPtr.cast (malloc 32UL)
+  store p
+  Furst.Unsafe.RawPtr.isNull (none ()) then i32 (load p) + i32 (pairSize p) | 1
+"""
+    FsoWriter.writeFso (Path.Combine(fixtureDir, "raw_pointer.fso")) "raw_pointer.fu" Map.empty defs
+
+[<Fact>]
+let ``Generate fixture: byte_string`` () =
+    writeFixture "byte_string" """
+let greeting () = b"hi\n"
+
+let again () = b"hi\n"
+
+let empty () = b""
+
+let pass (s: Slice<u8>) = s
+
+let kept () =
+  let s = b"ok"
+  pass s
+"""
+
+[<Fact>]
+let ``Generate fixture: slice_operations`` () =
+    Directory.CreateDirectory(fixtureDir) |> ignore
+    let ctx: Types.CompileContext = { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath [] }
+    let known = { Pipeline.noneKnown with Functions = Pipeline.intrinsics }
+    let defs = lowerKnowing known ctx """
+let count (s: Slice<u8>) = Furst.Slice.length s
+
+let first (s: Slice<u8>) = Furst.Unsafe.RawPtr.read (Furst.Unsafe.ptr s)
+
+let main args = i32 (count b"hello")
+"""
+    FsoWriter.writeFso (Path.Combine(fixtureDir, "slice_operations.fso")) "slice_operations.fu" Map.empty defs

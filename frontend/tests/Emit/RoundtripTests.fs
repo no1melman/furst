@@ -23,7 +23,7 @@ let roundtrip (source: string) =
     let defs = lower source
     let tmp = Path.GetTempFileName() + ".fso"
     try
-        FsoWriter.writeFso tmp "test.fu" defs
+        FsoWriter.writeFso tmp "test.fu" Map.empty defs
         let bytes = File.ReadAllBytes(tmp)
         // verify header
         Assert.Equal(byte 'F', bytes.[0])
@@ -174,7 +174,7 @@ let ``Roundtrip FSO header is exactly 8 bytes`` () =
     let defs = lower "let x = 1"
     let tmp = Path.GetTempFileName() + ".fso"
     try
-        FsoWriter.writeFso tmp "test.fu" defs
+        FsoWriter.writeFso tmp "test.fu" Map.empty defs
         let bytes = File.ReadAllBytes(tmp)
         // must be at least 8 bytes
         Assert.True(bytes.Length >= 8, "FSO file must be at least 8 bytes")
@@ -211,7 +211,7 @@ private let helper x =
             | Error e -> failwith $"Type error: {e}"
     let tmp = Path.GetTempFileName() + ".fso"
     try
-        FsoWriter.writeFso tmp "test.fu" defs
+        FsoWriter.writeFso tmp "test.fu" Map.empty defs
         let bytes = File.ReadAllBytes(tmp)
         let protoBytes = bytes.[8..]
         let m = Furst.FurstModule.Parser.ParseFrom(protoBytes)
@@ -240,7 +240,7 @@ let add x y =
             | Error e -> failwith $"Type error: {e}"
     let tmp = Path.GetTempFileName() + ".fso"
     try
-        FsoWriter.writeFso tmp "test.fu" defs
+        FsoWriter.writeFso tmp "test.fu" Map.empty defs
         let bytes = File.ReadAllBytes(tmp)
         let protoBytes = bytes.[8..]
         let m = Furst.FurstModule.Parser.ParseFrom(protoBytes)
@@ -296,3 +296,39 @@ let ``Every expression carries its own source location`` () =
     let sum = fn.Body.[1]
     Assert.Equal((3L, 3L), (sum.Location.StartLine, sum.Location.StartCol))
     Assert.Equal((3L, 7L), (sum.Operation.Right.Location.StartLine, sum.Operation.Right.Location.StartCol))
+
+[<Fact>]
+let ``Roundtrip extern keeps its C symbol and types`` () =
+    let m = roundtrip "extern \"write\" cWrite (fd: i32) (count: u64) : i64\n"
+    Assert.Equal(1, m.Definitions.Count)
+    let ext = m.Definitions.[0].ExternDef
+    Assert.Equal("cWrite", ext.Name)
+    Assert.Equal("write", ext.Symbol)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.I64, ext.ReturnType.Builtin.Kind)
+    Assert.Equal<Furst.BuiltinType.Types.Kind list>(
+        [ Furst.BuiltinType.Types.Kind.I32; Furst.BuiltinType.Types.Kind.U64 ],
+        ext.Parameters |> Seq.map _.Type.Builtin.Kind |> Seq.toList)
+
+[<Fact>]
+let ``Roundtrip keeps a byte string's bytes and slice type`` () =
+    let m = roundtrip "let greeting () = b\"hi\\n\"\n"
+    let literal = m.Definitions.[0].Function.Body.[0]
+    Assert.Equal<byte[]>([| 104uy; 105uy; 10uy |], literal.Literal.BytesLiteral.ToByteArray())
+    Assert.Equal(Furst.BuiltinType.Types.Kind.Slice, literal.ResolvedType.Builtin.Kind)
+
+[<Fact>]
+let ``Roundtrip writes Slice.length as a slice operation`` () =
+    let defs =
+        match Furst.Tests.CompileHelper.compileSource [ "main.fu", "let count (s: Slice<u8>) = Slice.length s\n\nlet main args = 0\n" ] with
+        | Ok defs -> defs
+        | Error e -> failwith e
+    let tmp = Path.GetTempFileName() + ".fso"
+    try
+        FsoWriter.writeFso tmp "main.fu" Map.empty defs
+        let m = Furst.FurstModule.Parser.ParseFrom(File.ReadAllBytes(tmp).[8..])
+        let length = m.Definitions |> Seq.pick (fun d -> if d.Function <> null && d.Function.Name = "count" then Some d.Function.Body.[0] else None)
+        Assert.Equal(Furst.Expression.KindOneofCase.SliceOperation, length.KindCase)
+        Assert.Equal(Furst.SliceOperation.Types.Kind.Length, length.SliceOperation.Op)
+        Assert.Equal(Furst.BuiltinType.Types.Kind.I64, length.ResolvedType.Builtin.Kind)
+    finally
+        File.Delete tmp

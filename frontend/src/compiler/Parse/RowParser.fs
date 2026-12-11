@@ -18,9 +18,19 @@ let rec private rowLocation (row: Row) : SourceLocation =
 let runOnRow (parser: TParser<'a>) (row: Row) (state: ParseState) : ParseResult<'a> =
     parser row.Expressions state
 
+let private strayIndentedRow (row: Row) : TokenWithMetadata option =
+    match row.Expressions |> List.map _.Token with
+    | Mod :: _ | Let :: _ | Tokens.Private :: Let :: _ -> None
+    | _ -> row.Body |> List.tryPick (fun bodyRow -> List.tryHead bodyRow.Expressions)
+
 // --- Row-level dispatch ---
 
 let rec parseRow (row: Row) (state: ParseState) : Result<ExpressionNode * ParseState, CompileError> =
+    match strayIndentedRow row with
+    | Some token -> Error (rowError token "unexpected indented row; only `let` and `mod` rows open a block")
+    | None -> parseRowHead row state
+
+and private parseRowHead (row: Row) (state: ParseState) : Result<ExpressionNode * ParseState, CompileError> =
     let tokens = row.Expressions |> List.map _.Token
     let loc = rowLocation row
     match tokens with
@@ -38,12 +48,24 @@ let rec parseRow (row: Row) (state: ParseState) : Result<ExpressionNode * ParseS
         parseLetOrFunc row state Visibility.Private
     | Let :: _ ->
         parseLetOrFunc row state Visibility.Public
+    | Tokens.Private :: Extern :: _ ->
+        parseExtern { row with Expressions = row.Expressions.Tail } loc state Visibility.Private
+    | Extern :: _ ->
+        parseExtern row loc state Visibility.Public
     | Struct :: _ ->
         parseStructChain row state
     | _ ->
         match runOnRow pExprComplete row state with
         | POk (expr, _, state') -> Ok (expr, state')
         | PError e -> Error e
+
+and private parseExtern (row: Row) (loc: SourceLocation) (state: ParseState) (visibility: Visibility) : Result<ExpressionNode * ParseState, CompileError> =
+    let parser =
+        pExtern visibility >>= fun details ->
+            registerSymbol details.Identifier details.Parameters.Length |>> fun () -> details
+    match runOnRow parser row state with
+    | POk (details, _, state') -> Ok (nodeAt loc (ExternDeclaration details), state')
+    | PError e -> Error e
 
 and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Result<ExpressionNode * ParseState, CompileError> =
     let loc = rowLocation row
@@ -106,8 +128,18 @@ and parseLetOrFunc (row: Row) (state: ParseState) (visibility: Visibility) : Res
                             | POk (expr, _, _) -> Ok (Some expr)
                             | PError e -> Error e
                     let bodyExpr =
-                        if row.Body.IsEmpty then Ok None
-                        else parseBody row.Body state |> Result.map (fst >> List.tryLast)
+                        match row.Body, valueTokens with
+                        | [], _ -> Ok None
+                        | _, t :: _ ->
+                            Error { Message = $"'{funcName}' has both an inline value and an indented value"
+                                    Line = t.Line; Column = t.Column; Length = t.Length }
+                        | rows, [] ->
+                            match parseBody rows state with
+                            | Error e -> Error e
+                            | Ok (_ :: extra :: _, _) ->
+                                Error { Message = $"the value of '{funcName}' must be a single expression"
+                                        Line = extra.Location.StartLine; Column = extra.Location.StartCol; Length = TokenLength 1 }
+                            | Ok (exprs, _) -> Ok (List.tryHead exprs)
                     match inlineExpr, bodyExpr with
                     | Error e, _ | _, Error e -> Error e
                     | Ok None, Ok None ->
@@ -220,7 +252,14 @@ and parseStructChain (row: Row) (state: ParseState) : Result<ExpressionNode * Pa
             Ok (nodeAt loc (StructExpression { Name = name; Fields = fields; TypeParams = typeParams }), state'')
 
 and parseBody (bodyRows: Row list) (state: ParseState) : Result<ExpressionNode list * ParseState, CompileError> =
-    parseRows bodyRows state
+    match parseRows bodyRows state with
+    | Error e -> Error e
+    | Ok (nodes, st) ->
+        match nodes |> List.tryFind (fun node -> node.Expr.IsExternDeclaration) with
+        | Some node ->
+            Error { Message = "`extern` can't be declared inside a `let`; move it to the top of the file or `mod`"
+                    Line = node.Location.StartLine; Column = node.Location.StartCol; Length = TokenLength 6 }
+        | None -> Ok (nodes, st)
 
 /// Sibling rows: groups `let rec` rows with their `and` rows
 and parseRows (rows: Row list) (state: ParseState) : Result<ExpressionNode list * ParseState, CompileError> =

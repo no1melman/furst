@@ -1,0 +1,9 @@
+open Disk.File
+
+let main args =
+  let source = openNamed 97uy
+  let copied = copy source 1
+  let closed = close source
+  let closedTwice = close source
+  let missing = openNamed 98uy
+  copied = 19L && closed = 0 && closedTwice = -9 && missing = -2 then 0 | 1

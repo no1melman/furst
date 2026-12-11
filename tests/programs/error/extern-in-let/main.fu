@@ -1,0 +1,3 @@
+let main args =
+  extern getpid () : i32
+  0

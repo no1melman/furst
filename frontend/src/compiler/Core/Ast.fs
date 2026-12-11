@@ -55,6 +55,7 @@ type LiteralValue =
   | StringLiteral of string
   | BoolLiteral of bool
   | CharLiteral of int
+  | BytesLiteral of byte[]
   | SizedIntLiteral of value: bigint * kind: TypeDefinitions
   | Float32Literal of float32
   | UnitLiteral
@@ -63,6 +64,16 @@ type Recursion =
   | NonRecursive
   | Recursive
   | AndRecursive
+
+/// A C function: no body, every type written (ADR-0011)
+type ExternFunction =
+  {
+    Identifier: string
+    Symbol: string
+    Parameters: ParameterExpression list
+    ReturnType: TypeDefinitions
+    Visibility: Visibility
+  }
 
 type BodyExpression = BodyExpression of ExpressionNode list
   and LetBinding =
@@ -75,6 +86,8 @@ type BodyExpression = BodyExpression of ExpressionNode list
   and FunctionCall =
     {
       FunctionName: string
+      /// Filled in by inference when the function is generic
+      TypeArgs: TypeDefinitions list
       Arguments: ExpressionNode list
     }
   and Operation =
@@ -134,6 +147,7 @@ type BodyExpression = BodyExpression of ExpressionNode list
     | ModuleDeclaration of string list * ExpressionNode list
     | LibDeclaration of string list
     | OpenDeclaration of string list
+    | ExternDeclaration of ExternFunction
 
   and ExpressionNode =
     {
@@ -168,7 +182,7 @@ let mapChildren (f: ExpressionNode -> ExpressionNode) (expr: Expression) : Expre
   | ConversionExpression (target, inner) -> ConversionExpression (target, f inner)
   | IfExpression ifExpr -> IfExpression { Condition = f ifExpr.Condition; Then = List.map f ifExpr.Then; Else = List.map f ifExpr.Else }
   | ModuleDeclaration (parts, body) -> ModuleDeclaration (parts, List.map f body)
-  | IdentifierExpression _ | LiteralExpression _ | StructExpression _ | LibDeclaration _ | OpenDeclaration _ -> expr
+  | IdentifierExpression _ | LiteralExpression _ | StructExpression _ | LibDeclaration _ | OpenDeclaration _ | ExternDeclaration _ -> expr
 
 /// Direct children of an expression, in source order
 let children (expr: Expression) : ExpressionNode list =
@@ -184,7 +198,7 @@ let children (expr: Expression) : ExpressionNode list =
   | NegateExpression inner | UnaryExpression (_, inner) | ConversionExpression (_, inner) -> [ inner ]
   | IfExpression ifExpr -> ifExpr.Condition :: ifExpr.Then @ ifExpr.Else
   | ModuleDeclaration (_, body) -> body
-  | IdentifierExpression _ | LiteralExpression _ | StructExpression _ | LibDeclaration _ | OpenDeclaration _ -> []
+  | IdentifierExpression _ | LiteralExpression _ | StructExpression _ | LibDeclaration _ | OpenDeclaration _ | ExternDeclaration _ -> []
 
 let [<Literal>] IgnoreFunction = "ignore"
 

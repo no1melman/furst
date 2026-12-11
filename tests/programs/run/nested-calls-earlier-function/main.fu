@@ -1,0 +1,9 @@
+let half x = x / 2
+
+let rec depth n =
+  let next x = depth (half x)
+  n < 1 then 0 | 1 + next n
+
+let main args =
+  let both x = half x + depth x
+  both 14

@@ -39,7 +39,7 @@ let private invokeAr (objPaths: string list) (archivePath: string) =
     | :? ComponentModel.Win32Exception ->
         Result.Error "ar not found in PATH"
 
-let run (files: string list) (projectName: string) (targetTriple: string option) (projectType: string option) (libRoot: string option) (depPaths: (string * string) list) =
+let run (files: string list) (projectName: string) (targetTriple: string option) (projectType: string option) (options: Compiler.CompileOptions) (depPaths: (string * string) list) =
     let isProject = File.Exists "furst.yaml"
     let buildDir = if isProject then "build" else Path.GetDirectoryName(files.Head)
     let binDir = if isProject then "bin" else Path.GetDirectoryName(files.Head)
@@ -50,13 +50,13 @@ let run (files: string list) (projectName: string) (targetTriple: string option)
 
     for file in files do printfn "  %s" file
 
-    match Compiler.compileFiles libRoot files manifestPaths with
+    match Compiler.compileFiles { options with Manifests = manifestPaths } files with
     | Result.Error error -> AnsiConsole.MarkupLine $"[red]{Markup.Escape error}[/]"; 1
     | Ok lowered ->
         let lowered = lowered
         let entryFile = files.Head
         let fsoPath = Path.Combine(buildDir, projectName + ".fso")
-        FsoWriter.writeFso fsoPath entryFile lowered
+        FsoWriter.writeFso fsoPath entryFile (Compiler.dependencyTypes manifestPaths) lowered
 
         let isLibrary = projectType = Some "library"
 
@@ -73,6 +73,7 @@ let run (files: string list) (projectName: string) (targetTriple: string option)
                     let typeToString (t: Types.TypeDefinitions) =
                         match t with
                         | Types.Inferred | Types.UserDefined _ -> "i32"
+                        | Types.Applied (Types.UserDefined (Types.RawPtrType | Types.SliceType), _) -> Types.typeName t
                         | Types.TypeParam _ | Types.Applied _ ->
                             invalidOp $"internal compiler error: generic type '{Types.typeName t}' in a library manifest (EPICS 8.10)"
                         | primitive -> Types.typeName primitive
@@ -144,7 +145,8 @@ let rec runSingleProject (projectDir: string) =
                 if depFailed then 1
                 else
                     printfn "building %s (%s) for %s" project.Name project.Version (triple |> Option.defaultValue "host")
-                    run project.Sources project.Name triple projType libRoot (List.rev depLibs)
+                    let options = { Compiler.defaultOptions with LibRoot = libRoot; AllowUnsafe = project.Unsafe }
+                    run project.Sources project.Name triple projType options (List.rev depLibs)
     Directory.SetCurrentDirectory(prevDir)
     result
 

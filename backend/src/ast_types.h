@@ -24,7 +24,9 @@ enum class BuiltinKind {
     U16,
     U32,
     U64,
-    Char
+    Char,
+    RawPtr, // the pointee type is on each PointerOperation
+    Slice   // every slice is { pointer, i64 length }, whatever it holds
 };
 
 using TypeRef = std::variant<BuiltinKind, std::string>;
@@ -54,6 +56,10 @@ enum class Operator {
 
 enum class UnaryOperator { Negate, Not, BitwiseNot };
 
+enum class PointerOperator { Null, IsNull, Offset, Read, Write, Cast, SizeOf };
+
+enum class SliceOperator { Length, Pointer };
+
 // -- Source locations --
 
 struct SourceLocation {
@@ -65,8 +71,10 @@ struct SourceLocation {
 
 // -- Literals --
 
-// int64_t holds i8/i16/i64, uint64_t holds u8..u64; the width comes from resolved_type
-using LiteralValue = std::variant<int32_t, double, std::string, bool, int64_t, uint64_t, char32_t>;
+// int64_t holds i8/i16/i64, uint64_t holds u8..u64; the width comes from resolved_type.
+// The byte vector is a `Slice<u8>`.
+using LiteralValue = std::variant<int32_t, double, std::string, bool, int64_t, uint64_t, char32_t,
+                                  std::vector<uint8_t>>;
 
 // -- Expressions --
 
@@ -75,14 +83,16 @@ struct FunctionCall;
 struct Operation;
 struct UnaryOperation;
 struct Conversion;
+struct PointerOperation;
+struct SliceOperation;
 struct StructConstruct;
 struct FieldAccess;
 struct IfExpression;
 struct Unit {};
 
-using ExpressionKind =
-    std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue, UnaryOperation,
-                 Conversion, StructConstruct, FieldAccess, IfExpression, Unit>;
+using ExpressionKind = std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue,
+                                    UnaryOperation, Conversion, PointerOperation, SliceOperation,
+                                    StructConstruct, FieldAccess, IfExpression, Unit>;
 
 struct Expression {
     std::unique_ptr<ExpressionKind> kind;
@@ -115,6 +125,17 @@ struct UnaryOperation {
 struct Conversion {
     TypeRef target = BuiltinKind::Void;
     Expression operand;
+};
+
+struct PointerOperation {
+    PointerOperator op = PointerOperator::Null;
+    TypeRef pointee = BuiltinKind::Void;
+    std::vector<Expression> arguments;
+};
+
+struct SliceOperation {
+    SliceOperator op = SliceOperator::Length;
+    std::vector<Expression> arguments;
 };
 
 struct StructFieldInit {
@@ -163,7 +184,16 @@ struct StructDef {
     std::vector<std::string> module_path;
 };
 
-using TopLevel = std::variant<FunctionDef, StructDef>;
+struct ExternDef {
+    std::string name;
+    std::string symbol;
+    TypeRef return_type = BuiltinKind::Void;
+    std::vector<Parameter> parameters;
+    SourceLocation location;
+    std::vector<std::string> module_path;
+};
+
+using TopLevel = std::variant<FunctionDef, StructDef, ExternDef>;
 
 struct FurstModule {
     std::string source_file;

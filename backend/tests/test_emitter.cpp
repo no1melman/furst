@@ -237,10 +237,10 @@ TEST(Emitter, LibraryMainKeepsModuleQualifiedName) {
 }
 
 TEST(Emitter, ExecutableMainBecomesEntrySymbol) {
-    auto result = furst::compile("tests/fixtures/library_main.fso", {});
+    auto result = furst::compile("tests/fixtures/executable_main.fso", {});
     ASSERT_TRUE(result.success) << result.error_message;
     EXPECT_TRUE(result.ir.find("define i32 @furst_main") != std::string::npos) << result.ir;
-    EXPECT_TRUE(result.ir.find("Lib__main") == std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("App__main") == std::string::npos) << result.ir;
 }
 
 // -- Float arithmetic --
@@ -503,4 +503,107 @@ TEST(Emitter, EntryPointTakesNoArguments) {
     auto ir = compile_ir("tests/fixtures/unit_function.fso");
     EXPECT_TRUE(contains(ir, "define i32 @furst_main()")) << ir;
     EXPECT_TRUE(contains(ir, "call void @twice(i32 1)")) << ir;
+}
+
+// -- Extern functions --
+
+TEST(Emitter, ExternIsDeclaredUnderItsCSymbolAndCalledDirectly) {
+    auto result = furst::compile("tests/fixtures/extern_call.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("declare i32 @abs(i32)") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("declare i32 @getpid()") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("declare void @exit(i32)") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("call i32 @abs(i32") != std::string::npos) << result.ir;
+    EXPECT_TRUE(result.ir.find("@distance") == std::string::npos) << result.ir;
+}
+
+TEST(Emitter, ExternExtendsNarrowIntegerParameters) {
+    auto result = furst::compile("tests/fixtures/extern_narrow.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("declare i1 @narrow(i8 signext, i16 zeroext, i1 zeroext, i32)") !=
+                std::string::npos)
+        << result.ir;
+}
+
+// -- Raw pointers --
+
+TEST(Emitter, PointerOperationsEmitSingleInstructions) {
+    auto result = furst::compile("tests/fixtures/raw_pointer.fso", {});
+    ASSERT_TRUE(result.success) << result.error_message;
+    for (const auto* expected :
+         {"define i64 @pairSize(ptr %p)", "getelementptr %Pair, ptr %p, i64 1",
+          "store %Pair %structval, ptr %offset", "load %Pair, ptr %offset", "ret ptr null",
+          "icmp eq ptr %calltmp"}) {
+        EXPECT_TRUE(result.ir.find(expected) != std::string::npos) << expected << "\n" << result.ir;
+    }
+}
+
+TEST(Emitter, SizeOfUsesTheTargetsLayoutAtEveryLevel) {
+    for (auto level : {furst::OptLevel::O0, furst::OptLevel::O2}) {
+        auto result = furst::compile("tests/fixtures/raw_pointer.fso", {.output_path = {},
+                                                                        .target_triple = {},
+                                                                        .opt_level = level,
+                                                                        .link_libs = {},
+                                                                        .manifests = {}});
+        ASSERT_TRUE(result.success) << result.error_message;
+        EXPECT_TRUE(result.ir.find("ret i64 16") != std::string::npos) << result.ir;
+    }
+}
+
+TEST(Emitter, ManifestPointersAreDeclaredAsPointers) {
+    char path[] = "/tmp/furst_manifest_XXXXXX";
+    int fd = mkstemp(path);
+    close(fd);
+    std::ofstream(path) << "Dep.Cell.get 2 RawPtr<RawPtr<u8>> i64 RawPtr<Dep.Cell.Box>\n";
+    auto result = furst::compile(
+        "tests/fixtures/simple_add.fso",
+        {.output_path = {}, .target_triple = {}, .link_libs = {}, .manifests = {path}});
+    unlink(path);
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("declare ptr @Dep__Cell__get(i64, ptr)") != std::string::npos)
+        << result.ir;
+}
+
+// -- Byte strings (ADR-0007.1p) --
+
+TEST(Emitter, ByteStringIsAReadOnlyGlobalWithAHiddenNul) {
+    auto ir = compile_ir("tests/fixtures/byte_string.fso");
+    EXPECT_TRUE(contains(ir, R"(private unnamed_addr constant [4 x i8] c"hi\0A\00")")) << ir;
+    EXPECT_TRUE(contains(ir, R"(private unnamed_addr constant [1 x i8] zeroinitializer)")) << ir;
+}
+
+TEST(Emitter, ByteStringIsAPointerAndLength) {
+    auto ir = compile_ir("tests/fixtures/byte_string.fso");
+    EXPECT_TRUE(contains(ir, "define { ptr, i64 } @greeting()")) << ir;
+    EXPECT_TRUE(contains(ir, "ret { ptr, i64 } { ptr @bytes, i64 3 }")) << ir;
+    EXPECT_TRUE(contains(ir, "i64 0 }")) << ir;
+    EXPECT_TRUE(contains(ir, "define { ptr, i64 } @pass({ ptr, i64 } %s)")) << ir;
+}
+
+TEST(Emitter, ManifestSlicesAreDeclaredAsSlices) {
+    char path[] = "/tmp/furst_manifest_XXXXXX";
+    int fd = mkstemp(path);
+    close(fd);
+    std::ofstream(path) << "Dep.Text.trim 1 Slice<u8> Slice<u8>\n";
+    auto result = furst::compile(
+        "tests/fixtures/simple_add.fso",
+        {.output_path = {}, .target_triple = {}, .link_libs = {}, .manifests = {path}});
+    unlink(path);
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(result.ir.find("declare { ptr, i64 } @Dep__Text__trim({ ptr, i64 })") !=
+                std::string::npos)
+        << result.ir;
+}
+
+TEST(Emitter, SliceLengthReadsTheSecondField) {
+    auto ir = compile_ir("tests/fixtures/slice_operations.fso");
+    EXPECT_TRUE(contains(ir, "define i64 @count({ ptr, i64 } %s)")) << ir;
+    EXPECT_TRUE(contains(ir, "%length = extractvalue { ptr, i64 } %s, 1")) << ir;
+}
+
+TEST(Emitter, UnsafePtrReadsTheFirstField) {
+    auto ir = compile_ir("tests/fixtures/slice_operations.fso");
+    EXPECT_TRUE(contains(ir, "define i8 @first({ ptr, i64 } %s)")) << ir;
+    EXPECT_TRUE(contains(ir, "%ptr = extractvalue { ptr, i64 } %s, 0")) << ir;
+    EXPECT_TRUE(contains(ir, "load i8, ptr %ptr")) << ir;
 }

@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <Compile Include="Core/Types.fs" />
+    <Compile Include="Core/Intrinsics.fs" />
     <Compile Include="Core/Ast.fs" />
     <Compile Include="Tokenise/Parsers.fs" />
     <Compile Include="Tokenise/StructParser.fs" />

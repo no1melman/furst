@@ -39,6 +39,7 @@ let rec printExpr (indent: int) (node: ExpressionNode) =
         | StringLiteral s -> printfn "%sStringLiteral \"%s\"" pad s
         | BoolLiteral b -> printfn "%sBoolLiteral %b" pad b
         | CharLiteral c -> printfn "%sCharLiteral U+%04X" pad c
+        | BytesLiteral bytes -> printfn $"{pad}BytesLiteral {Lexer.byteStringText bytes}"
         | SizedIntLiteral (value, kind) -> printfn "%sIntLiteral %O : %s" pad value (Types.typeName kind)
         | Float32Literal f -> printfn "%sFloatLiteral %g : float" pad f
         | UnitLiteral -> printfn "%sUnitLiteral" pad
@@ -81,6 +82,11 @@ let rec printExpr (indent: int) (node: ExpressionNode) =
         printExpr (indent + 2) inner
     | OpenDeclaration parts ->
         printfn "%sopen %s" pad (String.Join(".", parts))
+    | ExternDeclaration details ->
+        printfn "%sExtern \"%s\" = C \"%s\" : %A" pad details.Identifier details.Symbol details.ReturnType
+        for param in details.Parameters do
+            let (Types.Word word) = param.Name
+            printfn "%s  Param \"%s\" : %A" pad word param.Type
 
 let run (file: string) =
     match Compiler.readFile file with

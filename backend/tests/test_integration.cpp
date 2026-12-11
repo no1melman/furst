@@ -3,14 +3,18 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
-static int compile_and_run(const std::string& fixture) {
+static int compile_and_run(const std::string& fixture,
+                           furst::OptLevel opt_level = furst::OptLevel::O0) {
     char tmp[] = "/tmp/furst_integ_XXXXXX";
     int fd = mkstemp(tmp);
     close(fd);
     auto exe_path = std::string(tmp);
 
-    auto result = furst::compile(
-        fixture, {.output_path = exe_path, .target_triple = {}, .link_libs = {}, .manifests = {}});
+    auto result = furst::compile(fixture, {.output_path = exe_path,
+                                           .target_triple = {},
+                                           .opt_level = opt_level,
+                                           .link_libs = {},
+                                           .manifests = {}});
     if (!result.success) {
         unlink(tmp);
         ADD_FAILURE() << "compile failed: " << result.error_message;
@@ -55,6 +59,16 @@ TEST(Integration, StructPassedAndReturnedExitsWithFieldSum) {
 TEST(Integration, NestedStructExitsWithFieldSum) {
     auto exit_code = compile_and_run("tests/fixtures/struct_nested.fso");
     EXPECT_EQ(exit_code, 41);
+}
+
+TEST(Integration, ExternCallsReachLibc) {
+    auto exit_code = compile_and_run("tests/fixtures/extern_call.fso");
+    EXPECT_EQ(exit_code, 42);
+}
+
+TEST(Integration, RawPointersReachTheHeap) {
+    EXPECT_EQ(compile_and_run("tests/fixtures/raw_pointer.fso"), 42);
+    EXPECT_EQ(compile_and_run("tests/fixtures/raw_pointer.fso", furst::OptLevel::O2), 42);
 }
 
 TEST(Integration, LinksIntoPathWithSpaces) {

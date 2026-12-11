@@ -53,9 +53,16 @@ Amendments and supersessions are listed in the index below next to the ADR they 
 | [ADR-0010.3p](ADR-0010.3p-type-holes.md) | ↳ Type Holes (`List<_>`; also extends ADR-0014.1p §2) | Proposed | 2026-12-09 |
 | [ADR-0011](ADR-0011-ffi-and-runtime.md) | Foreign Function Interface and Runtime Library | Proposed | 2026-11-27 |
 | [ADR-0011.1p](ADR-0011.1p-unsafe-gate-covers-extern.md) | ↳ The `unsafe` Gate Covers `extern` | Proposed | 2026-11-28 |
+| [ADR-0011.2p](ADR-0011.2p-extern-stays-in-its-project.md) | ↳ `extern` Stays in Its Project (also amends ADR-0008 "Visibility") | Proposed | 2026-12-10 |
+| [ADR-0011.3p](ADR-0011.3p-rawptr-typing.md) | ↳ `RawPtr<T>` Typing Rules | Proposed | 2026-12-10 |
+| [ADR-0011.4p](ADR-0011.4p-io-wrappers.md) | ↳ I/O Wrappers, One Runtime per Target | Proposed | 2026-12-10 |
 | [ADR-0012](ADR-0012-core-expressions.md) | Core Expressions and Control Flow | Proposed | 2026-11-27 |
 | [ADR-0012.1p](ADR-0012.1p-literal-inference-and-minus-spacing.md) | ↳ Literal Inference and Minus Spacing (also amends ADR-0010 §9) | Proposed | 2026-11-28 |
+| [ADR-0012.2p](ADR-0012.2p-top-level-values-are-constants.md) | ↳ Top-Level Values Are Constants | Proposed | 2026-12-09 |
 | [ADR-0013](ADR-0013-closures.md) | First-Class Functions and Closures | Proposed | 2026-11-27 |
 | [ADR-0013.1p](ADR-0013.1p-frontend-simplifier-and-inline.md) | ↳ Frontend Simplifier, `[<Inline>]`, Pipe in the Standard Library | Proposed | 2026-11-28 |
 | [ADR-0014](ADR-0014-style-is-enforced.md) | Style Is Part of the Language | Proposed | 2026-11-28 |
 | [ADR-0014.1p](ADR-0014.1p-no-underscores-wildcard.md) | ↳ No Underscores in Identifiers, `_` Is the Wildcard | Proposed | 2026-11-28 |
+| [ADR-0015](ADR-0015-comments.md) | Comments Are Single Isolated Lines | Proposed | 2026-12-09 |
+| [ADR-0015.1p](ADR-0015.1p-slash-slash-operator.md) | ↳ `//` After Code Is an Operator | Proposed | 2026-12-09 |
+| [ADR-0016](ADR-0016-core-module-and-sdk.md) | Core Module and SDK | Proposed | 2026-12-11 |

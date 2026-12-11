@@ -1,5 +1,7 @@
 ; Later patterns win in Neovim: general captures first, specific ones after.
 
+(comment) @comment
+
 (identifier) @variable
 
 (type_identifier) @type
@@ -22,6 +24,7 @@
   "open"
   "lib"
   "struct"
+  "extern"
 ] @keyword
 
 (rec_modifier) @keyword
@@ -86,13 +89,19 @@
 (let_definition
   name: (operator_name) @operator)
 
+(extern_declaration
+  name: (identifier) @function)
+
 ; Literals
+
+(c_symbol) @string
 
 (integer) @number
 
 (float) @number.float
 
 (char) @character
+(byte_string) @string
 
 (boolean) @boolean
 

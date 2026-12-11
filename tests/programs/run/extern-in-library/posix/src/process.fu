@@ -1,0 +1,6 @@
+private extern "getpid" cGetPid () : i32
+extern abs (n: i32) : i32
+
+let isRunning () = cGetPid () > 0
+
+let distance (a: i32) (b: i32) = abs (a - b)

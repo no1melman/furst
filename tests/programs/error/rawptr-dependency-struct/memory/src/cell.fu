@@ -1,0 +1,14 @@
+open Furst.Unsafe
+
+struct Box {
+  value: i32
+}
+
+private extern malloc (size: u64) : RawPtr<u8>
+
+let create value =
+  let cell : RawPtr<Box> = RawPtr.cast (malloc 4UL)
+  RawPtr.write cell (Box { value = value })
+  cell
+
+let get (cell: RawPtr<Box>) = (RawPtr.read cell).value

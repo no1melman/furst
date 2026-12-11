@@ -1,0 +1,7 @@
+extern calloc (count: u64) (size: u64) : RawPtr<RawPtr<i32>>
+
+let read x = x + 1
+
+let main args =
+  let p = calloc 1UL 8UL
+  Furst.Unsafe.RawPtr.isNull (Furst.Unsafe.RawPtr.read p) then read 4 | 0

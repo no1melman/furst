@@ -125,3 +125,69 @@ let p =
           (field_initializer
             (field_identifier)
             (integer)))))))
+
+================================================================================
+Extern functions
+================================================================================
+
+extern write (fd: i32) (buf: RawPtr<u8>) : i64
+private extern "getpid" cGetPid () : i32
+--------------------------------------------------------------------------------
+
+(source_file
+  (extern_declaration
+    (identifier)
+    (parameters
+      (typed_parameter
+        (parameter)
+        (type_identifier))
+      (typed_parameter
+        (parameter)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)))))
+    (type_identifier))
+  (extern_declaration
+    (visibility_modifier)
+    (c_symbol)
+    (identifier)
+    (parameters
+      (unit))
+    (type_identifier)))
+
+================================================================================
+Declarations inside a module
+================================================================================
+
+mod Process
+  open Furst
+  struct Id { value: i32 }
+  extern getpid () : i32
+  let processId () = getpid ()
+--------------------------------------------------------------------------------
+
+(source_file
+  (module_declaration
+    (identifier)
+    (block
+      (open_declaration
+        (identifier))
+      (struct_declaration
+        (type_identifier)
+        (field_declaration_list
+          (field_declaration
+            (field_identifier)
+            (type_identifier))))
+      (extern_declaration
+        (identifier)
+        (parameters
+          (unit))
+        (type_identifier))
+      (let_definition
+        (identifier)
+        (parameters
+          (unit))
+        (application
+          (identifier)
+          (unit))))))

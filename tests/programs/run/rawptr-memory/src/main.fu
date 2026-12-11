@@ -1,0 +1,34 @@
+open Furst.Unsafe
+
+struct Pair {
+  small: i32
+  big: i64
+}
+
+extern malloc (size: u64) : RawPtr<u8>
+extern free (p: RawPtr<u8>) : unit
+extern write (fd: i32) (buf: RawPtr<u8>) (count: u64) : i64
+
+let hello () =
+  let buf = malloc 3UL
+  RawPtr.write buf 72uy
+  RawPtr.write (RawPtr.offset buf 1L) 105uy
+  RawPtr.write (RawPtr.offset buf 2L) 10uy
+  ignore (write 1 buf 3UL)
+  free buf
+
+let storePair (p: RawPtr<Pair>) =
+  RawPtr.write (RawPtr.offset p 1L) (Pair { small = 7; big = 30L })
+
+let sumBack (last: RawPtr<Pair>) =
+  let pair = RawPtr.read (RawPtr.offset last (-1L))
+  i64 pair.small + (RawPtr.read (RawPtr.offset last (-1L))).big
+
+let main args =
+  hello ()
+  let none : RawPtr<u8> = RawPtr.null ()
+  let pairs : RawPtr<Pair> = RawPtr.cast (malloc 32UL)
+  storePair pairs
+  let total = i32 (sumBack (RawPtr.offset pairs 2L)) + i32 (RawPtr.sizeOf pairs)
+  free (RawPtr.cast pairs)
+  RawPtr.isNull none && not (RawPtr.isNull pairs) then total | 1

@@ -13,7 +13,7 @@ let add x y =
   x + y
 """
         "main.fu", """
-let run =
+let run () =
   add 1 2
 """
     ]
@@ -33,7 +33,7 @@ let map x =
         "main.fu", """
 open Collections
 
-let run =
+let run () =
   map 1
 """
     ]
@@ -45,7 +45,7 @@ let run =
 let ``Forward reference to undeclared function is rejected`` () =
     let result = compileSource [
         "app.fu", """
-let run =
+let run () =
   helper 5
 
 let helper x =

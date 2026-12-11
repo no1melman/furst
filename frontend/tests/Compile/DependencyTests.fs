@@ -11,7 +11,7 @@ let ``Manifest symbols are resolvable via open`` () =
                         "main.fu", """
 open Dep.Helpers
 
-let run =
+let run () =
   greet 42
 """
                     ]
@@ -25,7 +25,7 @@ let ``Manifest symbols are resolvable via qualified name`` () =
                     [| "Dep.Helpers.greet 1" |]
                     [
                         "main.fu", """
-let run =
+let run () =
   Dep.Helpers.greet 42
 """
                     ]

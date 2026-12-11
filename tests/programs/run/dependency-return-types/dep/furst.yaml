@@ -1,0 +1,7 @@
+name: dep
+version: 0.1.0
+type: library
+library:
+  name: Dep
+sources:
+  - src/a.fu

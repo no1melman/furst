@@ -75,6 +75,20 @@ let letBlockParser =
 let andBlockParser =
   bindingHeadParser (andWordTokenParser .>> pManyWhitespace1 |>> List.singleton)
 
+let externBlockParser =
+  let introducer =
+    attempt (opt (privateWordTokenParser .>> pManyWhitespace) .>>. externWordTokenParser) .>> pManyWhitespace
+    |>> fun (maybePrivate, externToken) -> Option.toList maybePrivate @ [ externToken ]
+  pipe5
+    introducer
+    (opt (cSymbolTokenParser .>> pManyWhitespace))
+    (wordTokenParser <?> "Expecting a name for the C function" .>>. opt typeParamListTokenParser .>> pManyWhitespace)
+    (opt (parameterDefinitionParser .>> pManyWhitespace))
+    (opt (typeIdentifierTokenParser .>> pManyWhitespace1 .>>. typeChoicesTokenParser |>> List.fromPair))
+    (fun introducerTokens symbol (name, typeParams) parameters returnType ->
+        [ yield! introducerTokens; yield! Option.toList symbol; name; yield! Option.toList typeParams
+          yield! Option.defaultValue [] parameters; yield! Option.defaultValue [] returnType ])
+
 let fieldParser =
   pipe3
     (spaces >>. wordTokenParser .>> spaces <?> "Expecting a field name")
@@ -139,6 +153,11 @@ let userOperatorTokenParser : Parser<TokenWithMetadata, BlockScopeParserState> =
                         stream.Seek(startIndex)
             result
 
+let private undefinedSlashSlashMessage = "`//` isn't defined as an operator; comments go on their own line"
+
+let private undefinedSlashSlashParser : Parser<TokenWithMetadata> =
+  lookAhead (pstring "//") >>. failFatally undefinedSlashSlashMessage
+
 let tokenParser =
   choice [
     modWordTokenParser
@@ -154,6 +173,7 @@ let tokenParser =
     enclosementOpenOperatorTokenParser
     enclosementClosedOperatorTokenParser
     attempt userOperatorTokenParser
+    undefinedSlashSlashParser
     barBarBarSymbolTokenParser
     barBarSymbolTokenParser
     pipeSymbolTokenParser
@@ -178,6 +198,7 @@ let tokenParser =
     typeWordTokenParser
     numberLiteralTokenParser
     charLiteralTokenParser
+    byteStringTokenParser
     fieldSuffixTokenParser
     qualifiedNameParser
   ]
@@ -206,6 +227,7 @@ braceGroupParserRef.Value <-
 let pPotentialExpr =
   (attempt letBlockParser <!> "let block")
   <|> attempt andBlockParser
+  <|> externBlockParser
   <|> braceGroupParser
   <|> (tokenParser |>> List.singleton <!> "Token parser")
 
@@ -284,7 +306,47 @@ let private malformedTypeError (docName: string) (rows: Row list) : string optio
            Some $"{docName}:{line}:{col}: {message}"
        | _ -> None)
 
-let tokenise docName code =
+type private SourceLine =
+  | Blank
+  | Comment of column: int
+  | Code
+
+let private classify (line: string) =
+  let trimmed = line.TrimStart(' ', '\t', '\f')
+  if trimmed.TrimEnd('\r').Length = 0 then Blank
+  elif trimmed.StartsWith "//" then Comment (line.Length - trimmed.Length + 1)
+  else Code
+
+/// ADR-0015: comment lines are checked, then blanked so line numbers stay put.
+/// Extra pass over the source, and each comment rescans for its neighbours; tracking the previous row while lexing would do it in one pass.
+let private stripComments (docName: string) (code: string) : Result<string, string> =
+  let lines = code.Split '\n'
+  let kinds = lines |> Array.map classify
+  let neighbour step i =
+    Seq.initInfinite (fun n -> i + step * (n + 1))
+    |> Seq.takeWhile (fun j -> j >= 0 && j < kinds.Length)
+    |> Seq.map (fun j -> kinds.[j])
+    |> Seq.tryFind ((<>) Blank)
+  let check i kind =
+    match kind with
+    | Comment col ->
+        let at message = Some $"{docName}:{i + 1}:{col}: {message}"
+        if lines.[i].Substring(col - 1).StartsWith "///" then at "`///` is reserved for documentation"
+        else
+          match neighbour -1 i, neighbour 1 i with
+          | Some (Comment _), _ | _, Some (Comment _) -> at "comments can't be next to each other; write one line"
+          | Some Code, Some Code -> None
+          | _ -> at "a comment needs code above and below it"
+    | _ -> None
+  match kinds |> Array.indexed |> Array.tryPick (fun (i, kind) -> check i kind) with
+  | Some error -> Result.Error error
+  | None ->
+      lines
+      |> Array.mapi (fun i line -> match kinds.[i] with Comment _ -> "" | _ -> line)
+      |> String.concat "\n"
+      |> Result.Ok
+
+let private lex docName code =
   runParserOnString (pLineExpr .>> pEndOfInput) BlockScopeParserState.Default docName code
   |> function
      | Success (lines, _, _) ->
@@ -299,12 +361,28 @@ let tokenise docName code =
          let unexpected =
            ErrorMessageList.ToSortedArray error.Messages
            |> Array.tryPick (function
-                | :? ErrorMessage.Message as m when m.String.StartsWith "unexpected character" -> Some m.String
+                | :? ErrorMessage.Message as m
+                    when m.String.StartsWith "unexpected character" || m.String = undefinedSlashSlashMessage -> Some m.String
                 | _ -> None)
          match unexpected with
          | Some message -> Result.Error $"{docName}:{error.Position.Line}:{error.Position.Column}: {message}"
          | None -> Result.Error e
 
+let tokenise docName code =
+  stripComments docName code |> Result.bind (lex docName)
+
+
+let private escapeByte (value: byte) : string =
+  match char value with
+  | '"' -> "\\\""
+  | '\\' -> "\\\\"
+  | c when c >= ' ' && c <= '~' -> string c
+  | _ -> $"\\x%02X{value}"
+
+/// `b"..."` source text for the bytes, for printing tokens and the AST
+let byteStringText (bytes: byte[]) =
+  let text = bytes |> Array.map escapeByte |> String.concat ""
+  $"b\"{text}\""
 
 let rec printRow (row: Row) : unit =
   let sb = StringBuilder()
@@ -318,6 +396,7 @@ let rec printRow (row: Row) : unit =
        | Lib
        | Private
        | Let
+       | Extern
        | Struct
        | Goto
        | Assignment
@@ -362,6 +441,8 @@ let rec printRow (row: Row) : unit =
        | NumberLiteral (FloatValue (f, kind)) -> sprintf "%g%s " f (typeName kind) |> append
        | BooleanLiteral b -> sprintf "%b " b |> append
        | CharacterLiteral c -> sprintf "'%s' " (System.Char.ConvertFromUtf32 c) |> append
+       | ByteStringLiteral bytes -> $"{byteStringText bytes} " |> append
+       | CSymbol symbol -> sprintf "\"%s\" " symbol |> append
        | OperatorName n -> sprintf "%s " n |> append
        | OperatorUse n -> sprintf "%s " n |> append
        | NoToken -> ()

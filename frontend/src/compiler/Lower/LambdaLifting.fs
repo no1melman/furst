@@ -4,8 +4,8 @@ open Types
 open Ast
 open Lowered
 
-let private loweredParams (details: FunctionDetails) =
-    details.Parameters |> List.map (fun param -> let (Word word) = param.Name in { Name = word; Type = param.Type })
+let private loweredParams (parameters: ParameterExpression list) : LoweredParam list =
+    parameters |> List.map (fun param -> let (Word word) = param.Name in { Name = word; Type = param.Type })
 
 let private bodyOf (details: FunctionDetails) =
     let (BodyExpression body) = details.Body
@@ -20,26 +20,36 @@ let rec private collectIdents (nodes: ExpressionNode list) : Set<string> =
         | expr -> collectIdents (children expr) |> Set.union acc
     ) Set.empty
 
-let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevelDef list =
+/// Definitions keep their source order: a lifted function goes right before the function it was written in,
+/// so everything a definition uses is either above it or in its `RecursiveGroup`
+let liftLambdas (modulePath: ModulePath) (opens: string list list) (nodes: ExpressionNode list) : TopLevelDef list =
     let mutable hoisted : LoweredFunctionDef list = []
     // nested function name -> mangled name, for the scope being lifted
     let mutable nameRewrites : Map<string, string> = Map.empty
     // mangled name -> enclosing variables it captures, passed before its own arguments
     let mutable captures : Map<string, LoweredParam list> = Map.empty
+    // the `let rec` groups around the function being lifted
+    let mutable enclosingGroups : string list = []
 
     let scoped (lift: unit -> 'a) : 'a =
-        let saved = nameRewrites
+        let savedRewrites, savedGroups = nameRewrites, enclosingGroups
         let result = lift ()
-        nameRewrites <- saved
+        nameRewrites <- savedRewrites
+        enclosingGroups <- savedGroups
         result
+
+    let liftedIn (recursiveGroup: string list) (lift: unit -> 'a) : 'a =
+        scoped (fun () ->
+            enclosingGroups <- recursiveGroup
+            lift ())
 
     let rec liftBody (parentName: string) (scope: LoweredParam list) (body: ExpressionNode list) : ExpressionNode list =
         match body with
         | [] -> []
         | { Expr = FunctionDefinitionExpression _ } :: _ ->
             let group, rest = takeRecursiveGroup functionDetailsOf body
-            let lifted = liftGroup parentName scope group
-            lifted @ liftBody parentName scope rest
+            liftGroup parentName scope group |> ignore
+            liftBody parentName scope rest
         | ({ Expr = LetBindingExpression letBinding } as node) :: rest ->
             let bound = { Name = letBinding.Name; Type = letBinding.Type }
             let scope' = (scope |> List.filter (fun param -> param.Name <> letBinding.Name)) @ [ bound ]
@@ -68,9 +78,10 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
         for _, details in members do
             captures <- Map.add (mangled details) captured captures
 
+        let recursiveGroup = (if recursive then members |> List.map (snd >> mangled) else []) @ enclosingGroups
         for node, details in members do
-            let allParams = captured @ loweredParams details
-            let liftedBody = scoped (fun () -> liftBody (mangled details) allParams (bodyOf details))
+            let allParams = captured @ loweredParams details.Parameters
+            let liftedBody = liftedIn recursiveGroup (fun () -> liftBody (mangled details) allParams (bodyOf details))
             hoisted <- {
                 Name = mangled details
                 ReturnType = details.Type
@@ -79,7 +90,8 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                 Location = node.Location
                 ModulePath = modulePath
                 Visibility = Visibility.Private
-                RecursiveGroup = if recursive then members |> List.map (snd >> mangled) else []
+                RecursiveGroup = recursiveGroup
+                Opens = opens
             } :: hoisted
 
         if not recursive then registerNames ()
@@ -95,7 +107,7 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                 Map.tryFind rewrittenName captures
                 |> Option.defaultValue []
                 |> List.map (fun param -> nodeAt node.Location (IdentifierExpression param.Name))
-            { node with Expr = FunctionCallExpression { FunctionName = rewrittenName; Arguments = extraArgs @ List.map lift functionCall.Arguments } }
+            { node with Expr = FunctionCallExpression { functionCall with FunctionName = rewrittenName; Arguments = extraArgs @ List.map lift functionCall.Arguments } }
         | IfExpression ifExpr ->
             { node with
                 Expr = IfExpression {
@@ -104,66 +116,77 @@ let liftLambdas (modulePath: ModulePath) (nodes: ExpressionNode list) : TopLevel
                     Else = scoped (fun () -> liftBody parentName scope ifExpr.Else) } }
         | other -> { node with Expr = mapChildren lift other }
 
-    let topDefs =
-        nodes
-        |> groupRecursive functionDetailsOf
-        |> List.collect (fun group ->
-            let recursiveGroup =
-                match group |> List.choose functionDetailsOf with
-                | first :: _ as members when first.Recursion = Recursive -> members |> List.map _.Identifier
-                | _ -> []
-            group |> List.collect (fun node ->
-            match node.Expr with
-            | FunctionDefinitionExpression funcDef ->
-                let details = funcDetails funcDef
-                let ownParams = loweredParams details
-                let liftedBody = scoped (fun () -> liftBody details.Identifier ownParams (bodyOf details))
-                let lowered = {
-                    Name = details.Identifier
-                    ReturnType = details.Type
-                    Parameters = ownParams
-                    Body = liftedBody
-                    Location = node.Location
-                    ModulePath = modulePath
-                    Visibility = details.Visibility
-                    RecursiveGroup = recursiveGroup
-                }
-                [ TopFunction lowered ]
-            | StructExpression structDef ->
-                [ TopStruct {
-                    Name = structDef.Name
-                    Fields = structDef.Fields
-                    Location = node.Location
-                    ModulePath = modulePath
-                } ]
-            | LetBindingExpression letBinding ->
-                // top-level let binding -> zero-param function
-                [ TopFunction {
-                    Name = letBinding.Name
-                    ReturnType = letBinding.Type
-                    Parameters = []
-                    Body = [ letBinding.Value ]
-                    Location = node.Location
-                    ModulePath = modulePath
-                    Visibility = letBinding.Visibility
-                    RecursiveGroup = []
-                } ]
-            | OpenDeclaration parts ->
-                [ TopOpen parts ]
-            | ModuleDeclaration _ | LibDeclaration _ ->
-                [] // declarations don't produce lowered defs
-            | _ ->
-                // top-level expression -> wrap in anonymous
-                [ TopFunction {
-                    Name = "_main"
-                    ReturnType = Inferred
-                    Parameters = []
-                    Body = [ node ]
-                    Location = node.Location
-                    ModulePath = modulePath
-                    Visibility = Visibility.Public
-                    RecursiveGroup = []
-                } ]))
+    let lowerNode (recursiveGroup: string list) (node: ExpressionNode) : TopLevelDef list =
+        match node.Expr with
+        | FunctionDefinitionExpression funcDef ->
+            let details = funcDetails funcDef
+            let ownParams = loweredParams details.Parameters
+            let liftedBody = liftedIn recursiveGroup (fun () -> liftBody details.Identifier ownParams (bodyOf details))
+            let lowered = {
+                Name = details.Identifier
+                ReturnType = details.Type
+                Parameters = ownParams
+                Body = liftedBody
+                Location = node.Location
+                ModulePath = modulePath
+                Visibility = details.Visibility
+                RecursiveGroup = recursiveGroup
+                Opens = opens
+            }
+            [ TopFunction lowered ]
+        | StructExpression structDef ->
+            [ TopStruct {
+                Name = structDef.Name
+                Fields = structDef.Fields
+                Location = node.Location
+                ModulePath = modulePath
+            } ]
+        | LetBindingExpression letBinding ->
+            // top-level let binding -> zero-param function
+            [ TopFunction {
+                Name = letBinding.Name
+                ReturnType = letBinding.Type
+                Parameters = []
+                Body = [ letBinding.Value ]
+                Location = node.Location
+                ModulePath = modulePath
+                Visibility = letBinding.Visibility
+                RecursiveGroup = []
+                Opens = opens
+            } ]
+        | ExternDeclaration details ->
+            [ TopExtern {
+                Name = details.Identifier
+                Symbol = details.Symbol
+                Parameters = loweredParams details.Parameters
+                ReturnType = details.ReturnType
+                Location = node.Location
+                ModulePath = modulePath
+                Visibility = details.Visibility
+            } ]
+        | OpenDeclaration _ | ModuleDeclaration _ | LibDeclaration _ ->
+            [] // declarations don't produce lowered defs
+        | _ ->
+            // top-level expression -> wrap in anonymous
+            [ TopFunction {
+                Name = "_main"
+                ReturnType = Inferred
+                Parameters = []
+                Body = [ node ]
+                Location = node.Location
+                ModulePath = modulePath
+                Visibility = Visibility.Public
+                RecursiveGroup = []
+                Opens = opens
+            } ]
 
-    // hoisted fns come first (dependencies before dependents)
-    (hoisted |> List.rev |> List.map TopFunction) @ topDefs
+    nodes
+    |> groupRecursive functionDetailsOf
+    |> List.collect (fun group ->
+        let recursiveGroup =
+            match group |> List.choose functionDetailsOf with
+            | first :: _ as members when first.Recursion = Recursive -> members |> List.map _.Identifier
+            | _ -> []
+        hoisted <- []
+        let lowered = group |> List.collect (lowerNode recursiveGroup)
+        (hoisted |> List.rev |> List.map TopFunction) @ lowered)

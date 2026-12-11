@@ -38,6 +38,7 @@ let openWordTokenParser : Parser<_> = withPosition (keyword "open" >>% Open)
 let libWordTokenParser : Parser<_> = withPosition (keyword "lib" >>% Lib)
 let privateWordTokenParser : Parser<_> = withPosition (keyword "private" >>% Private)
 let letWordTokenParser : Parser<_> = withPosition (keyword "let" >>% Let)
+let externWordTokenParser : Parser<_> = withPosition (keyword "extern" >>% Extern)
 let recWordTokenParser : Parser<_> = withPosition (keyword "rec" >>% RecKeyword)
 let andWordTokenParser : Parser<_> = withPosition (keyword "and" >>% AndKeyword)
 let structWordTokenParser : Parser<_> = withPosition (keyword "struct" <?> "Expecting struct" >>% Struct)
@@ -117,7 +118,7 @@ let typeParamListTokenParser : Parser<_> =
     let closed names = (pchar '>' >>% check names) <|> preturn (MalformedType "expected `,` or `>` in the type parameter list")
     withPosition (pchar '<' >>. inlineSpaces >>. (empty <|> (sepBy1 name (pchar ',') >>= closed)))
 
-let isOperatorSymbolChar c = c = '|' || c = '>' || c = '<' || c = '+' || c = '-' || c = '*'
+let isOperatorSymbolChar c = c = '|' || c = '>' || c = '<' || c = '+' || c = '-' || c = '*' || c = '/'
 
 let private symbolCharToWord (c: char) : string =
     match c with
@@ -127,6 +128,7 @@ let private symbolCharToWord (c: char) : string =
     | '+' -> "add"
     | '-' -> "sub"
     | '*' -> "mul"
+    | '/' -> "div"
     | _ -> "unknown"
 
 let mangleOperatorName (symbols: string) : string =
@@ -166,6 +168,8 @@ let qualifiedNameParser : Parser<_> =
 let fieldSuffixTokenParser : Parser<_> =
     withPosition (pchar '.' >>. sepBy1 wordParser (pchar '.') |>> FieldSuffix)
 let wordTokenParser : Parser<_> = withPosition (wordParser |>> (Word >> Name))
+let cSymbolTokenParser : Parser<_> =
+    withPosition (between (pchar '"') (pchar '"') (manySatisfy (fun c -> c <> '"' && c <> '\n')) |>> CSymbol)
 let parameterTokenParser : Parser<_> = withPosition (wordParser |>> Parameter)
 
 let private integerSuffixes =
@@ -228,6 +232,8 @@ let numberLiteralTokenParser : Parser<_> =
             decimalLiteral
         ] |>> NumberLiteral)
 
+let private commonEscapes = [ 'n', 10; 't', 9; 'r', 13; '0', 0; '\\', int '\\'; '"', int '"' ]
+
 let charLiteralTokenParser : Parser<_> =
     let scalar (codePoint: int) : Parser<int> =
         if codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF) then
@@ -240,13 +246,8 @@ let charLiteralTokenParser : Parser<_> =
             else scalar (System.Convert.ToInt32(hex, 16))
     let escape =
         pchar '\\' >>. choice [
-            pchar 'n' >>% 10
-            pchar 't' >>% 9
-            pchar 'r' >>% 13
-            pchar '0' >>% 0
-            pchar '\\' >>% int '\\'
+            choice (commonEscapes |> List.map (fun (letter, code) -> pchar letter >>% code))
             pchar '\'' >>% int '\''
-            pchar '"' >>% int '"'
             unicodeEscape
         ]
     let plain =
@@ -259,6 +260,28 @@ let charLiteralTokenParser : Parser<_> =
     withPosition (
         pchar '\'' >>. (escape <|> plain) .>> (pchar '\'' <?> "closing ' of char literal")
         |>> CharacterLiteral)
+
+/// `b"..."` (ADR-0007.1p): one line, ASCII or escapes
+let byteStringTokenParser : Parser<_> =
+    let isPlain c = System.Char.IsAscii c && c <> '"' && c <> '\\' && c <> '\n' && c <> '\r'
+    let plain = satisfy isPlain |>> byte
+    let hexByte =
+        manyMinMaxSatisfyL 2 2 isHex "two hex digits" |>> fun digits -> System.Convert.ToByte(digits, 16)
+    let escapeBody =
+        lookAhead anyChar >>= fun letter ->
+            match List.tryFind (fst >> (=) letter) commonEscapes with
+            | Some (_, code) -> skipAnyChar >>% byte code
+            | None when letter = 'x' -> skipAnyChar >>. hexByte
+            | None -> failFatally $"unknown escape `\\{letter}` in a byte string; use `\\n \\r \\t \\\\ \\\" \\0` or `\\xHH`"
+    let escape = satisfy ((=) '\\') >>. escapeBody
+    let nonAscii =
+        let surrogatePair = satisfy System.Char.IsHighSurrogate .>>. satisfy System.Char.IsLowSurrogate |>> fun (high, low) -> $"{high}{low}"
+        lookAhead (surrogatePair <|> (satisfy (System.Char.IsAscii >> not) |>> string))
+        >>= fun text ->
+            let escapes = System.Text.Encoding.UTF8.GetBytes text |> Array.map (fun b -> $"\\x%02X{b}") |> String.concat ""
+            failFatally $"`{text}` isn't ASCII; in a byte string write its bytes: `{escapes}`"
+    let close = satisfy ((=) '"') <|> fail "this byte string isn't closed; it must end with `\"` on the same line"
+    withPosition (pstring "b\"" >>. many (choice [ plain; escape; nonAscii ]) .>> close |>> (Array.ofList >> ByteStringLiteral))
 
 let allSpaces : Parser<_> =
   (fun stream ->

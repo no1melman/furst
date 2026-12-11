@@ -29,13 +29,13 @@ struct EmittedModule {
 
 Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& ast_module,
                                                 const std::vector<std::string>& manifests = {},
-                                                OutputKind output_kind = OutputKind::Executable);
+                                                OutputKind output_kind = OutputKind::Executable,
+                                                const std::string& target_triple = {});
 
 void optimize_module(llvm::Module& module, OptLevel level);
 
 std::string print_ir(const llvm::Module& module);
 
-Result<std::string, CompileError> emit_object(EmittedModule& emitted, const std::string& path,
-                                              const std::string& target_triple = {});
+Result<std::string, CompileError> emit_object(EmittedModule& emitted, const std::string& path);
 
 } // namespace furst

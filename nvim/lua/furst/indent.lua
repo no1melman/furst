@@ -4,6 +4,9 @@ local M = {}
 function M.get()
   local lnum = vim.v.lnum
   local prev = vim.fn.prevnonblank(lnum - 1)
+  while prev > 0 and vim.fn.getline(prev):match("^%s*//") do
+    prev = vim.fn.prevnonblank(prev - 1)
+  end
   if prev == 0 then
     return 0
   end

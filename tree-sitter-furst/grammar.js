@@ -24,9 +24,9 @@ const sep1 = (rule, separator) => seq(rule, repeat(seq(separator, rule)));
 module.exports = grammar({
   name: 'furst',
 
-  externals: $ => [$._newline, $._indent, $._dedent, $._error_sentinel],
+  externals: $ => [$._newline, $._indent, $._dedent, $.comment, $._error_sentinel],
 
-  extras: _ => [/[ \t\f\r\n]/],
+  extras: $ => [/[ \t\f\r\n]/, $.comment],
 
   word: $ => $.identifier,
 
@@ -38,13 +38,20 @@ module.exports = grammar({
       $.library_declaration,
       $.open_declaration,
       $.struct_declaration,
+      $.extern_declaration,
       $._statement,
     ),
 
     module_declaration: $ => seq(
       'mod',
       field('name', $._module_name),
-      choice($._newline, field('body', $.block)),
+      choice($._newline, field('body', alias($._module_block, $.block))),
+    ),
+
+    _module_block: $ => seq(
+      $._indent,
+      repeat1(choice($.open_declaration, $.struct_declaration, $.extern_declaration, $._statement)),
+      $._dedent,
     ),
 
     library_declaration: $ => seq('lib', field('name', $._module_name), $._newline),
@@ -74,6 +81,21 @@ module.exports = grammar({
       field('type', $._type),
     ),
 
+    extern_declaration: $ => seq(
+      optional($.visibility_modifier),
+      'extern',
+      optional(field('symbol', $.c_symbol)),
+      field('name', $.identifier),
+      field('parameters', alias($._extern_parameters, $.parameters)),
+      ':',
+      field('return_type', $._type),
+      $._newline,
+    ),
+
+    c_symbol: _ => token(seq('"', /[a-zA-Z_][a-zA-Z0-9_]*/, '"')),
+
+    _extern_parameters: $ => choice($.unit, repeat1($.typed_parameter)),
+
     _statement: $ => choice(
       $.let_definition,
       $.expression_statement,
@@ -100,7 +122,7 @@ module.exports = grammar({
     visibility_modifier: _ => 'private',
     rec_modifier: _ => 'rec',
 
-    operator_name: _ => token(seq('(', /[|<>+\-*]{1,5}/, ')')),
+    operator_name: _ => token(seq('(', /[|<>+\-*\/]{1,5}/, ')')),
 
     type_parameters: $ => seq(
       token.immediate('<'),
@@ -183,7 +205,7 @@ module.exports = grammar({
       ))));
     },
 
-    user_operator: _ => /[|<>+\-*]{2,5}/,
+    user_operator: _ => /[|<>+\-*\/]{2,5}/,
 
     unary_expression: $ => prec(PREC.unary, seq(
       field('operator', choice('-', 'not', '~~~')),
@@ -204,6 +226,7 @@ module.exports = grammar({
       $.integer,
       $.float,
       $.char,
+      $.byte_string,
       $.boolean,
       $.unit,
     ),
@@ -245,6 +268,8 @@ module.exports = grammar({
     float: _ => token(/[0-9][0-9_]*(\.[0-9][0-9_]*([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)[fF]?/),
 
     char: _ => token(seq("'", choice(/[^'\\\n]/, /\\[ntr0\\'"]/, /\\u\{[0-9a-fA-F]+\}/), "'")),
+
+    byte_string: _ => token(seq('b"', repeat(choice(/[\x00-\x09\x0B\x0C\x0E-\x21\x23-\x5B\x5D-\x7F]/, /\\[nrt0\\"]/, /\\x[0-9a-fA-F]{2}/)), '"')),
 
     boolean: _ => choice('true', 'false'),
 

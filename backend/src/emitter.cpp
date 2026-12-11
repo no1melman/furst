@@ -23,6 +23,7 @@
 
 namespace furst {
 
+// A unit name maps to nullptr
 using NamedValues = std::unordered_map<std::string, llvm::Value*>;
 using NameMap = std::unordered_map<std::string, std::string>;
 
@@ -108,7 +109,11 @@ static llvm::Type* resolve_type(llvm::LLVMContext& ctx, const StructRegistry& st
         case ast::BuiltinKind::Void:
             return llvm::Type::getVoidTy(ctx);
         case ast::BuiltinKind::String:
-            return llvm::PointerType::getUnqual(llvm::Type::getInt8Ty(ctx));
+        case ast::BuiltinKind::RawPtr:
+            return llvm::PointerType::getUnqual(ctx);
+        case ast::BuiltinKind::Slice:
+            return llvm::StructType::get(
+                ctx, {llvm::PointerType::getUnqual(ctx), llvm::Type::getInt64Ty(ctx)});
         }
     }
     auto it = structs.find(std::get<std::string>(type_ref));
@@ -147,7 +152,7 @@ static std::string llvm_type_name(const llvm::Type* type) {
         return "double";
     }
     if (type->isPointerTy()) {
-        return "string";
+        return "pointer";
     }
     if (type->isVoidTy()) {
         return "void";
@@ -174,6 +179,13 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
                                     const NameMap& name_map, const StructRegistry& structs,
                                     const ast::Expression& expr, std::optional<CompileError>* err);
 
+// CreateGlobalString adds the hidden NUL of ADR-0007.1p §3; the length leaves it out
+static llvm::Value* emit_bytes(llvm::IRBuilder<>& builder, const std::vector<uint8_t>& bytes) {
+    auto text = llvm::StringRef(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    auto* data = builder.CreateGlobalString(text, "bytes");
+    return llvm::ConstantStruct::getAnon({data, builder.getInt64(bytes.size())});
+}
+
 static llvm::Value* emit_literal(llvm::IRBuilder<>& builder, const StructRegistry& structs,
                                  const ast::LiteralValue& lit, const ast::TypeRef& resolved_type) {
     auto* type = resolve_type(builder.getContext(), structs, resolved_type);
@@ -182,6 +194,8 @@ static llvm::Value* emit_literal(llvm::IRBuilder<>& builder, const StructRegistr
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, std::string>) {
                 return nullptr;
+            } else if constexpr (std::is_same_v<T, std::vector<uint8_t>>) {
+                return emit_bytes(builder, value);
             } else if constexpr (std::is_same_v<T, bool>) {
                 return builder.getInt1(value);
             } else if constexpr (std::is_same_v<T, char32_t>) {
@@ -508,6 +522,125 @@ static llvm::Value* emit_conversion(llvm::IRBuilder<>& builder, llvm::Module& mo
     return nullptr;
 }
 
+static llvm::Value* emit_slice_operation(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                         NamedValues& names, const DebugCtx& dbg,
+                                         const NameMap& name_map, const StructRegistry& structs,
+                                         const ast::SliceOperation& operation,
+                                         const ast::SourceLocation& loc,
+                                         std::optional<CompileError>* err) {
+    if (operation.arguments.size() != 1) {
+        *err = UnsupportedExpression{
+            .context = "slice operation",
+            .detail = "wrong arguments",
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return nullptr;
+    }
+    auto* slice =
+        emit_expression(builder, mod, names, dbg, name_map, structs, operation.arguments[0], err);
+    if (err->has_value()) {
+        return nullptr;
+    }
+    auto* slice_type = resolve_type(builder.getContext(), structs, ast::BuiltinKind::Slice);
+    if (slice == nullptr || slice->getType() != slice_type) {
+        *err = TypeMismatch{
+            .context = "slice operation",
+            .expected = llvm_type_name(slice_type),
+            .actual = slice == nullptr ? "void" : llvm_type_name(slice->getType()),
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return nullptr;
+    }
+    set_debug_loc(builder, dbg, loc);
+    switch (operation.op) {
+    case ast::SliceOperator::Length:
+        return builder.CreateExtractValue(slice, 1, "length");
+    case ast::SliceOperator::Pointer:
+        return builder.CreateExtractValue(slice, 0, "ptr");
+    }
+    return nullptr;
+}
+
+// Offsets carry no `inbounds`: RawPtr promises nothing about the memory around it.
+static llvm::Value* emit_pointer_operation(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                           NamedValues& names, const DebugCtx& dbg,
+                                           const NameMap& name_map, const StructRegistry& structs,
+                                           const ast::PointerOperation& operation,
+                                           const ast::SourceLocation& loc,
+                                           std::optional<CompileError>* err) {
+    auto args = std::vector<llvm::Value*>{};
+    for (const auto& argument : operation.arguments) {
+        auto* value = emit_expression(builder, mod, names, dbg, name_map, structs, argument, err);
+        if (err->has_value()) {
+            return nullptr;
+        }
+        if (value != nullptr) {
+            args.push_back(value);
+        }
+    }
+    set_debug_loc(builder, dbg, loc);
+
+    auto invalid = [&](const std::string& detail) {
+        *err = UnsupportedExpression{
+            .context = "pointer operation",
+            .detail = detail,
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return nullptr;
+    };
+    auto* ptr_type = builder.getPtrTy();
+    auto expected = std::vector<llvm::Type*>{};
+    auto* pointee = resolve_type(builder.getContext(), structs, operation.pointee);
+    switch (operation.op) {
+    case ast::PointerOperator::Null:
+        break;
+    case ast::PointerOperator::IsNull:
+    case ast::PointerOperator::Cast:
+    case ast::PointerOperator::Read:
+    case ast::PointerOperator::SizeOf:
+        expected = {ptr_type};
+        break;
+    case ast::PointerOperator::Offset:
+        expected = {ptr_type, builder.getInt64Ty()};
+        break;
+    case ast::PointerOperator::Write:
+        expected = {ptr_type, pointee};
+        break;
+    }
+    if (!std::ranges::equal(args, expected, {}, &llvm::Value::getType)) {
+        return invalid("wrong arguments");
+    }
+
+    switch (operation.op) {
+    case ast::PointerOperator::Null:
+        return llvm::ConstantPointerNull::get(ptr_type);
+    case ast::PointerOperator::IsNull:
+        return builder.CreateIsNull(args[0], "isnull");
+    case ast::PointerOperator::Cast:
+        return args[0];
+    default:
+        break;
+    }
+
+    if (pointee == nullptr || !pointee->isSized()) {
+        return invalid("pointee has no size");
+    }
+    switch (operation.op) {
+    case ast::PointerOperator::Offset:
+        return builder.CreateGEP(pointee, args[0], args[1], "offset");
+    case ast::PointerOperator::Read:
+        return builder.CreateLoad(pointee, args[0], "read");
+    case ast::PointerOperator::Write:
+        builder.CreateStore(args[1], args[0]);
+        return nullptr;
+    default:
+        return builder.getInt64(mod.getDataLayout().getTypeAllocSize(pointee).getFixedValue());
+    }
+}
+
 // Allocas live in the entry block so mem2reg can promote them even after branches, and so a
 // self tail call's loop doesn't allocate a new slot per iteration.
 static llvm::AllocaInst* create_entry_alloca(llvm::IRBuilder<>& builder, llvm::Type* type,
@@ -524,6 +657,9 @@ static llvm::Value* emit_let_binding(llvm::IRBuilder<>& builder, llvm::Module& m
                                      std::optional<CompileError>* err) {
     auto* val = emit_expression(builder, mod, names, dbg, name_map, structs, binding.value, err);
     if (val == nullptr) {
+        if (!err->has_value() && is_unit(binding.type)) {
+            names[binding.name] = nullptr;
+        }
         return nullptr;
     }
 
@@ -629,7 +765,7 @@ static std::optional<StructPointer> struct_pointer(llvm::IRBuilder<>& builder, N
         if (it == names.end()) {
             return std::nullopt;
         }
-        auto* alloca = llvm::dyn_cast<llvm::AllocaInst>(it->second);
+        auto* alloca = llvm::dyn_cast_if_present<llvm::AllocaInst>(it->second);
         if (alloca == nullptr) {
             return std::nullopt;
         }
@@ -776,10 +912,15 @@ static llvm::CallInst* emit_call(llvm::IRBuilder<>& builder, llvm::Module& mod, 
 
 // A top-level constant is a zero-parameter function; a reference to it calls it.
 static llvm::Value* emit_constant_ref(llvm::IRBuilder<>& builder, llvm::Module& mod,
-                                      const NameMap& name_map, const std::string& name) {
+                                      const NameMap& name_map, const std::string& name,
+                                      const ast::SourceLocation& loc,
+                                      std::optional<CompileError>* err) {
     auto* constant = mod.getFunction(callee_symbol(name_map, name));
-    if (constant == nullptr || constant->arg_size() != 0 ||
-        constant->getReturnType()->isVoidTy()) {
+    if (constant == nullptr) {
+        *err = UndefinedFunction{.name = name, .line = loc.start_line, .col = loc.start_col};
+        return nullptr;
+    }
+    if (constant->arg_size() != 0 || constant->getReturnType()->isVoidTy()) {
         return nullptr;
     }
     return builder.CreateCall(constant, {}, name);
@@ -898,15 +1039,25 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
                                std::get<ast::Conversion>(kind), err);
     }
 
+    if (const auto* operation = std::get_if<ast::PointerOperation>(&kind)) {
+        return emit_pointer_operation(builder, mod, names, dbg, name_map, structs, *operation,
+                                      expr.location, err);
+    }
+
+    if (const auto* operation = std::get_if<ast::SliceOperation>(&kind)) {
+        return emit_slice_operation(builder, mod, names, dbg, name_map, structs, *operation,
+                                    expr.location, err);
+    }
+
     // Identifier — look up in named values
     if (std::holds_alternative<std::string>(kind)) {
         const auto& name = std::get<std::string>(kind);
         auto it = names.find(name);
         if (it == names.end()) {
-            return emit_constant_ref(builder, mod, name_map, name);
+            return emit_constant_ref(builder, mod, name_map, name, expr.location, err);
         }
         auto* val = it->second;
-        if (auto* alloca = llvm::dyn_cast<llvm::AllocaInst>(val)) {
+        if (auto* alloca = llvm::dyn_cast_if_present<llvm::AllocaInst>(val)) {
             return builder.CreateLoad(alloca->getAllocatedType(), alloca, name);
         }
         return val;
@@ -959,6 +1110,12 @@ static llvm::Type* type_from_string(llvm::LLVMContext& ctx, const std::string& s
         {"bool", ast::BuiltinKind::Bool},     {"char", ast::BuiltinKind::Char},
         {"string", ast::BuiltinKind::String}, {"unit", ast::BuiltinKind::Void},
     };
+    if (s.starts_with("RawPtr<")) {
+        return resolve_type(ctx, StructRegistry{}, ast::BuiltinKind::RawPtr);
+    }
+    if (s.starts_with("Slice<")) {
+        return resolve_type(ctx, StructRegistry{}, ast::BuiltinKind::Slice);
+    }
     auto it = kinds.find(s);
     return resolve_type(ctx, StructRegistry{},
                         it != kinds.end() ? it->second : ast::BuiltinKind::I32);
@@ -1187,6 +1344,20 @@ static llvm::DIType* debug_type(llvm::DIBuilder& dib, const ast::TypeRef& type_r
         return dib.createBasicType("float", 32, llvm::dwarf::DW_ATE_float);
     case ast::BuiltinKind::Double:
         return dib.createBasicType("double", 64, llvm::dwarf::DW_ATE_float);
+    case ast::BuiltinKind::RawPtr:
+        return dib.createPointerType(nullptr, 64);
+    case ast::BuiltinKind::Slice: {
+        auto* pointer = dib.createPointerType(nullptr, 64);
+        auto* length = dib.createBasicType("i64", 64, llvm::dwarf::DW_ATE_signed);
+        auto fields = std::vector<llvm::Metadata*>{
+            dib.createMemberType(nullptr, "ptr", nullptr, 0, 64, 64, 0, llvm::DINode::FlagZero,
+                                 pointer),
+            dib.createMemberType(nullptr, "length", nullptr, 0, 64, 64, 64, llvm::DINode::FlagZero,
+                                 length),
+        };
+        return dib.createStructType(nullptr, "Slice", nullptr, 0, 128, 64, llvm::DINode::FlagZero,
+                                    nullptr, dib.getOrCreateArray(fields));
+    }
     case ast::BuiltinKind::Void:
         return nullptr;
     default:
@@ -1262,11 +1433,95 @@ static llvm::GlobalValue::LinkageTypes linkage_of(const ast::FunctionDef& fn,
     return llvm::Function::ExternalLinkage;
 }
 
+// The x86-64 C ABI passes integers narrower than 32 bits extended. Returns are left unmarked: an
+// attribute there would claim the callee extended them, which AArch64 doesn't promise.
+static std::optional<llvm::Attribute::AttrKind> c_extension(const llvm::Type* type,
+                                                            const ast::TypeRef& type_ref) {
+    if (!type->isIntegerTy() || type->getIntegerBitWidth() >= 32) {
+        return std::nullopt;
+    }
+    return is_unsigned(type_ref) ? llvm::Attribute::ZExt : llvm::Attribute::SExt;
+}
+
+static std::optional<CompileError> declare_extern(llvm::LLVMContext& ctx, llvm::Module& mod,
+                                                  const StructRegistry& structs,
+                                                  const ast::ExternDef& ext, NameMap& name_map) {
+    auto param_types = std::vector<llvm::Type*>{};
+    auto extensions = std::vector<std::optional<llvm::Attribute::AttrKind>>{};
+    for (const auto& p : ext.parameters) {
+        if (is_unit(p.type)) {
+            continue;
+        }
+        auto* param_type = resolve_type(ctx, structs, p.type);
+        if (param_type == nullptr) {
+            return unknown_type_error(ext.name + " parameter " + p.name, p.type, ext.location);
+        }
+        param_types.push_back(param_type);
+        extensions.push_back(c_extension(param_type, p.type));
+    }
+    auto* ret_type = resolve_type(ctx, structs, ext.return_type);
+    if (ret_type == nullptr) {
+        return unknown_type_error(ext.name + " return", ext.return_type, ext.location);
+    }
+
+    auto* fn_type = llvm::FunctionType::get(ret_type, param_types, false);
+    auto* fn = mod.getFunction(ext.symbol);
+    if (fn == nullptr) {
+        fn = llvm::Function::Create(fn_type, llvm::Function::ExternalLinkage, ext.symbol, mod);
+        for (size_t i = 0; i < extensions.size(); ++i) {
+            if (extensions[i].has_value()) {
+                fn->addParamAttr(static_cast<unsigned>(i), *extensions[i]);
+            }
+        }
+    } else if (fn->getFunctionType() != fn_type) {
+        return UnsupportedExpression{
+            .context = "extern " + ext.name,
+            .detail = "'" + ext.symbol + "' is already defined with different types",
+            .line = ext.location.start_line,
+            .col = ext.location.start_col,
+        };
+    }
+
+    auto dotted = std::string{};
+    for (const auto& part : ext.module_path) {
+        dotted += part + ".";
+    }
+    name_map[dotted + ext.name] = ext.symbol;
+    return std::nullopt;
+}
+
+static Result<std::unique_ptr<llvm::TargetMachine>, CompileError>
+create_target_machine(const std::string& triple) {
+    llvm::InitializeNativeTarget();
+    llvm::InitializeNativeTargetAsmPrinter();
+
+    auto error = std::string{};
+    const auto* target = llvm::TargetRegistry::lookupTarget(triple, error);
+    if (target == nullptr) {
+        return CompileError(UnsupportedExpression{
+            .context = "target lookup",
+            .detail = error,
+        });
+    }
+    return std::unique_ptr<llvm::TargetMachine>(target->createTargetMachine(
+        triple, "generic", "", llvm::TargetOptions{}, llvm::Reloc::PIC_));
+}
+
 Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
                                                 const std::vector<std::string>& manifests,
-                                                OutputKind output_kind) {
+                                                OutputKind output_kind,
+                                                const std::string& target_triple) {
     auto ctx = std::make_unique<llvm::LLVMContext>();
     auto llvm_mod = std::make_unique<llvm::Module>(module.source_file, *ctx);
+
+    // Before any code: sizes and offsets are computed while emitting and optimising
+    auto triple = target_triple.empty() ? llvm::sys::getDefaultTargetTriple() : target_triple;
+    auto machine = create_target_machine(triple);
+    if (machine.is_error()) {
+        return machine.error();
+    }
+    llvm_mod->setTargetTriple(triple);
+    llvm_mod->setDataLayout(machine.value()->createDataLayout());
 
     // Set up debug info
     auto dib = llvm::DIBuilder{*llvm_mod};
@@ -1282,7 +1537,7 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         return *struct_error;
     }
 
-    // Build name map: original name -> mangled name
+    // Build name map: full path -> mangled name
     auto name_map =
         output_kind == OutputKind::Executable ? NameMap{{entry_name, entry_symbol}} : NameMap{};
     declare_externals(*ctx, *llvm_mod, manifests, name_map);
@@ -1300,7 +1555,6 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
             }
             mangled += fn.name;
             dotted += fn.name;
-            name_map[fn.name] = mangled;
             name_map[dotted] = mangled;
         }
     }
@@ -1350,10 +1604,24 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         auto* fn_type = llvm::FunctionType::get(ret_type, param_types, false);
         auto* llvm_fn =
             llvm::Function::Create(fn_type, linkage_of(fn, output_kind), mangled_name, *llvm_mod);
+        // LLVM renames a function whose name is taken
+        if (llvm_fn->getName() != mangled_name) {
+            return CompileError(DuplicateFunction{.name = mangled_name,
+                                                  .line = fn.location.start_line,
+                                                  .col = fn.location.start_col});
+        }
         for (size_t i = 0; i < params.size(); ++i) {
             llvm_fn->getArg(static_cast<unsigned>(i))->setName(params[i]->name);
         }
         declared.push_back({.def = &fn, .function = llvm_fn, .params = std::move(params)});
+    }
+
+    for (const auto& def : module.definitions) {
+        if (const auto* ext = std::get_if<ast::ExternDef>(&def)) {
+            if (auto error = declare_extern(*ctx, *llvm_mod, structs, *ext, name_map)) {
+                return *error;
+            }
+        }
     }
 
     for (const auto& [def, llvm_fn, params] : declared) {
@@ -1387,6 +1655,11 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
                                        .loop_header = nullptr,
                                        .loop_params = {}};
         auto names = NamedValues{};
+        for (const auto& p : fn.parameters) {
+            if (is_unit(p.type)) {
+                names[p.name] = nullptr;
+            }
+        }
         if (has_self_tail_call(fn.body, name_map, context.symbol)) {
             context.loop_header = llvm::BasicBlock::Create(*ctx, "tailrec", llvm_fn);
             builder.CreateBr(context.loop_header);
@@ -1472,28 +1745,11 @@ std::string print_ir(const llvm::Module& module) {
     return ir_str;
 }
 
-Result<std::string, CompileError> emit_object(EmittedModule& emitted, const std::string& path,
-                                              const std::string& target_triple_override) {
-    llvm::InitializeNativeTarget();
-    llvm::InitializeNativeTargetAsmPrinter();
-
-    auto target_triple = target_triple_override.empty() ? llvm::sys::getDefaultTargetTriple()
-                                                        : target_triple_override;
-    emitted.module->setTargetTriple(target_triple);
-
-    auto error = std::string{};
-    auto* target = llvm::TargetRegistry::lookupTarget(target_triple, error);
-    if (target == nullptr) {
-        return CompileError(UnsupportedExpression{
-            .context = "target lookup",
-            .detail = error,
-        });
+Result<std::string, CompileError> emit_object(EmittedModule& emitted, const std::string& path) {
+    auto target_machine = create_target_machine(emitted.module->getTargetTriple());
+    if (target_machine.is_error()) {
+        return target_machine.error();
     }
-
-    auto* target_machine = target->createTargetMachine(target_triple, "generic", "",
-                                                       llvm::TargetOptions{}, llvm::Reloc::PIC_);
-
-    emitted.module->setDataLayout(target_machine->createDataLayout());
 
     auto ec = std::error_code{};
     auto dest = llvm::raw_fd_ostream{path, ec, llvm::sys::fs::OF_None};
@@ -1502,8 +1758,8 @@ Result<std::string, CompileError> emit_object(EmittedModule& emitted, const std:
     }
 
     auto pass = llvm::legacy::PassManager{};
-    if (target_machine->addPassesToEmitFile(pass, dest, nullptr,
-                                            llvm::CodeGenFileType::ObjectFile)) {
+    if (target_machine.value()->addPassesToEmitFile(pass, dest, nullptr,
+                                                    llvm::CodeGenFileType::ObjectFile)) {
         return CompileError(UnsupportedExpression{
             .context = "object emission",
             .detail = "target machine cannot emit object files",

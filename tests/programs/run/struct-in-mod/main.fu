@@ -1,0 +1,10 @@
+mod Shapes
+  struct Point {
+    x: i32
+    y: i32
+  }
+
+  let sum (p: Point) = p.x + p.y
+
+let main args =
+  Shapes.sum (Shapes.Point { x = 40; y = 2 })

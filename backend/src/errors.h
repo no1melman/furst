@@ -38,6 +38,12 @@ struct UndefinedFunction {
     int64_t col = 0;
 };
 
+struct DuplicateFunction {
+    std::string name;
+    int64_t line = 0;
+    int64_t col = 0;
+};
+
 struct TypeMismatch {
     std::string context;
     std::string expected;
@@ -48,7 +54,7 @@ struct TypeMismatch {
 
 using CompileError =
     std::variant<FileNotFound, InvalidHeader, MalformedProto, UnsupportedExpression, TypeMismatch,
-                 UndefinedFunction, LinkError>;
+                 UndefinedFunction, DuplicateFunction, LinkError>;
 
 std::string format_error(const CompileError& error);
 

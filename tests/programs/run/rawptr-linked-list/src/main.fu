@@ -1,0 +1,20 @@
+open Furst.Unsafe.RawPtr
+
+struct Node {
+  value: i32
+  next: RawPtr<Node>
+}
+
+extern malloc (size: u64) : RawPtr<u8>
+
+let push value (next: RawPtr<Node>) : RawPtr<Node> =
+  let node : RawPtr<Node> = cast (malloc (sizeOf next))
+  write node (Node { value = value; next = next })
+  node
+
+let rec sum total node =
+  isNull node then total
+  | sum (total + (read node).value) (read node).next
+
+let main args =
+  sum 0 (push 1 (push 10 (push 31 (null ()))))

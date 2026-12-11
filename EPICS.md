@@ -17,7 +17,7 @@
 | 0008 | Module system | Accepted | 5b.1–5b.16 | 94% |
 | 0009 | Monadic AST parsing | Accepted | 5c.1–5c.10 | 100% |
 | 0010 | Generics & traits | Proposed | 8.1–8.11, 10.1–10.10, 17.1–17.4 | 0% |
-| 0011 | FFI & runtime | Proposed | 12.1–12.9 | 0% |
+| 0011 | FFI & runtime | Proposed | 12.1–12.9 | 78% |
 | 0012 | Core expressions & control flow | Proposed | 7.1–7.18 | 0% |
 | 0013 | First-class functions & closures | Proposed | 13.1–13.7 | 0% |
 
@@ -243,15 +243,15 @@ Unresolved questions:
 >
 > Depends on Epic 7 (integer types) and EPICS 8.1 + 8.5 (generic types in annotations, for `RawPtr<T>` and `Slice<T>`; ADR-0007.1p). The C runtime (12.4–12.6) is separate code and can be built alongside Epics 8–10.
 
-- [ ] 12.1 `extern` declarations — syntax, optional C symbol name, required annotations, boundary type check
-- [ ] 12.2 Backend extern emission — LLVM `declare` + direct `call`, C calling convention
-- [ ] 12.3 `RawPtr<T>` and `Furst.Unsafe.RawPtr` intrinsics — `null isNull offset read write cast sizeOf`
-- [ ] 12.4 `runtime/` C library — `furst_rt.h`, `libfurst_rt.a` built by CMake, installed to `build/`
+- [x] 12.1 `extern` declarations — syntax, optional C symbol name, required annotations, boundary type check
+- [x] 12.2 Backend extern emission — LLVM `declare` + direct `call`, C calling convention
+- [x] 12.3 `RawPtr<T>` and `Furst.Unsafe.RawPtr` intrinsics — `null isNull offset read write cast sizeOf`
+- [x] 12.4 `runtime/` C library — `furst_rt.h`, `libfurst_rt.a` built by CMake, installed to `build/`
 - [ ] 12.5 `furst_panic` — message + source location to stderr, exit 101; division-by-zero and bounds checks call it; `panic` builtin
-- [ ] 12.6 Startup — C `main` captures argc/argv, calls Furst entry point; backend links `libfurst_rt.a` into executables
+- [x] 12.6 Startup — C `main` captures argc/argv, calls Furst entry point; backend links `libfurst_rt.a` into executables
 - [ ] 12.7 `[<Align(Preserve)>]` required on any struct crossing the C boundary: `extern` params/returns and `RawPtr<S>` targets (compile error otherwise)
-- [ ] 12.8 `unsafe: true` yaml flag gating `open Furst.Unsafe` and `extern` declarations (built now, not deferred)
-- [ ] 12.9 Tests — call `write` to stdout, `getpid`, `malloc`/`free` round trip, panic exit code and message
+- [x] 12.8 `unsafe: true` yaml flag gating `open Furst.Unsafe` and `extern` declarations (built now, not deferred)
+- [x] 12.9 Tests — call `write` to stdout, `getpid`, `malloc`/`free` round trip, panic exit code and message
 - [ ] 12.10 Byte string literals — `b"..."` (ASCII + `\n \r \t \\ \" \0 \xHH`), `Slice<u8>` over static data with hidden trailing NUL, `Unsafe.ptr`, `Slice.length`/bounds-checked access as intrinsics (ADR-0007.1p)
 
 ## Epic 13: First-Class Functions & Closures

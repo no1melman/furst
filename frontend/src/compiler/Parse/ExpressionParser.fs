@@ -46,7 +46,7 @@ let private ofResult (rest: TokenWithMetadata list) (state: ParseState) (result:
 
 let private isAtomStart (token: Tokens) =
     match token with
-    | NumberLiteral _ | BooleanLiteral _ | CharacterLiteral _
+    | NumberLiteral _ | BooleanLiteral _ | CharacterLiteral _ | ByteStringLiteral _
     | Name _ | QualifiedName _ | Parameter _ | OpenParen -> true
     | _ -> false
 
@@ -80,7 +80,7 @@ let private userOperator : TParser<ExpressionNode -> ExpressionNode -> Expressio
         | t :: rest ->
             match t.Token with
             | OperatorUse opName ->
-                POk ((fun l r -> binary l r (FunctionCallExpression { FunctionName = opName; Arguments = [l; r] })), rest, st)
+                POk ((fun l r -> binary l r (FunctionCallExpression { FunctionName = opName; TypeArgs = []; Arguments = [l; r] })), rest, st)
             | _ -> PError (CompileError.Empty "not a user op")
         | _ -> PError (CompileError.Empty "not a user op")
 
@@ -119,6 +119,7 @@ let rec pAtom : TParser<ExpressionNode> =
             | NumberLiteral number -> numberLiteral (tokenLocation t) t false number |> ofResult rest state
             | BooleanLiteral b -> leaf (LiteralExpression (BoolLiteral b))
             | CharacterLiteral c -> leaf (LiteralExpression (CharLiteral c))
+            | ByteStringLiteral bytes -> leaf (LiteralExpression (BytesLiteral bytes))
             | Name (Word n) ->
                 match rest with
                 | b :: _ when b.Token = OpenBrace -> pStructConstruct t n rest state
@@ -217,7 +218,7 @@ and pApp : TParser<ExpressionNode> =
                     | None ->
                         match args with
                         | [] -> POk (first, toks, st)
-                        | _ -> POk (nodeAt location (FunctionCallExpression { FunctionName = funcName; Arguments = args }), toks, st)
+                        | _ -> POk (nodeAt location (FunctionCallExpression { FunctionName = funcName; TypeArgs = []; Arguments = args }), toks, st)
             | _ -> POk (first, rest, state')
 
 /// Prefix operators: `-` (folded into literals), `not`, `~~~`

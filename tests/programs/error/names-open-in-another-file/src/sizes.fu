@@ -1,0 +1,1 @@
+let half (x: double) = x / 2.0

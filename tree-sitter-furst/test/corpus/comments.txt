@@ -1,0 +1,55 @@
+================================================================================
+Comment between items
+================================================================================
+
+let a = 1
+// note
+let b = 2
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (integer)
+    (comment))
+  (let_definition
+    (identifier)
+    (integer)))
+
+================================================================================
+Comment at column 0 does not close a body
+================================================================================
+
+let f x =
+  let y = x
+// note
+  y
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (parameter))
+    (block
+      (let_definition
+        (identifier)
+        (identifier)
+        (comment))
+      (expression_statement
+        (identifier)))))
+
+================================================================================
+Slash-slash after code is an operator
+================================================================================
+
+let c = 1 // 2
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (binary_expression
+      (integer)
+      (user_operator)
+      (integer))))

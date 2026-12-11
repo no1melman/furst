@@ -17,6 +17,8 @@ type LoweredFunctionDef = {
     ModulePath: ModulePath
     /// Names this function may refer to before they are declared: its `let rec ... and ...` group
     RecursiveGroup: string list
+    /// Modules opened where this function is declared, oldest first
+    Opens: string list list
     Visibility: Visibility
 }
 
@@ -27,10 +29,20 @@ type LoweredStructDef = {
     ModulePath: ModulePath
 }
 
+type LoweredExternDef = {
+    Name: string
+    Symbol: string
+    Parameters: LoweredParam list
+    ReturnType: TypeDefinitions
+    Location: SourceLocation
+    ModulePath: ModulePath
+    Visibility: Visibility
+}
+
 type TopLevelDef =
     | TopFunction of LoweredFunctionDef
+    | TopExtern of LoweredExternDef
     | TopStruct of LoweredStructDef
-    | TopOpen of string list
 
 let funcDetails (functionDef: FunctionDefinition) =
     let (FunctionDefinition details) = functionDef

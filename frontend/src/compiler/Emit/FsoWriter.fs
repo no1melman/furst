@@ -29,6 +29,8 @@ let private builtinKind (typeDef: TypeDefinitions) : Furst.BuiltinType.Types.Kin
     | U64 -> Furst.BuiltinType.Types.Kind.U64
     | Char -> Furst.BuiltinType.Types.Kind.Char
     | Unit -> Furst.BuiltinType.Types.Kind.Void
+    | Applied (UserDefined RawPtrType, _) -> Furst.BuiltinType.Types.Kind.RawPtr
+    | Applied (UserDefined SliceType, _) -> Furst.BuiltinType.Types.Kind.Slice
     | Inferred | UserDefined _ -> Furst.BuiltinType.Types.Kind.I32
     | TypeParam _ | Applied _ -> invalidOp $"internal compiler error: generic type '{typeName typeDef}' reached the .fso writer"
 
@@ -36,7 +38,6 @@ let private mapType (typeDef: TypeDefinitions) : Furst.TypeRef =
     let typeRef = Furst.TypeRef()
     match typeDef with
     | UserDefined name -> typeRef.UserDefined <- name
-    | TypeParam _ | Applied _ -> invalidOp $"internal compiler error: generic type '{typeName typeDef}' reached the .fso writer"
     | _ -> typeRef.Builtin <- makeBuiltin (builtinKind typeDef)
     typeRef
 
@@ -87,6 +88,7 @@ let private literalType (lit: LiteralValue) : TypeDefinitions =
     | StringLiteral _ -> String
     | BoolLiteral _ -> Bool
     | CharLiteral _ -> Char
+    | BytesLiteral _ -> sliceOf U8
     | SizedIntLiteral (_, kind) -> kind
     | Float32Literal _ -> Float
     | UnitLiteral -> Unit
@@ -97,18 +99,46 @@ type private StructFields = Map<string, (string * TypeDefinitions) list>
 let private isBuiltinIgnore (typeEnv: Map<string, TypeDefinitions>) (call: FunctionCall) =
     call.FunctionName = IgnoreFunction && call.Arguments.Length = 1 && not (Map.containsKey IgnoreFunction typeEnv)
 
+let private (|PointerCall|_|) (call: FunctionCall) =
+    Intrinsics.tryPointerOperation call.FunctionName |> Option.map (fun operation -> operation, call.TypeArgs)
+
+let private (|SliceCall|_|) (call: FunctionCall) =
+    Intrinsics.trySliceOperation call.FunctionName |> Option.map (fun operation -> operation, call.TypeArgs)
+
+let private mapSliceOperation (operation: Intrinsics.SliceOperation) =
+    match operation with
+    | Intrinsics.Length -> Furst.SliceOperation.Types.Kind.Length
+    | Intrinsics.Pointer -> Furst.SliceOperation.Types.Kind.Pointer
+
+let private mapPointerOperation (operation: Intrinsics.PointerOperation) =
+    match operation with
+    | Intrinsics.NullPointer -> Furst.PointerOperation.Types.Kind.NullPointer
+    | Intrinsics.IsNull -> Furst.PointerOperation.Types.Kind.IsNull
+    | Intrinsics.Offset -> Furst.PointerOperation.Types.Kind.Offset
+    | Intrinsics.Read -> Furst.PointerOperation.Types.Kind.Read
+    | Intrinsics.Write -> Furst.PointerOperation.Types.Kind.Write
+    | Intrinsics.Cast -> Furst.PointerOperation.Types.Kind.Cast
+    | Intrinsics.SizeOf -> Furst.PointerOperation.Types.Kind.SizeOf
+
+let private typeOfName (typeEnv: Map<string, TypeDefinitions>) (name: string) : TypeDefinitions =
+    match Map.tryFind name typeEnv with
+    | Some typeDef -> typeDef
+    | None -> invalidOp $"internal compiler error: '{name}' reached the .fso writer without a type"
+
 /// Resolve the TypeDefinitions of an expression from context
 let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, TypeDefinitions>) (node: ExpressionNode) : TypeDefinitions =
     match node.Expr with
     | LiteralExpression lit -> literalType lit
-    | IdentifierExpression name -> Map.tryFind name typeEnv |> Option.defaultValue I32
+    | IdentifierExpression name -> typeOfName typeEnv name
     | OperatorExpression op when isBoolResult op.Operator -> Bool
     | OperatorExpression op -> resolveExprType structs typeEnv op.Left
     | LetBindingExpression lb -> if lb.Type <> Inferred then lb.Type else resolveExprType structs typeEnv lb.Value
     | FunctionCallExpression call when isBuiltinIgnore typeEnv call -> Unit
-    | FunctionCallExpression call ->
-        // look up return type: function name stored as "fnName" with return type in typeEnv
-        Map.tryFind call.FunctionName typeEnv |> Option.defaultValue I32
+    | FunctionCallExpression (PointerCall (operation, typeArgs)) ->
+        Intrinsics.returnTypeOf (Intrinsics.pointerSignature operation) typeArgs
+    | FunctionCallExpression (SliceCall (operation, typeArgs)) ->
+        Intrinsics.returnTypeOf (Intrinsics.sliceSignature operation) typeArgs
+    | FunctionCallExpression call -> typeOfName typeEnv call.FunctionName
     | NegateExpression inner -> resolveExprType structs typeEnv inner
     | UnaryExpression (Not, _) -> Bool
     | UnaryExpression (BitwiseNot, inner) -> resolveExprType structs typeEnv inner
@@ -170,6 +200,21 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         protoExpr.LetBinding <- protoLetBinding
         protoExpr.ResolvedType <- mapType letType
 
+    | FunctionCallExpression (PointerCall (operation, typeArgs) as call) ->
+        let pointer = Furst.PointerOperation()
+        pointer.Op <- mapPointerOperation operation
+        pointer.Pointee <- mapType typeArgs.Head
+        pointer.Arguments.AddRange(call.Arguments |> List.map (mapExpr structs typeEnv))
+        protoExpr.PointerOperation <- pointer
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
+
+    | FunctionCallExpression (SliceCall (operation, _) as call) ->
+        let slice = Furst.SliceOperation()
+        slice.Op <- mapSliceOperation operation
+        slice.Arguments.AddRange(call.Arguments |> List.map (mapExpr structs typeEnv))
+        protoExpr.SliceOperation <- slice
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
+
     | FunctionCallExpression functionCall ->
         let protoFunctionCall = Furst.FunctionCall()
         protoFunctionCall.Name <- functionCall.FunctionName
@@ -198,6 +243,7 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         | StringLiteral s -> protoLiteral.StringLiteral <- s
         | BoolLiteral b -> protoLiteral.BoolLiteral <- b
         | CharLiteral c -> protoLiteral.CharLiteral <- uint32 c
+        | BytesLiteral bytes -> protoLiteral.BytesLiteral <- Google.Protobuf.ByteString.CopyFrom bytes
         | Float32Literal f -> protoLiteral.FloatLiteral <- float f
         | SizedIntLiteral (value, kind) when isSignedInteger kind -> protoLiteral.Int64Literal <- int64 value
         | SizedIntLiteral (value, _) -> protoLiteral.Uint64Literal <- uint64 value
@@ -261,6 +307,10 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
     | OpenDeclaration _ ->
         protoExpr.Identifier <- "<error:unlowered-open>"
         protoExpr.ResolvedType <- mapType Inferred
+
+    | ExternDeclaration _ ->
+        protoExpr.Identifier <- "<error:unlowered-extern>"
+        protoExpr.ResolvedType <- mapType Inferred
     protoExpr.Location <- mapSourceLoc node.Location
     protoExpr
 
@@ -278,11 +328,9 @@ and private mapUnary (structs: StructFields) (typeEnv: Map<string, TypeDefinitio
 // -- Top-level mapping --
 
 let private mapFunctionDef (structs: StructFields) (globalTypes: Map<string, TypeDefinitions>) (functionDef: LoweredFunctionDef) : Furst.FunctionDef =
-    // build local type env: global types + params + function's own return type
     let localTypes =
         functionDef.Parameters
         |> List.fold (fun m p -> Map.add p.Name p.Type m) globalTypes
-        |> Map.add functionDef.Name functionDef.ReturnType
     let protoFuncDef = Furst.FunctionDef()
     protoFuncDef.Name <- functionDef.Name
     protoFuncDef.ReturnType <- mapType functionDef.ReturnType
@@ -298,6 +346,21 @@ let private mapFunctionDef (structs: StructFields) (globalTypes: Map<string, Typ
         protoFuncDef.ModulePath.Add(part)
     protoFuncDef.IsPrivate <- (functionDef.Visibility = Visibility.Private)
     protoFuncDef
+
+let private mapExternDef (externDef: LoweredExternDef) : Furst.ExternDef =
+    let protoExternDef = Furst.ExternDef()
+    protoExternDef.Name <- externDef.Name
+    protoExternDef.Symbol <- externDef.Symbol
+    protoExternDef.ReturnType <- mapType externDef.ReturnType
+    for param in externDef.Parameters do
+        let protoParam = Furst.Parameter()
+        protoParam.Name <- param.Name
+        protoParam.Type <- mapType param.Type
+        protoExternDef.Parameters.Add(protoParam)
+    protoExternDef.Location <- mapSourceLoc externDef.Location
+    let (ModulePath parts) = externDef.ModulePath
+    protoExternDef.ModulePath.AddRange parts
+    protoExternDef
 
 let private mapStructDef (structDef: LoweredStructDef) : Furst.StructDef =
     let protoStructDef = Furst.StructDef()
@@ -319,18 +382,19 @@ let private fsoMagic = [| byte 'F'; byte 'S'; byte 'O'; 0uy |]
 let private fsoVersion = BitConverter.GetBytes(1us)
 let private fsoReserved = [| 0uy; 0uy |]
 
-let writeFso (outputPath: string) (sourceFile: string) (defs: TopLevelDef list) : unit =
-    // build global type map: function name → return type
+/// `dependencyTypes`: what each function of a dependency returns, by full name
+let writeFso (outputPath: string) (sourceFile: string) (dependencyTypes: Map<string, TypeDefinitions>) (defs: TopLevelDef list) : unit =
     let globalTypes =
         defs |> List.fold (fun m def ->
             match def with
             | TopFunction fn ->
                 let (ModulePath parts) = fn.ModulePath
-                m
-                |> Map.add fn.Name fn.ReturnType
-                |> Map.add (String.Join(".", parts @ [ fn.Name ])) fn.ReturnType
+                Map.add (String.Join(".", parts @ [ fn.Name ])) fn.ReturnType m
+            | TopExtern ext ->
+                let (ModulePath parts) = ext.ModulePath
+                Map.add (String.Join(".", parts @ [ ext.Name ])) ext.ReturnType m
             | _ -> m
-        ) Map.empty
+        ) dependencyTypes
 
     let structs : StructFields =
         defs |> List.fold (fun m def ->
@@ -345,15 +409,12 @@ let writeFso (outputPath: string) (sourceFile: string) (defs: TopLevelDef list) 
     furstModule.SourceFile <- sourceFile
 
     for def in defs do
+        let topLevel = Furst.TopLevel()
         match def with
-        | TopOpen _ -> () // opens are compile-time only, not emitted
-        | _ ->
-            let topLevel = Furst.TopLevel()
-            match def with
-            | TopFunction functionDef -> topLevel.Function <- mapFunctionDef structs globalTypes functionDef
-            | TopStruct structDef -> topLevel.StructDef <- mapStructDef structDef
-            | TopOpen _ -> ()
-            furstModule.Definitions.Add(topLevel)
+        | TopFunction functionDef -> topLevel.Function <- mapFunctionDef structs globalTypes functionDef
+        | TopExtern externDef -> topLevel.ExternDef <- mapExternDef externDef
+        | TopStruct structDef -> topLevel.StructDef <- mapStructDef structDef
+        furstModule.Definitions.Add(topLevel)
 
     use fileStream = File.Create(outputPath)
     fileStream.Write(fsoMagic, 0, 4)

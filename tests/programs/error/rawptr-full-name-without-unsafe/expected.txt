@@ -1,0 +1,2 @@
+exit 1
+`Furst.Unsafe.RawPtr.read` at line 1, column 28 needs a project with `unsafe: true` in its furst.yaml

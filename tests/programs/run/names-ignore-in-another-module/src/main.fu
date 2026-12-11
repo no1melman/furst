@@ -1,0 +1,5 @@
+let f (x: i32) = x
+
+let main args =
+  ignore (f 3)
+  7

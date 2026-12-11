@@ -46,6 +46,10 @@ static ast::BuiltinKind map_builtin_kind(::furst::BuiltinType_Kind kind) {
         return ast::BuiltinKind::U64;
     case ::furst::BuiltinType_Kind_CHAR:
         return ast::BuiltinKind::Char;
+    case ::furst::BuiltinType_Kind_RAW_PTR:
+        return ast::BuiltinKind::RawPtr;
+    case ::furst::BuiltinType_Kind_SLICE:
+        return ast::BuiltinKind::Slice;
     default:
         std::cerr << "fatal: unknown builtin kind: " << kind << "\n";
         std::abort();
@@ -175,6 +179,40 @@ static ast::Conversion map_conversion(const ::furst::Conversion& proto) {
     };
 }
 
+static ast::PointerOperator map_pointer_operator(::furst::PointerOperation_Kind kind) {
+    switch (kind) {
+    case ::furst::PointerOperation_Kind_NULL_POINTER:
+        return ast::PointerOperator::Null;
+    case ::furst::PointerOperation_Kind_IS_NULL:
+        return ast::PointerOperator::IsNull;
+    case ::furst::PointerOperation_Kind_OFFSET:
+        return ast::PointerOperator::Offset;
+    case ::furst::PointerOperation_Kind_READ:
+        return ast::PointerOperator::Read;
+    case ::furst::PointerOperation_Kind_WRITE:
+        return ast::PointerOperator::Write;
+    case ::furst::PointerOperation_Kind_CAST:
+        return ast::PointerOperator::Cast;
+    case ::furst::PointerOperation_Kind_SIZE_OF:
+        return ast::PointerOperator::SizeOf;
+    default:
+        std::cerr << "fatal: unknown pointer operation: " << kind << "\n";
+        std::abort();
+    }
+}
+
+static ast::SliceOperator map_slice_operator(::furst::SliceOperation_Kind kind) {
+    switch (kind) {
+    case ::furst::SliceOperation_Kind_LENGTH:
+        return ast::SliceOperator::Length;
+    case ::furst::SliceOperation_Kind_POINTER:
+        return ast::SliceOperator::Pointer;
+    default:
+        std::cerr << "fatal: unknown slice operation: " << kind << "\n";
+        std::abort();
+    }
+}
+
 static ast::StructConstruct map_struct_construct(const ::furst::StructConstruct& proto) {
     auto fields = std::vector<ast::StructFieldInit>{};
     fields.reserve(proto.fields_size());
@@ -205,6 +243,21 @@ map_body(const google::protobuf::RepeatedPtrField<::furst::Expression>& proto) {
         body.push_back(map_expression(e));
     }
     return body;
+}
+
+static ast::PointerOperation map_pointer_operation(const ::furst::PointerOperation& proto) {
+    return ast::PointerOperation{
+        .op = map_pointer_operator(proto.op()),
+        .pointee = map_type_ref(proto.pointee()),
+        .arguments = map_body(proto.arguments()),
+    };
+}
+
+static ast::SliceOperation map_slice_operation(const ::furst::SliceOperation& proto) {
+    return ast::SliceOperation{
+        .op = map_slice_operator(proto.op()),
+        .arguments = map_body(proto.arguments()),
+    };
 }
 
 static ast::IfExpression map_if(const ::furst::IfExpression& proto) {
@@ -246,6 +299,9 @@ static ast::Expression map_expression(const ::furst::Expression& proto) {
             *kind = ast::LiteralValue{static_cast<uint64_t>(lit.uint64_literal())};
         } else if (lit.has_char_literal()) {
             *kind = ast::LiteralValue{static_cast<char32_t>(lit.char_literal())};
+        } else if (lit.has_bytes_literal()) {
+            const auto& bytes = lit.bytes_literal();
+            *kind = ast::LiteralValue{std::vector<uint8_t>(bytes.begin(), bytes.end())};
         }
     } else if (proto.has_unary()) {
         *kind = map_unary(proto.unary());
@@ -255,6 +311,10 @@ static ast::Expression map_expression(const ::furst::Expression& proto) {
         *kind = ast::Unit{};
     } else if (proto.has_conversion()) {
         *kind = map_conversion(proto.conversion());
+    } else if (proto.has_pointer_operation()) {
+        *kind = map_pointer_operation(proto.pointer_operation());
+    } else if (proto.has_slice_operation()) {
+        *kind = map_slice_operation(proto.slice_operation());
     }
 
     return ast::Expression{
@@ -324,6 +384,23 @@ static ast::StructDef map_struct_def(const ::furst::StructDef& proto) {
     };
 }
 
+static ast::ExternDef map_extern_def(const ::furst::ExternDef& proto) {
+    auto params = std::vector<ast::Parameter>{};
+    params.reserve(proto.parameters_size());
+    for (const auto& p : proto.parameters()) {
+        params.push_back(map_parameter(p));
+    }
+
+    return ast::ExternDef{
+        .name = proto.name(),
+        .symbol = proto.symbol(),
+        .return_type = map_type_ref(proto.return_type()),
+        .parameters = std::move(params),
+        .location = map_source_location(proto.location()),
+        .module_path = {proto.module_path().begin(), proto.module_path().end()},
+    };
+}
+
 // -- Public API --
 
 Result<ast::FurstModule, CompileError> read_fso(const std::string& path) {
@@ -368,6 +445,8 @@ Result<ast::FurstModule, CompileError> read_fso(const std::string& path) {
             defs.push_back(map_function_def(tl.function()));
         } else if (tl.has_struct_def()) {
             defs.push_back(map_struct_def(tl.struct_def()));
+        } else if (tl.has_extern_def()) {
+            defs.push_back(map_extern_def(tl.extern_def()));
         }
     }
 

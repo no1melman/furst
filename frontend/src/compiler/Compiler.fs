@@ -68,7 +68,7 @@ let parseFile (filePath: string) : Result<ExpressionNode list * string, string> 
 let knownAfter (known: Pipeline.Known) (lowered: Lowered.TopLevelDef list) : Pipeline.Known =
     { known with
         Structs = known.Structs @ (lowered |> List.choose (function Lowered.TopStruct s -> Some s | _ -> None))
-        Functions = known.Functions @ (lowered |> List.choose (function Lowered.TopFunction fn -> Pipeline.externalOf fn | _ -> None)) }
+        Functions = known.Functions @ (lowered |> List.choose Pipeline.externalOf) }
 
 /// Lower one file's nodes; `known` holds what earlier files and dependencies declared
 let lowerFileNodes (known: Pipeline.Known) (ctx: CompileContext) (nodes: ExpressionNode list) : Result<Lowered.TopLevelDef list, string> =
@@ -145,7 +145,17 @@ let loadManifest (path: string) (table: SymbolTable.SymbolTable) : Result<Symbol
 
 /// Typed signatures from a .fsi manifest: "qualified.path paramCount returnType paramTypes..."
 let manifestExternals (path: string) : Pipeline.External list =
-    let inferType name = tryPrimitiveType name |> Option.bind TypeInference.fromTypeDefinition
+    let (|AppliedTo|_|) (head: string) (name: string) =
+        let prefix = $"{head}<"
+        match name.StartsWith prefix && name.EndsWith '>' with
+        | true -> Some name[prefix.Length .. name.Length - 2]
+        | false -> None
+    let rec manifestType (name: string) =
+        match name with
+        | AppliedTo RawPtrType pointee -> rawPtrTo (manifestType pointee)
+        | AppliedTo SliceType element -> sliceOf (manifestType element)
+        | _ -> tryPrimitiveType name |> Option.defaultValue (UserDefined name)
+    let inferType name = manifestType name |> TypeInference.fromTypeDefinition
     match File.Exists path with
     | false -> []
     | true ->
@@ -162,12 +172,24 @@ let manifestExternals (path: string) : Pipeline.External list =
                 | _ -> None
             | _ -> None)
 
+/// What each function in the given manifests returns, by full name
+let dependencyTypes (manifests: string list) : Map<string, TypeDefinitions> =
+    manifests
+    |> List.collect manifestExternals
+    |> List.choose (fun external ->
+        let returnType = match external.Type with TypeInference.TFun (_, returnType) -> returnType | value -> value
+        TypeInference.toTypeDefinition returnType
+        |> Result.toOption
+        |> Option.map (fun typeDef -> SymbolTable.qualifiedKey external.Path, typeDef))
+    |> Map.ofList
+
 /// Top-level names a file declares, paired with the module each lands in
 let private declaredNames (ModulePath defaultParts) (nodes: ExpressionNode list) : (string list * string) list =
     let nameOf expr =
         match expr with
         | FunctionDefinitionExpression (FunctionDefinition details) -> Some details.Identifier
         | LetBindingExpression binding -> Some binding.Name
+        | ExternDeclaration details -> Some details.Identifier
         | _ -> None
     nodes
     |> List.fold (fun (current, acc) node ->
@@ -195,7 +217,16 @@ let private shadowedConversions (allDeclared: (string list * string) list) (own:
     |> List.filter (fun name -> (tryPrimitiveType name).IsSome)
     |> Set.ofList
 
-let compileFiles (libRoot: string option) (files: string list) (manifests: string list) : Result<Lowered.TopLevelDef list, string> =
+type CompileOptions = {
+    LibRoot: string option
+    Manifests: string list
+    AllowUnsafe: bool
+}
+
+let defaultOptions = { LibRoot = None; Manifests = []; AllowUnsafe = false }
+
+let compileFiles (options: CompileOptions) (files: string list) : Result<Lowered.TopLevelDef list, string> =
+    let { LibRoot = libRoot; Manifests = manifests } = options
     let indexMap = files |> List.mapi (fun i f -> (f, i)) |> Map.ofList
     let projectType = if libRoot.IsNone then Executable else Library
     let entryPoint = if libRoot.IsNone then Some Pipeline.EntryPointName else None
@@ -206,7 +237,10 @@ let compileFiles (libRoot: string option) (files: string list) (manifests: strin
     Parallel.ForEach(files, fun file ->
         match parseFile file with
         | Result.Error error -> errors.Add(error)
-        | Ok (nodes, _source) -> parsed.[indexMap.[file]] <- (nodes, deriveModulePath libRoot file)
+        | Ok (nodes, _source) ->
+            match Pipeline.checkUnsafeAllowed options.AllowUnsafe nodes with
+            | Result.Error error -> errors.Add $"Error in {file}: {error}"
+            | Ok () -> parsed.[indexMap.[file]] <- (nodes, deriveModulePath libRoot file)
     ) |> ignore
 
     let declared =
@@ -215,7 +249,7 @@ let compileFiles (libRoot: string option) (files: string list) (manifests: strin
 
     // files lower in order: a file sees the signatures and structs of the files before it
     if errors.IsEmpty then
-        let dependencies = { Pipeline.noneKnown with Functions = manifests |> List.collect manifestExternals }
+        let dependencies = { Pipeline.noneKnown with Functions = Pipeline.intrinsics @ (manifests |> List.collect manifestExternals) }
         files |> List.fold (fun (known: Pipeline.Known) file ->
             match errors.IsEmpty with
             | false -> known
@@ -239,27 +273,34 @@ let compileFiles (libRoot: string option) (files: string list) (manifests: strin
         let ordered =
             [0 .. files.Length - 1]
             |> List.collect (fun i -> results.[i])
+        let builtins =
+            Pipeline.intrinsics |> List.fold (fun table intrinsic ->
+                table |> Result.bind (SymbolTable.addSymbol intrinsic.Path intrinsic.Visibility 1)) (Ok SymbolTable.empty)
         // seed symbol table with dependency symbols from manifests
         let seedResult =
             manifests |> List.fold (fun acc path ->
                 match acc with
                 | Result.Error _ -> acc
                 | Ok tbl -> loadManifest path tbl
-            ) (Ok SymbolTable.empty)
+            ) builtins
         match seedResult with
         | Result.Error error -> Result.Error error
         | Ok seedTable ->
-            match Pipeline.checkForwardReferences seedTable ordered with
+            match Pipeline.checkExternSignatures ordered |> Result.bind (fun () -> Pipeline.checkForwardReferences seedTable ordered) with
             | Result.Error error -> Result.Error error
             | Ok symTable ->
+                // the backend emits an executable's entry point under its bare name
+                let pathOf (fn: Lowered.LoweredFunctionDef) = let (ModulePath parts) = fn.ModulePath in parts @ [ fn.Name ]
+                let isEntryPoint (fn: Lowered.LoweredFunctionDef) = entryPoint = Some fn.Name
+                let symTable =
+                    ordered |> List.fold (fun table def ->
+                        match def with
+                        | Lowered.TopFunction fn when isEntryPoint fn -> SymbolTable.redirect (pathOf fn) [ fn.Name ] table
+                        | _ -> table) symTable
                 let resolved = Pipeline.resolveNames symTable ordered
-                // For executables: strip module path from entry point so backend emits bare entry point
-                let resolved =
-                    match entryPoint with
-                    | Some ep ->
-                        resolved |> List.map (function
-                            | Lowered.TopFunction fn when fn.Name = ep ->
-                                Lowered.TopFunction { fn with ModulePath = ModulePath [] }
-                            | def -> def)
-                    | None -> resolved
-                Result.Ok resolved
+                Pipeline.checkUnsafeNames options.AllowUnsafe resolved
+                |> Result.bind (fun () -> Pipeline.checkPointeeLayouts resolved)
+                |> Result.map (fun () ->
+                    resolved |> List.map (function
+                        | Lowered.TopFunction fn when isEntryPoint fn -> Lowered.TopFunction { fn with ModulePath = ModulePath [] }
+                        | def -> def))

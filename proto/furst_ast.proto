@@ -21,6 +21,8 @@ message BuiltinType {
     U32 = 11;
     U64 = 12;
     CHAR = 13;
+    RAW_PTR = 14;  // the pointee type is on each PointerOperation
+    SLICE = 15;  // every slice is { pointer, i64 length }, whatever it holds
   }
   Kind kind = 1;
 }
@@ -75,6 +77,7 @@ message LiteralValue {
     int64 int64_literal = 5;   // i8, i16, i64 (width from resolved_type)
     uint64 uint64_literal = 6; // u8, u16, u32, u64
     uint32 char_literal = 7;   // Unicode scalar value
+    bytes bytes_literal = 8;   // a `Slice<u8>`
   }
 }
 
@@ -93,6 +96,8 @@ message Expression {
     Unit unit = 9;
     StructConstruct struct_construct = 12;
     FieldAccess field_access = 13;
+    PointerOperation pointer_operation = 14;
+    SliceOperation slice_operation = 15;
   }
   TypeRef resolved_type = 10;
   SourceLocation location = 11;
@@ -129,6 +134,32 @@ message UnaryOperation {
 message Conversion {
   TypeRef target = 1;
   Expression operand = 2;
+}
+
+// A `Furst.Unsafe.RawPtr` operation; arguments in source order
+message PointerOperation {
+  enum Kind {
+    NULL_POINTER = 0;
+    IS_NULL = 1;
+    OFFSET = 2;
+    READ = 3;
+    WRITE = 4;
+    CAST = 5;
+    SIZE_OF = 6;
+  }
+  Kind op = 1;
+  TypeRef pointee = 2;
+  repeated Expression arguments = 3;
+}
+
+// A `Furst.Slice` operation; arguments in source order
+message SliceOperation {
+  enum Kind {
+    LENGTH = 0;
+    POINTER = 1;
+  }
+  Kind op = 1;
+  repeated Expression arguments = 2;
 }
 
 message StructFieldInit {
@@ -181,10 +212,21 @@ message StructDef {
   repeated string module_path = 4;
 }
 
+// A C function, declared without a body
+message ExternDef {
+  string name = 1;
+  string symbol = 2;
+  TypeRef return_type = 3;
+  repeated Parameter parameters = 4;
+  SourceLocation location = 5;
+  repeated string module_path = 6;
+}
+
 message TopLevel {
   oneof kind {
     FunctionDef function = 1;
     StructDef struct_def = 2;
+    ExternDef extern_def = 3;
   }
 }
 

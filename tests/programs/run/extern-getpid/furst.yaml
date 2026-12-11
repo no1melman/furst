@@ -1,0 +1,6 @@
+name: getpid
+version: 0.1.0
+type: executable
+unsafe: true
+sources:
+  - src/main.fu

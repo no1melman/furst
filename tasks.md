@@ -47,16 +47,20 @@ Items 1–6 done 2026-11-29.
 - [x] 6. (f737e82) Unskipped 3; the private top-level value test waits for step 3
 
 ## Assess later
+- [ ] Triple-quoted literals `"""..."""` for text over several lines (user, 2026-12-11; `docs/discussions/step7-byte-strings.md` item 1). The lexer works a row at a time and `stripComments` blanks every line starting with `//` before lexing, so both must learn to skip the inside of such a literal
+- [ ] Null from C (user, 2026-12-10): Furst has no nulls, but an `extern` can return a null `RawPtr`, and today only convention (the wrapper calls `RawPtr.isNull`) stops it reaching ordinary code. Idea: an annotation on the wrapper function that makes the compiler analyse its whole body and prove no unchecked pointer gets out. Alternative: a nullable pointer type for `extern` returns that must be checked before use (needs `Option`/`match`, Epic 9). Needs its own ADR
+- [ ] `RawPtr.read`/`write` at an unaligned address are undefined behaviour, as in C: leave it, or add unaligned versions (`docs/discussions/step6-rawptr.md`, item 5). Matters for parsing binary data
 - [ ] Recursive types alternatives to explicit `Ptr<T>` (ADR-0004.1p): `indirect` keyword (Swift-style, marked in the declaration, no `Ptr` in the type); stack-placed `Ptr` targets for trees that never escape (memory.md "Recursive data types")
 - [ ] Dot-method syntax (`p.eq q`): revisit once the BCL shows whether pipes plus free functions read badly
 - [ ] List destructuring (user design): `[ ;; b ]` tail-end elements, `[ a; _ ]` head-end, `[ a;; b ]` both ends, `[ a :: b ]` head + rest. Idea: in `let`, element bindings come out as `Option<T>` (rest as `List<T>`) so the pattern can't fail; alternative: one `Option` for the whole pattern. Decide with Epic 9
-- [ ] LSP: size the effort. Cheapest first cut = diagnostics only, reusing `furst check` (needs inference wired into `check`, see Known issues) + per-expression positions (foundations item 1); hover/go-to-definition need a position-indexed symbol table
 - [ ] `bitwise T { }` scope: single-char `& | ^ << >> ~` inside the block; no bare `then`/`match` inside (clash on `|`). Decide after writing `Furst.Text.Utf8` with literal inference (7.18)
 - [ ] Parallel lowering: since bf44386 files infer+lower serially in file order, each seeing earlier files' signatures. Options: (1) dependency-level scheduling (independent files in parallel, forward-ref rule guarantees a DAG); (2) top-level signatures on exports (Chunk 10, ADR-0002) make it fully parallel for free. Revisit if build times show it, or when Chunk 10 is decided
 - [ ] `then` block branches (`let` or several expressions inside a branch): left out in step 2 (continuation rows only). Revisit if the libraries need them; ADR-0012 §6 mentions "its own indented block"
+- [ ] Blocks as `let` values (`let r =` followed by several rows, F#-style): an error for now, needs an AST change. Decide with `then` block branches
 - [ ] `|` row indented deeper than the row above (aligned style) becomes its body and errors; only same-indent `|` rows work
 - [ ] Top-level constants as literals at use sites (F# `[<Literal>]`-style): fold the value into each reference, library constants carry their value in the `.fsi` manifest; removes the O0 call and the cross-library call. With the simplifier (ADR-0013.1p §1.4)
 - [ ] Aggregate constants (structs, later arrays/`b"..."`) as one `unnamed_addr` read-only global each, referenced by address so identical copies merge; with step 6 (byte strings need rodata globals anyway)
+- [ ] Documentation: something new rather than doc comments; prefer self-documenting code. `///` reserved meanwhile (ADR-0015)
 - [ ] Rename AST `IfExpression` (and `.fso` proto, backend `if.then`/`if.else` blocks) to `then` wording: internal only, optional
 
 ## Parked design questions — `docs/discussions/adr-audit-2026-11-28.md`
@@ -65,10 +69,13 @@ Not blocking Milestone 1; take up when the relevant epic starts. One topic per m
 - [ ] Chunk 11: prelude contents; no-shadowing vs `match`/lambda variables; orphan-rule unit; `then … |` inside a `match` arm
 - [ ] Chunk 12: stale docs/statuses, incl. an ADR-0008.1 amendment for its `'a`, `Node`, `let main = 0` examples
 - [ ] Chunk 13: naming for functions/values/modules/constants; formatter on build (rewrite vs fail); state that built-in primitives are lowercase (ADR-0014)
-- [ ] Proposed ADRs (0010–0014 and all `.Np` amendments) await review and collapse on acceptance
+- [ ] Before Epic 13: ADR-0012.2p bans calls in top-level values, so ADR-0013 §1's `let add5 = add 5` is an error at top level; neither ADR says so
+- [ ] Proposed ADRs (0010–0015 and all `.Np` amendments) await review and collapse on acceptance
 
 ## Queued
+- [ ] Core module and SDK (ADR-0016, user 2026-12-11): built-ins declared in `lib Furst` in this repo, shipped with every compiler; the framework beside it in the SDK. Until then the compiler supplies built-ins under their final full names. Open: intrinsic declaration syntax, `[<Cleanup(Reason = "...")>]` behaviour, linking, one framework library or several
 - [ ] Epic 8 (rest): generics — after ADR-0010 review
+- [ ] Docs site on GitHub Pages (user, 2026-12-10), after the wrappers. First page: low-level I/O, i.e. the rules from `docs/discussions/step6-io-wrappers.md`, incl. why `open` takes pointer + length. Framework undecided, compare first: mdBook, Hugo, Eleventy, Astro, React-based ones (Docusaurus, Next.js). Repo is public, Pages is off, no CI yet
 
 ## Next — Milestone 1: first libraries (Console, File)
 
@@ -81,18 +88,40 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] 3. Top-level constant values in the backend, incl. field access on them (`origin.x`); `private let` honoured. Constant-only rule deferred to step 6 (FFI)
 - [x] 4. EPICS 8.1 + 8.5 — generic types in annotations only: `TCon`/`TApp` (ADR-0010.2p), `List<i32>`/`T`/`List<_>` (ADR-0010.3p) and `<T>` lists parse; checker rejects type params, generic structs and every application until 8.3–8.7. Design log: `docs/discussions/step4-generic-annotations.md`
 - [x] 5. Tree-sitter grammar for `.fu` (`tree-sitter-furst/`, external indent scanner, highlights/indents/folds, 31 corpus tests) and flake outputs `furst`, `furstc`, `tree-sitter-furst`, `furst-nvim`, `templates.default`; see README "Writing Furst". Pulled forward from step 7 (2026-12-09) to make the language readable sooner; steps 6–7 extend it. Design log: `docs/discussions/step5-tree-sitter.md`
-- [ ] 6. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`; extend the grammar (`extern`)
-  - [ ] Top-level values with effects: once `extern` exists, re-evaluating a top-level value on each use is observable (`let fd = open …`). Decide: ban calls in top-level values (constant-only; ~30 test harnesses use `let run = f x` and need rewriting) or evaluate once. Deferred from step 3
-- [ ] 7. `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3; extend the grammar
+- [x] Before 6: comments per ADR-0015 + ADR-0015.1p (`//` own line only, one line, code above and below, `///` an error; `//` after code is a definable operator): lexer, tree-sitter, nvim
+- [x] 6. FFI core — EPICS 12.1–12.6, 12.8; `furst_rt_open/read/write/close`; extend the grammar (`extern`)
+  - [x] Top-level values are constants (ADR-0012.2p): calls are a compile error, so nothing runs before `main`
+  - [x] An `extern` can't be named outside its project (ADR-0011.2p)
+  - [x] `extern` syntax: lexer, parser, AST, tree-sitter; the checker still rejects it
+  - [x] `extern` through checker, `.fso`, backend (12.1, 12.2), gated by `unsafe: true` in `furst.yaml` (12.8 stays open until the gate covers `open Furst.Unsafe`)
+  - [x] (076bab5) `RawPtr<T>` + intrinsics (12.3), `RawPtr<T>` in `extern` types, the `unsafe` gate on `Furst.Unsafe` with or without an `open` (12.8), pointer types in the `.fsi` manifest (ADR-0011.3p)
+  - [x] (1110475) Dependency calls were typed `i32` in the `.fso`: wrong answers with no error
+  - [x] (f9f9305) `furst_rt_open/read/write/close` wrappers, ADR-0011.4p
+  - [x] EPICS 12.4, 12.6, 12.9 ticked, VERSION 0.95.0. 12.5 stays open: the `panic` builtin (needs `b"..."`) and bounds checks come with step 7
+- [ ] 7. **Next:** `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3; extend the grammar
+- [ ] 8. LSP, diagnostics only (roadmap step 8): `frontend/src/lsp` on `Furst.Compiler` + `Ionide.LanguageServerProtocol` (regen `nix/deps.json`), stdio, `vim.lsp.start` in `furst-nvim`. First fix Known Issues: `furst check` without inference, caret off by one, `furst build q.fu` crash. Hover/go-to-definition later (position-indexed symbol table, ADR-0001)
+- [ ] 9. Plain sum types (no type parameters) + `match`: EPICS 9.1–9.3, 9.5–9.8, before the File library, which reports errors as sum types (user, 2026-12-10). Named case fields (`WriteBlocked of Remaining: i64`) are wanted but in no ADR: design first
 - Then: features pulled by the libraries (roadmap "Milestone 2 onward"); library types (`String`, `List`, `Map`, `HashSet`, JSON, HTTP) each get their own ADR when designed
 
 ## Known Issues
-- [ ] No comment syntax: the lexer rejects `//`, though ADR examples use it. Needs a decision (ADR) before the BCL; then add it to the lexer and `tree-sitter-furst` (`extras`, `@comment`)
+- [ ] EPICS 7.15 left unticked: no UTF-8 byte-mask example program in the tests
+- [ ] `LICENSE-MIT` copyright line is "2023 Callum Linington" (from git history); user to confirm the holder
+- [x] (c438c3d) Same-named functions in two modules shared one, opened names beat locals, and an `open` leaked into other files; all gave wrong results with no error
+- [x] (4c9477d) A nested function couldn't call an earlier function of its own file ("forward reference")
+- [x] (6e4fbdb) Backend accepted short, unknown and duplicate function names
+- [x] (7432438) A nested `()` function also ran where it was defined
+- [x] (5a20342) No comment syntax (ADR-0015)
 - [ ] No string literals in the lexer (`StringLiteral` exists in the AST); `b"..."` is step 7. The grammar has none either
 - [ ] Grammar and compiler can drift: `tree-sitter-furst/grammar.js` mirrors the lexer by hand. Every syntax change must update it (`./dev.sh ts-test`)
 - [ ] `nix/deps.json` (NuGet lockfile for `packages.furst`) must be regenerated when a `PackageReference` changes: `nix build .#furst.fetch-deps && ./result nix/deps.json`
 - [x] (ea046ee) `let my_value = 1` silently parses as function `my` with an empty body; should be a compile error (ADR-0014.1p)
 - [x] Non-exported functions use ExternalLinkage (should use InternalLinkage)
+- [x] (4935a57) A multi-row `let` value silently kept only its last row, dropping calls in the earlier rows; now an error
+- [x] (331e338) Rows indented under an expression, `open`, `lib` or `struct` row were silently dropped (`x` then `    + 41` returned `x`); now an error
+- [ ] `struct Point { x: i32; y: i32 }`: the compiler rejects `;` between fields of a struct declaration, tree-sitter accepts it (construction takes `;` in both). Decide which is right
+- [ ] Lex errors inside struct bodies (e.g. `x: i32 // note`, a stray `$`) report FParsec's generic error at the `struct` line, not the real position or hint
+- [ ] `frontend/src/proto/FurstAst.cs` is generated by hand after a `.proto` change: `protoc -I proto --csharp_out=frontend/src/proto proto/furst_ast.proto`; no `dev.sh` command, nothing checks it is current
+- [ ] Parse errors print twice (stderr with the caret, then stdout), and the CLI wraps messages at 80 columns when its output is redirected
 - [ ] Workspace builds dependencies redundantly (needs build caching)
 - [x] (c3c7e06) `let f _ = 1` silently parses as `f` with no params; `_` wildcard unsupported (ADR-0014.1p)
 - [ ] Forward-ref checker doesn't check let binding values (visibility test skipped)
@@ -112,6 +141,9 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] (edf9d6c: backend looked up dotted name, declared mangled) Executables can't call into a library dependency: qualified `MyLib.Utils.f 21` lowers to `ret 0`, `open`ed call fails entry-point type check ("must return i32"); root cause not investigated
 - [ ] Library function named `main` with an empty module path would still emit symbol `main` (clashes with the runtime's C `main`); libraries always have a module path today
 - [ ] `furst build q.fu` (bare filename, no directory) crashes: `Directory.CreateDirectory("")` in `Commands.Build.run`
+- [ ] `let private f (x: i32) = x` (F# order; Furst wants `private let`) silently defines a function called `private` with parameters `f` and `x`. Should be an error with the fix. Found 2026-12-10
+- [x] (168f413) Using a `unit` name (`let y = ()` then `f y`) crashed the backend: regression from 6e4fbdb
+- [x] (1110475) Calls into a dependency were typed `i32` in the `.fso`, whatever they return (`FsoWriter.resolveExprType`): `Dep.A.big () > 5uy` compares as signed and gives the wrong answer with no error, and passing a `unit` result on crashes the backend. Found 2026-12-10
 - [ ] `furst check` doesn't run type inference — `let f = true + 1` reports OK; only `build` catches type errors
 - [ ] Error caret is one column right of the reported column (`Compiler.formatError`: pads `col` spaces, but `col` is 1-based)
 - [ ] Library manifest (`.fsi`) writes struct-typed params/returns as `i32` (`BuildCommand.fs` `typeToString`); a library function taking a struct gets the wrong type in callers. Needs struct defs in the manifest

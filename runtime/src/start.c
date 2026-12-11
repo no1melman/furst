@@ -6,5 +6,6 @@ int32_t furst_main(void);
 
 int main(int argc, char** argv) {
     furst_init_args(argc, argv);
+    furst_init_io();
     return furst_main();
 }

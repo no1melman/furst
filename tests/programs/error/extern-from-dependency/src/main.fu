@@ -1,0 +1,2 @@
+let main args =
+  Posix.Process.abs (0 - 42)

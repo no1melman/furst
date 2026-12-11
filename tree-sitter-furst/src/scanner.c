@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include <string.h>
 
-enum TokenType { NEWLINE, INDENT, DEDENT, ERROR_SENTINEL };
+enum TokenType { NEWLINE, INDENT, DEDENT, COMMENT, ERROR_SENTINEL };
 
 typedef struct {
     Array(uint16_t) indents;
@@ -60,6 +60,7 @@ bool tree_sitter_furst_external_scanner_scan(void *payload, TSLexer *lexer, cons
 
     lexer->mark_end(lexer);
 
+    bool at_line_start = lexer->get_column(lexer) == 0;
     bool found_end_of_line = false;
     uint32_t indent = 0;
     for (;;) {
@@ -82,6 +83,19 @@ bool tree_sitter_furst_external_scanner_scan(void *payload, TSLexer *lexer, cons
         } else {
             break;
         }
+    }
+
+    if ((found_end_of_line || at_line_start) && lexer->lookahead == '/' && valid_symbols[COMMENT]) {
+        lexer->advance(lexer, false);
+        if (lexer->lookahead != '/') {
+            return false;
+        }
+        while (lexer->lookahead != '\n' && !lexer->eof(lexer)) {
+            lexer->advance(lexer, false);
+        }
+        lexer->mark_end(lexer);
+        lexer->result_symbol = COMMENT;
+        return true;
     }
 
     if (!found_end_of_line) {
