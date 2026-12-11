@@ -545,7 +545,7 @@ static llvm::Value* emit_slice_operation(llvm::IRBuilder<>& builder, llvm::Modul
     auto* slice_type = resolve_type(builder.getContext(), structs, ast::BuiltinKind::Slice);
     if (slice == nullptr || slice->getType() != slice_type) {
         *err = TypeMismatch{
-            .context = "Slice.length",
+            .context = "slice operation",
             .expected = llvm_type_name(slice_type),
             .actual = slice == nullptr ? "void" : llvm_type_name(slice->getType()),
             .line = loc.start_line,
@@ -554,7 +554,13 @@ static llvm::Value* emit_slice_operation(llvm::IRBuilder<>& builder, llvm::Modul
         return nullptr;
     }
     set_debug_loc(builder, dbg, loc);
-    return builder.CreateExtractValue(slice, 1, "length");
+    switch (operation.op) {
+    case ast::SliceOperator::Length:
+        return builder.CreateExtractValue(slice, 1, "length");
+    case ast::SliceOperator::Pointer:
+        return builder.CreateExtractValue(slice, 0, "ptr");
+    }
+    return nullptr;
 }
 
 // Offsets carry no `inbounds`: RawPtr promises nothing about the memory around it.

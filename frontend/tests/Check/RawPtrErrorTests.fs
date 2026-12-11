@@ -61,6 +61,7 @@ let ``A pointer to a struct can't cross into C yet`` () =
 [<InlineData("mod Memory\n  open Furst.Unsafe\n  let one () = 1\n", "`open Furst.Unsafe` at line 2, column 3")>]
 [<InlineData("let f (p: RawPtr<u8>) = Furst.Unsafe.RawPtr.read p\n", "`Furst.Unsafe.RawPtr.read` at line 1, column 25")>]
 [<InlineData("open Furst\n\nlet f (p: RawPtr<u8>) = Unsafe.RawPtr.read p\n", "`Furst.Unsafe.RawPtr.read` at line 3, column 25")>]
+[<InlineData("let f () = Unsafe.ptr b\"x\"\n", "`Furst.Unsafe.ptr` at line 1, column 12")>]
 let ``Operations need unsafe however they are reached`` (source: string, offender: string) =
     let error = compileSource [ "main.fu", $"{source}\nlet main args = 0\n" ] |> errorOf
     Assert.Contains($"{offender} needs a project with `unsafe: true` in its furst.yaml", error)

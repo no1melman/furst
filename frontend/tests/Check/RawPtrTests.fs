@@ -101,3 +101,11 @@ let ``A dependency's pointer types come from its manifest`` () =
         Assert.Equal<TypeDefinitions list>([ U8 ], fn.Parameters |> List.map _.Type)
         Assert.Equal(U8, fn.ReturnType)
     | Error e -> Assert.Fail e
+
+[<Theory>]
+[<InlineData("let f (s: Slice<u8>) = Unsafe.ptr s", "Slice<u8>", "RawPtr<u8>")>]
+[<InlineData("let f (s: Slice<i64>) = Furst.Unsafe.ptr s", "Slice<i64>", "RawPtr<i64>")>]
+[<InlineData("let f (s: Slice<u8>) = ptr s", "Slice<u8>", "RawPtr<u8>")>]
+[<InlineData("let f (n: i32) = RawPtr.read (Unsafe.ptr b\"A\")", "i32", "u8")>]
+let ``Unsafe.ptr points at a slice's first element`` (source: string, parameter: string, returns: string) =
+    Assert.Equal(([ parameter ], returns), signatureOf "f" source)

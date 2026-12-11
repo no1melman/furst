@@ -156,6 +156,7 @@ message PointerOperation {
 message SliceOperation {
   enum Kind {
     LENGTH = 0;
+    POINTER = 1;
   }
   Kind op = 1;
   repeated Expression arguments = 2;

@@ -596,7 +596,14 @@ TEST(Emitter, ManifestSlicesAreDeclaredAsSlices) {
 }
 
 TEST(Emitter, SliceLengthReadsTheSecondField) {
-    auto ir = compile_ir("tests/fixtures/slice_length.fso");
+    auto ir = compile_ir("tests/fixtures/slice_operations.fso");
     EXPECT_TRUE(contains(ir, "define i64 @count({ ptr, i64 } %s)")) << ir;
     EXPECT_TRUE(contains(ir, "%length = extractvalue { ptr, i64 } %s, 1")) << ir;
+}
+
+TEST(Emitter, UnsafePtrReadsTheFirstField) {
+    auto ir = compile_ir("tests/fixtures/slice_operations.fso");
+    EXPECT_TRUE(contains(ir, "define i8 @first({ ptr, i64 } %s)")) << ir;
+    EXPECT_TRUE(contains(ir, "%ptr = extractvalue { ptr, i64 } %s, 0")) << ir;
+    EXPECT_TRUE(contains(ir, "load i8, ptr %ptr")) << ir;
 }

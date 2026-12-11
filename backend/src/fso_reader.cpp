@@ -205,6 +205,8 @@ static ast::SliceOperator map_slice_operator(::furst::SliceOperation_Kind kind) 
     switch (kind) {
     case ::furst::SliceOperation_Kind_LENGTH:
         return ast::SliceOperator::Length;
+    case ::furst::SliceOperation_Kind_POINTER:
+        return ast::SliceOperator::Pointer;
     default:
         std::cerr << "fatal: unknown slice operation: " << kind << "\n";
         std::abort();

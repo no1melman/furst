@@ -58,7 +58,7 @@ enum class UnaryOperator { Negate, Not, BitwiseNot };
 
 enum class PointerOperator { Null, IsNull, Offset, Read, Write, Cast, SizeOf };
 
-enum class SliceOperator { Length };
+enum class SliceOperator { Length, Pointer };
 
 // -- Source locations --
 

@@ -23,15 +23,15 @@ type PointerOperation =
   | Cast
   | SizeOf
 
-let pointerOperations : (string * PointerOperation) list =
+let pointerOperations : (string list * PointerOperation) list =
   [ "null", NullPointer; "isNull", IsNull; "offset", Offset; "read", Read; "write", Write; "cast", Cast; "sizeOf", SizeOf ]
+  |> List.map (fun (name, operation) -> rawPtrModule @ [ name ], operation)
 
-let private tryOperation (modulePath: string list) (operations: (string * 'operation) list) (fullName: string) =
+let private tryOperation (operations: (string list * 'operation) list) (fullName: string) =
   operations
-  |> List.tryPick (fun (name, operation) ->
-    if System.String.Join(".", modulePath @ [ name ]) = fullName then Some operation else None)
+  |> List.tryPick (fun (path, operation) -> if System.String.Join(".", path) = fullName then Some operation else None)
 
-let tryPointerOperation (fullName: string) : PointerOperation option = tryOperation rawPtrModule pointerOperations fullName
+let tryPointerOperation (fullName: string) : PointerOperation option = tryOperation pointerOperations fullName
 
 let pointerSignature (operation: PointerOperation) : GenericSignature =
   let pointee = TypeParam "T"
@@ -48,14 +48,21 @@ let pointerSignature (operation: PointerOperation) : GenericSignature =
 
 type SliceOperation =
   | Length
+  | Pointer
 
-let sliceOperations : (string * SliceOperation) list = [ "length", Length ]
+/// `ptr` hands out a raw pointer, so it lives in `Furst.Unsafe` (ADR-0007.1p §3)
+let sliceOperations : (string list * SliceOperation) list =
+  [ sliceModule @ [ "length" ], Length
+    unsafeModule @ [ "ptr" ], Pointer ]
 
-let trySliceOperation (fullName: string) : SliceOperation option = tryOperation sliceModule sliceOperations fullName
+let trySliceOperation (fullName: string) : SliceOperation option = tryOperation sliceOperations fullName
 
 let sliceSignature (operation: SliceOperation) : GenericSignature =
+  let element = TypeParam "T"
+  let signature returnType = { TypeParams = [ "T" ]; Parameters = [ sliceOf element ]; ReturnType = returnType }
   match operation with
-  | Length -> { TypeParams = [ "T" ]; Parameters = [ sliceOf (TypeParam "T") ]; ReturnType = I64 }
+  | Length -> signature I64
+  | Pointer -> signature (rawPtrTo element)
 
 /// Whether the operation depends on the pointee's size or layout
 let needsLayout (operation: PointerOperation) =

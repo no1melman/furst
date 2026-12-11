@@ -83,12 +83,10 @@ let private writtenSignature (paramTypes: TypeDefinitions list) (returnType: Typ
     | _ -> None
 
 let intrinsics : External list =
-    let intrinsic modulePath name signature =
-        { Path = modulePath @ [ name ]; Visibility = Visibility.Public; Type = TypeInference.TGeneric signature }
-    (Intrinsics.pointerOperations
-     |> List.map (fun (name, operation) -> intrinsic Intrinsics.rawPtrModule name (Intrinsics.pointerSignature operation)))
-    @ (Intrinsics.sliceOperations
-       |> List.map (fun (name, operation) -> intrinsic Intrinsics.sliceModule name (Intrinsics.sliceSignature operation)))
+    let intrinsic signatureOf (path, operation) =
+        { Path = path; Visibility = Visibility.Public; Type = TypeInference.TGeneric (signatureOf operation) }
+    List.map (intrinsic Intrinsics.pointerSignature) Intrinsics.pointerOperations
+    @ List.map (intrinsic Intrinsics.sliceSignature) Intrinsics.sliceOperations
 
 let externalOf (def: TopLevelDef) : External option =
     let external (ModulePath parts) name visibility (parameters: LoweredParam list) returnType =

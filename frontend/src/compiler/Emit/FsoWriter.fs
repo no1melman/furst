@@ -108,6 +108,7 @@ let private (|SliceCall|_|) (call: FunctionCall) =
 let private mapSliceOperation (operation: Intrinsics.SliceOperation) =
     match operation with
     | Intrinsics.Length -> Furst.SliceOperation.Types.Kind.Length
+    | Intrinsics.Pointer -> Furst.SliceOperation.Types.Kind.Pointer
 
 let private mapPointerOperation (operation: Intrinsics.PointerOperation) =
     match operation with
