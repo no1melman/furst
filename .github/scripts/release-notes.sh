@@ -13,6 +13,6 @@ ${ticked:-None}
 
 ## Requirements
 
-Linux on glibc 2.38 or newer (Ubuntu 24.04+), with \`cc\`, \`ar\` and \`libicu\` installed. Unpack the archive and add its directory to PATH.
+Linux on glibc 2.38 or newer (Ubuntu 24.04+), with \`cc\` and \`ar\` on PATH. Unpack the archive and add its directory to PATH.
 
 NOTES
