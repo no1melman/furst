@@ -1,0 +1,12 @@
+name: Setup Nix
+description: Install Nix with flakes enabled
+inputs:
+  github-token:
+    description: Token for fetching flake inputs from GitHub without rate limits
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - uses: cachix/install-nix-action@v32
+      with:
+        github_access_token: ${{ inputs.github-token }}

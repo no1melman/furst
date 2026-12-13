@@ -12,9 +12,11 @@ the minor version in `VERSION` tracks checked-off epic tasks in `EPICS.md`. afte
 
 all commands run via `dev.sh` inside nix devshells: `nix develop .#<shell> -c ./dev.sh <command>`.
 
-- **backend**: `nix develop .#backend -c ./dev.sh <cmd>` — `configure [mode]`, `build`, `test`, `fmt`, `lint`, `clean`, `rebuild`, `cycle`, `gen-fixtures`, `preflight`
+- **backend**: `nix develop .#backend -c ./dev.sh <cmd>` — `configure [mode]`, `build`, `test`, `fmt`, `fmt-check`, `lint`, `clean`, `rebuild`, `cycle`, `gen-fixtures`, `preflight`
 - **frontend**: `nix develop .#frontend -c ./dev.sh <cmd>` — `fe-test`, `fe-build`
 - **full**: `nix develop .#default -c ./dev.sh publish` (builds both frontend + backend)
+- **integration**: `nix develop .#default -c ./dev.sh int-test` (needs `publish` first)
+- **CI**: `.github/workflows/ci.yml`, one composite action per build step in `.github/actions/`
 
 ## Plan
 

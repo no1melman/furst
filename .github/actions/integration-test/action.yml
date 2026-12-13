@@ -1,0 +1,7 @@
+name: Integration test
+description: Run the end-to-end tests against build/
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: nix develop .#default -c ./dev.sh int-test

@@ -137,6 +137,11 @@ if(CLANG_FORMAT)
         COMMENT "Running clang-format"
         VERBATIM
     )
+    add_custom_target(format-check
+        COMMAND ${CLANG_FORMAT} --dry-run --Werror ${ALL_CXX_SOURCES}
+        COMMENT "Checking clang-format"
+        VERBATIM
+    )
 endif()
 
 # --- Lint target ---

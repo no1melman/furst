@@ -1,0 +1,7 @@
+name: Tree-sitter test
+description: Generate the grammar, run corpus tests and parse every example
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: nix develop .#treesitter -c ./dev.sh ts-test
