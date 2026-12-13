@@ -14,9 +14,9 @@ all commands run via `dev.sh` inside nix devshells: `nix develop .#<shell> -c ./
 
 - **backend**: `nix develop .#backend -c ./dev.sh <cmd>` — `configure [mode]`, `build`, `test`, `fmt`, `fmt-check`, `lint`, `clean`, `rebuild`, `cycle`, `gen-fixtures`, `preflight`
 - **frontend**: `nix develop .#frontend -c ./dev.sh <cmd>` — `fe-test`, `fe-build`
-- **full**: `nix develop .#default -c ./dev.sh publish` (builds both frontend + backend)
+- **full**: `nix develop .#default -c ./dev.sh publish [mode]` (builds both frontend + backend; halves: `publish-be [mode]`, `publish-fe`)
 - **integration**: `nix develop .#default -c ./dev.sh int-test` (needs `publish` first)
-- **CI**: `.github/workflows/ci.yml`, one composite action per build step in `.github/actions/`
+- **CI**: `.github/workflows/ci.yml`, one composite action per build step in `.github/actions/`. Releases: `.github/workflows/release.yml`, see `docs/discussions/release-process.md`
 
 ## Plan
 

@@ -53,24 +53,37 @@ ensure-fixtures() {
 
 preflight() { gen-fixtures && cycle; }
 
-publish() {
-    rm -rf "${ROOT}/build"
-    mkdir -p "${ROOT}/build"
+dotnet-rid() {
+    case "$(uname -m)" in
+        x86_64)  echo linux-x64 ;;
+        aarch64) echo linux-arm64 ;;
+        *)       echo "unsupported architecture: $(uname -m)" >&2; return 1 ;;
+    esac
+}
 
+publish-be() {
+    mkdir -p "${ROOT}/build"
     echo "==> Building backend (furstc)..."
-    cmake -B build -G Ninja && cmake --build build
+    configure "$@" && build
     cp build/furstc "${ROOT}/build/furstc"
     cp build/libfurst_rt.a "${ROOT}/build/libfurst_rt.a"
+}
 
-    echo "==> Publishing furstp..."
-    dotnet publish "${ROOT}/frontend/src/furstp/Furst.Furstp.fsproj" \
-        -c Release -r linux-x64 -o "${ROOT}/build" \
-        -p:DebugType=none -p:DebugSymbols=false --nologo -v quiet
+publish-fe() {
+    local rid project
+    rid="$(dotnet-rid)"
+    mkdir -p "${ROOT}/build"
+    for project in furstp/Furst.Furstp furst/Furst.Cli; do
+        echo "==> Publishing ${project%%/*}..."
+        dotnet publish "${ROOT}/frontend/src/${project}.fsproj" \
+            -c Release -r "${rid}" -o "${ROOT}/build" \
+            -p:DebugType=none -p:DebugSymbols=false --nologo -v quiet
+    done
+}
 
-    echo "==> Publishing furst..."
-    dotnet publish "${ROOT}/frontend/src/furst/Furst.Cli.fsproj" \
-        -c Release -r linux-x64 -o "${ROOT}/build" \
-        -p:DebugType=none -p:DebugSymbols=false --nologo -v quiet
+publish() {
+    rm -rf "${ROOT}/build"
+    publish-be "$@" && publish-fe
 
     echo ""
     echo "published to build/:"
@@ -97,7 +110,7 @@ cmd="${1:-help}"
 shift || true
 
 case "$cmd" in
-    configure|build|test|fmt|fmt-check|lint|clean|rebuild|cycle|gen-fixtures|ensure-fixtures|preflight|publish|int-test|fe-test|fe-build|ts-generate|ts-test|ts-parse)
+    configure|build|test|fmt|fmt-check|lint|clean|rebuild|cycle|gen-fixtures|ensure-fixtures|preflight|publish|publish-be|publish-fe|int-test|fe-test|fe-build|ts-generate|ts-test|ts-parse)
         "$cmd" "$@"
         ;;
     help|*)
@@ -128,7 +141,9 @@ case "$cmd" in
         echo "  ts-parse <file>    generate + print the parse tree"
         echo ""
         echo "full:"
-        echo "  publish            build everything into build/"
+        echo "  publish [mode]     build everything into build/ (mode as configure)"
+        echo "  publish-be [mode]  backend half of publish: furstc + libfurst_rt.a"
+        echo "  publish-fe         frontend half of publish: furst + furstp"
         echo "  int-test [args]    end-to-end tests against build/ (run publish first)"
         ;;
 esac

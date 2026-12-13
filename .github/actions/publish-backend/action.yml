@@ -1,0 +1,13 @@
+name: Publish backend
+description: Build furstc and libfurst_rt.a into build/
+inputs:
+  mode:
+    description: configure mode (debug, release, asan), empty for the default
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+      run: nix develop .#backend -c ./dev.sh publish-be ${MODE:+"$MODE"}
