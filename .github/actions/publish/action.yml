@@ -1,0 +1,7 @@
+name: Publish
+description: Build furst, furstp, furstc and the runtime into build/
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: nix develop .#default -c ./dev.sh publish

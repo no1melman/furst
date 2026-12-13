@@ -1,0 +1,7 @@
+name: Nix build
+description: Build the flake packages
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: nix build .#furst .#furst-nvim --no-link --print-build-logs

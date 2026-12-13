@@ -1,0 +1,9 @@
+name: Backend build
+description: Configure and build the C++ backend and runtime
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        nix develop .#backend -c ./dev.sh configure
+        nix develop .#backend -c ./dev.sh build

@@ -19,6 +19,7 @@ configure() {
 build()   { cmake --build build "$@"; }
 test()    { ensure-fixtures && ctest --test-dir build --output-on-failure "$@"; }
 fmt()     { cmake --build build --target format; }
+fmt-check() { cmake --build build --target format-check; }
 lint()    { cmake --build build --target lint; }
 clean()   { rm -rf build; }
 rebuild() { clean && configure "$@" && build; }
@@ -83,6 +84,8 @@ publish() {
 fe-test()  { cd "${ROOT}/frontend" && dotnet test "$@"; }
 fe-build() { cd "${ROOT}/frontend" && dotnet build "$@"; }
 
+int-test() { dotnet test "${ROOT}/tests/Furst.Integration.Tests" "$@"; }
+
 # Tree-sitter commands (nix develop .#treesitter)
 TS_DIR="${ROOT}/tree-sitter-furst"
 export TREE_SITTER_LIBDIR="${TS_DIR}/build"
@@ -94,7 +97,7 @@ cmd="${1:-help}"
 shift || true
 
 case "$cmd" in
-    configure|build|test|fmt|lint|clean|rebuild|cycle|gen-fixtures|ensure-fixtures|preflight|publish|fe-test|fe-build|ts-generate|ts-test|ts-parse)
+    configure|build|test|fmt|fmt-check|lint|clean|rebuild|cycle|gen-fixtures|ensure-fixtures|preflight|publish|int-test|fe-test|fe-build|ts-generate|ts-test|ts-parse)
         "$cmd" "$@"
         ;;
     help|*)
@@ -105,6 +108,7 @@ case "$cmd" in
         echo "  build [args]       build all targets"
         echo "  test [args]        run tests (runs ensure-fixtures first)"
         echo "  fmt                clang-format"
+        echo "  fmt-check          fail if clang-format would change anything"
         echo "  lint               clang-tidy"
         echo "  clean              rm -rf build"
         echo "  rebuild [mode]     clean + configure + build"
@@ -125,5 +129,6 @@ case "$cmd" in
         echo ""
         echo "full:"
         echo "  publish            build everything into build/"
+        echo "  int-test [args]    end-to-end tests against build/ (run publish first)"
         ;;
 esac

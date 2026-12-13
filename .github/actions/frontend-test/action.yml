@@ -1,0 +1,7 @@
+name: Frontend test
+description: Run the frontend test suite
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: nix develop .#frontend -c ./dev.sh fe-test

@@ -1,0 +1,7 @@
+name: Backend format
+description: Fail if C/C++ sources are not clang-formatted
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: nix develop .#backend -c ./dev.sh fmt-check

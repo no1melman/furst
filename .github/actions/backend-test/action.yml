@@ -1,0 +1,7 @@
+name: Backend test
+description: Run the backend test suite, generating .fso fixtures first
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: nix develop .#backend -c ./dev.sh test

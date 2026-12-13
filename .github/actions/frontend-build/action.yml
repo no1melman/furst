@@ -1,0 +1,7 @@
+name: Frontend build
+description: Build the F# frontend
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: nix develop .#frontend -c ./dev.sh fe-build
