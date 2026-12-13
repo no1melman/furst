@@ -1,0 +1,128 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/scripts/release-*.sh
+      - .github/actions/package/**
+      - .github/actions/publish-backend/**
+      - .github/actions/publish-frontend/**
+      - .github/actions/smoke-test/**
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      ref: ${{ steps.plan.outputs.ref }}
+      skip: ${{ steps.plan.outputs.skip }}
+      publish: ${{ steps.plan.outputs.publish }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      since: ${{ steps.plan.outputs.since }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: .github/scripts/release-plan.sh "${EVENT}"
+
+  ci:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.plan.outputs.ref }}
+      runners: '["ubuntu-24.04"]'
+
+  package:
+    needs: [plan, ci]
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+      - uses: ./.github/actions/setup-nix
+      - uses: ./.github/actions/publish-backend
+        with:
+          mode: release
+      - uses: ./.github/actions/publish-frontend
+      - id: package
+        uses: ./.github/actions/package
+        with:
+          version: ${{ needs.plan.outputs.version }}
+      - uses: ./.github/actions/smoke-test
+        with:
+          archive: ${{ steps.package.outputs.archive }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: archive-${{ matrix.runner }}
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+
+  release:
+    needs: [plan, package]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: archive-*
+          path: dist
+          merge-multiple: true
+      - working-directory: dist
+        run: sha256sum -- *.tar.gz > SHA256SUMS
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*.tar.gz
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          REF: ${{ needs.plan.outputs.ref }}
+          SINCE: ${{ needs.plan.outputs.since }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber
+            exit 0
+          fi
+          args=(--target "${REF}" --title "${TAG}" --generate-notes --prerelease="${PRERELEASE}")
+          if [[ -n "${SINCE}" ]]; then args+=(--notes-start-tag "${SINCE}"); fi
+          gh release create "${TAG}" dist/* "${args[@]}" \
+            --notes "$(.github/scripts/release-notes.sh "${SINCE}" "${REF}")"

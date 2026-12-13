@@ -5,9 +5,19 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build and test, empty for the triggering one
+        type: string
+        default: ""
+      runners:
+        description: JSON array of runner labels to run every job on
+        type: string
+        default: '["ubuntu-latest"]'
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
@@ -18,55 +28,80 @@ env:
 
 jobs:
   frontend:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        runner: ${{ fromJSON(inputs.runners || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: ./.github/actions/setup-nix
       - uses: ./.github/actions/frontend-build
       - uses: ./.github/actions/frontend-test
 
   backend:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        runner: ${{ fromJSON(inputs.runners || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: ./.github/actions/setup-nix
       - uses: ./.github/actions/backend-build
       - uses: ./.github/actions/backend-format
       - uses: ./.github/actions/backend-test
 
   integration:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        runner: ${{ fromJSON(inputs.runners || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: ./.github/actions/setup-nix
       - uses: ./.github/actions/publish
       - uses: ./.github/actions/integration-test
 
   tree-sitter:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        runner: ${{ fromJSON(inputs.runners || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: ./.github/actions/setup-nix
       - uses: ./.github/actions/tree-sitter-test
 
   nix:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        runner: ${{ fromJSON(inputs.runners || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: ./.github/actions/setup-nix
       - uses: ./.github/actions/nix-build

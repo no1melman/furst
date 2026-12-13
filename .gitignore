@@ -22,3 +22,4 @@ frontend/coverage/**
 tree-sitter-furst/src/*
 !tree-sitter-furst/src/scanner.c
 tree-sitter-furst/build/
+dist/

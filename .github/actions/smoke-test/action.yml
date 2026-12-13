@@ -1,0 +1,21 @@
+name: Smoke test
+description: Unpack a release archive outside Nix, then create, build and run a new project with it
+inputs:
+  archive:
+    description: Path of the archive
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ARCHIVE: ${{ inputs.archive }}
+      run: |
+        root="$(mktemp -d)"
+        tar -C "${root}" -xzf "${ARCHIVE}"
+        PATH="${root}/$(basename "${ARCHIVE}" .tar.gz):${PATH}"
+        cd "$(mktemp -d)"
+        furst version
+        furst new -n hello
+        cd hello
+        furst run
