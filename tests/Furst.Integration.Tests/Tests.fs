@@ -60,9 +60,6 @@ version: 0.1.0
 {header}
 sources:
 {sourceEntries}
-targets:
-  - arch: x86_64
-    os: linux
 """
     File.WriteAllText(Path.Combine(dir, "furst.yaml"), yaml)
 

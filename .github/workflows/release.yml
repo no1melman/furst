@@ -55,13 +55,13 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.plan.outputs.ref }}
-      runners: '["ubuntu-24.04"]'
+      runners: '["ubuntu-24.04", "ubuntu-24.04-arm"]'
 
   package:
     needs: [plan, ci]
     strategy:
       matrix:
-        runner: [ubuntu-24.04]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read

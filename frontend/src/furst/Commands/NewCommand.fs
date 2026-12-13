@@ -16,10 +16,6 @@ type: executable
 
 sources:
   - src/main.fu
-
-targets:
-  - arch: x86_64
-    os: linux
 """
     File.WriteAllText(Path.Combine(dir, "furst.yaml"), yaml)
 
