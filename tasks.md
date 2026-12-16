@@ -47,6 +47,7 @@ Items 1–6 done 2026-11-29.
 - [x] 6. (f737e82) Unskipped 3; the private top-level value test waits for step 3
 
 ## Assess later
+- [ ] `s[i]` and `s[a..b]` returning a `Result` (parked, user 2026-12-16; ADR-0007.5p "Open"). Until then, named functions: `somethingOr` with a fallback, or ones that cannot fail like `Slice.clamp`
 - [ ] Division by zero and out of memory under errors-first (ADR-0011.5p "Open", user 2026-12-11): an error value or a fault, as today (ADR-0012 §4). Ideas for division: a fallback form like `Slice.itemOr`, a non-zero divisor type, or `Result` once Epic 9 exists
 - [ ] Triple-quoted literals `"""..."""` for text over several lines (user, 2026-12-11; `docs/discussions/step7-byte-strings.md` item 1). The lexer works a row at a time and `stripComments` blanks every line starting with `//` before lexing, so both must learn to skip the inside of such a literal
 - [ ] Null from C (user, 2026-12-10): Furst has no nulls, but an `extern` can return a null `RawPtr`, and today only convention (the wrapper calls `RawPtr.isNull`) stops it reaching ordinary code. Idea: an annotation on the wrapper function that makes the compiler analyse its whole body and prove no unchecked pointer gets out. Alternative: a nullable pointer type for `extern` returns that must be checked before use (needs `Option`/`match`, Epic 9). Needs its own ADR
@@ -110,8 +111,10 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
   - [x] (351fdec) No `panic` builtin: Furst code can't raise panics; the runtime catches at the boundary and returns errors (ADR-0011.5p). EPICS 12.5 ticked, VERSION 0.97.0
   - [ ] Arrays `T[N]`, `[a; b; c]` (15.1, 15.2), slices of arrays (15.3); ADR-0007.2p "Open", one at a time:
     - [x] 1. Slice outliving its stack array: inferred locality, no annotations; a local slice can't be returned or passed to a self tail call; `copy s` gives a heap copy, with Epic 11 (ADR-0007.4p, user 2026-12-16)
-    - [ ] 2. **Next:** filling large buffers (`u8[4096]` of zeros), and copying a slice into a fixed-size array
-    - [ ] 3. Range syntax for slicing, and the name of the array-to-slice intrinsic
+    - [x] 2. Filling large buffers: `let buf : u8[4096] = Array.fill 0uy`, size from the annotation; elements separated by `;` or a newline (ADR-0007.5p, user 2026-12-16)
+    - [x] 2b. Comprehensions `[for i in 0..9 -> i * i]` over constant ranges and arrays, built after `Array.fill` (ADR-0007.5p, user 2026-12-16)
+    - [x] 3. `a..b` includes both ends; `Slice.clamp first last s` for sub-slices, `Slice.ofArray` for array to slice; no `s[i]` or `s[a..b]` for now (ADR-0007.5p, user 2026-12-16)
+    - [ ] 4. **Next:** build 15.1–15.3 per ADR-0007.4p and ADR-0007.5p
   - [x] (46511bf) EPICS 12.10 ticked, VERSION 0.96.0
 - [ ] 8. LSP, diagnostics only (roadmap step 8): `frontend/src/lsp` on `Furst.Compiler` + `Ionide.LanguageServerProtocol` (regen `nix/deps.json`), stdio, `vim.lsp.start` in `furst-nvim`. First fix Known Issues: `furst check` without inference, caret off by one, `furst build q.fu` crash. Hover/go-to-definition later (position-indexed symbol table, ADR-0001)
 - [ ] 9. Plain sum types (no type parameters) + `match`: EPICS 9.1–9.3, 9.5–9.8, before the File library, which reports errors as sum types (user, 2026-12-10). Named case fields (`WriteBlocked of Remaining: i64`) are wanted but in no ADR: design first
