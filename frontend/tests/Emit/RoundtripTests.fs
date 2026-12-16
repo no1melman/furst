@@ -326,19 +326,31 @@ let ``Roundtrip keeps an array's elements, element type and size`` () =
     Assert.Equal(2L, rows.ResolvedType.Array.Element.Array.Size)
     Assert.Equal(Furst.BuiltinType.Types.Kind.I32, rows.ResolvedType.Array.Element.Array.Element.Builtin.Kind)
 
-[<Fact>]
-let ``Roundtrip writes Slice.length as a slice operation`` () =
+/// The first expression of function `name`, compiled with the built-ins in scope
+let private compiledBody (name: string) (source: string) =
     let defs =
-        match Furst.Tests.CompileHelper.compileSource [ "main.fu", "let count (s: Slice<u8>) = Slice.length s\n\nlet main args = 0\n" ] with
+        match Furst.Tests.CompileHelper.compileSource [ "main.fu", $"{source}\n\nlet main args = 0\n" ] with
         | Ok defs -> defs
         | Error e -> failwith e
     let tmp = Path.GetTempFileName() + ".fso"
     try
         FsoWriter.writeFso tmp "main.fu" Map.empty defs
         let m = Furst.FurstModule.Parser.ParseFrom(File.ReadAllBytes(tmp).[8..])
-        let length = m.Definitions |> Seq.pick (fun d -> if d.Function <> null && d.Function.Name = "count" then Some d.Function.Body.[0] else None)
-        Assert.Equal(Furst.Expression.KindOneofCase.SliceOperation, length.KindCase)
-        Assert.Equal(Furst.SliceOperation.Types.Kind.Length, length.SliceOperation.Op)
-        Assert.Equal(Furst.BuiltinType.Types.Kind.I64, length.ResolvedType.Builtin.Kind)
+        m.Definitions |> Seq.pick (fun d -> if d.Function <> null && d.Function.Name = name then Some d.Function.Body.[0] else None)
     finally
         File.Delete tmp
+
+[<Fact>]
+let ``Roundtrip writes Slice.length as a slice operation`` () =
+    let length = compiledBody "count" "let count (s: Slice<u8>) = Slice.length s"
+    Assert.Equal(Furst.Expression.KindOneofCase.SliceOperation, length.KindCase)
+    Assert.Equal(Furst.SliceOperation.Types.Kind.Length, length.SliceOperation.Op)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.I64, length.ResolvedType.Builtin.Kind)
+
+[<Fact>]
+let ``Roundtrip writes Array.fill as its value and the array's type`` () =
+    let fill = compiledBody "zeros" "let zeros () : u8[4096] = Array.fill 0uy"
+    Assert.Equal(Furst.Expression.KindOneofCase.ArrayFill, fill.KindCase)
+    Assert.Equal(0UL, fill.ArrayFill.Value.Literal.Uint64Literal)
+    Assert.Equal(4096L, fill.ResolvedType.Array.Size)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.U8, fill.ResolvedType.Array.Element.Builtin.Kind)

@@ -95,6 +95,7 @@ struct PointerOperation;
 struct SliceOperation;
 struct StructConstruct;
 struct ArrayConstruct;
+struct ArrayFill;
 struct FieldAccess;
 struct IfExpression;
 struct Unit {};
@@ -102,7 +103,7 @@ struct Unit {};
 using ExpressionKind =
     std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue, UnaryOperation,
                  Conversion, PointerOperation, SliceOperation, StructConstruct, ArrayConstruct,
-                 FieldAccess, IfExpression, Unit>;
+                 ArrayFill, FieldAccess, IfExpression, Unit>;
 
 struct Expression {
     std::unique_ptr<ExpressionKind> kind;
@@ -161,6 +162,10 @@ struct StructConstruct {
 
 struct ArrayConstruct {
     std::vector<Expression> elements;
+};
+
+struct ArrayFill {
+    Expression value;
 };
 
 struct FieldAccess {

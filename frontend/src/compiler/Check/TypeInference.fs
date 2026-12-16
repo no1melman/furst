@@ -120,6 +120,7 @@ let rec inferTypeName (inferType: InferType) : string =
     | TVar (TypeVar n) -> $"'t{n}"
     | TCon name -> name
     | TSize size -> string size
+    | TApp (TApp (TCon ArrayConstructor, element), TVar _) -> $"{inferTypeName element}[_]"
     | TApp (TApp (TCon ArrayConstructor, element), size) -> $"{inferTypeName element}[{inferTypeName size}]"
     | TApp _ ->
         let head, args = spine inferType
@@ -303,8 +304,10 @@ let rec private withTypeParams (typeParams: Map<string, InferType>) (td: TypeDef
         withTypeParams typeParams head
         |> Option.map (fun headType ->
             args |> List.fold (fun acc arg -> TApp (acc, withTypeParams typeParams arg |> Option.defaultWith freshVar)) headType)
+    | Size size -> Some (TSize size)
     | FixedArray (element, size) ->
-        Some (tArray (withTypeParams typeParams element |> Option.defaultWith freshVar) (TSize size))
+        let typeOf = withTypeParams typeParams >> Option.defaultWith freshVar
+        Some (tArray (typeOf element) (typeOf size))
     | TypeParam name ->
         match Map.tryFind name typeParams with
         | Some typeArg -> Some typeArg
@@ -869,7 +872,8 @@ let rec toTypeDefinition (inferType: InferType) : Result<TypeDefinitions, string
     | TApp (TCon RawPtrType, pointee) -> toPointee pointee |> Result.map rawPtrTo
     | TApp (TCon SliceType, element) -> toElement element |> Result.map sliceOf
     | TApp (TApp (TCon ArrayConstructor, element), TSize size) ->
-        toTypeDefinition element |> Result.map (fun element -> FixedArray (element, size))
+        toTypeDefinition element |> Result.map (fun element -> arrayOf element size)
+    | TApp (TApp (TCon ArrayConstructor, _), _) -> Error Intrinsics.arrayWithoutSize
     | TApp _ -> Error $"generic type {inferTypeName inferType} can't be compiled yet (needs monomorphisation, EPICS 8.8)"
     | TVar _ -> Ok I32  // unconstrained → default to i32 (no generics yet)
     | TFun ([], returnType) -> toTypeDefinition returnType
@@ -887,12 +891,24 @@ and private toElement (inferType: InferType) : Result<TypeDefinitions, string> =
     | TVar _ -> Error "nothing says what this slice holds; annotate it, e.g. `Slice<u8>`"
     | _ -> toTypeDefinition inferType
 
-/// A type argument of a call to `signature`, never guessed (ADR-0011.3p §3)
-and toTypeArgument (signature: GenericSignature) (inferType: InferType) : Result<TypeDefinitions, string> =
-    let isSlice parameter =
-        match parameter with
-        | Applied (UserDefined SliceType, _) -> true
-        | _ -> false
-    match List.exists isSlice signature.Parameters with
-    | true -> toElement inferType
-    | false -> toPointee inferType
+and private toArrayElement (inferType: InferType) : Result<TypeDefinitions, string> =
+    match inferType with
+    | TCon "unit" -> Error Intrinsics.arrayOfUnit
+    | _ -> toTypeDefinition inferType
+
+and private toSize (inferType: InferType) : Result<TypeDefinitions, string> =
+    match inferType with
+    | TSize size -> Ok (Size size)
+    | _ -> Error Intrinsics.arrayWithoutSize
+
+/// What a call to `signature` uses for its type parameter `name`; a pointee, slice element or size is never guessed (ADR-0011.3p §3)
+and toTypeArgument (signature: GenericSignature) (name: string) (inferType: InferType) : Result<TypeDefinitions, string> =
+    let convert =
+        signature.ReturnType :: signature.Parameters
+        |> List.tryPick (function
+            | FixedArray (_, TypeParam size) when size = name -> Some toSize
+            | FixedArray (TypeParam element, _) when element = name -> Some toArrayElement
+            | Applied (UserDefined SliceType, _) -> Some toElement
+            | _ -> None)
+        |> Option.defaultValue toPointee
+    convert inferType

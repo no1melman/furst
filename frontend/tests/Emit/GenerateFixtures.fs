@@ -31,11 +31,16 @@ let private lowerWithPath (modPath: string list) (source: string) =
 
 let private lower (source: string) = lowerWithPath [] source
 
-let private writeFixture (name: string) (source: string) =
+let private writeDefs (name: string) (defs: TopLevelDef list) =
     Directory.CreateDirectory(fixtureDir) |> ignore
-    let outputPath = Path.Combine(fixtureDir, name + ".fso")
-    let defs = lower source
-    FsoWriter.writeFso outputPath (name + ".fu") Map.empty defs
+    FsoWriter.writeFso (Path.Combine(fixtureDir, name + ".fso")) (name + ".fu") Map.empty defs
+
+let private writeFixture (name: string) (source: string) = lower source |> writeDefs name
+
+/// The built-ins are known by their full names only
+let private writeBuiltinFixture (name: string) (source: string) =
+    let ctx: Types.CompileContext = { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath [] }
+    lowerKnowing { Pipeline.noneKnown with Functions = Pipeline.intrinsics } ctx source |> writeDefs name
 
 [<Fact>]
 let ``Generate fixture: simple_add`` () =
@@ -549,10 +554,7 @@ let kept () =
 
 [<Fact>]
 let ``Generate fixture: slice_operations`` () =
-    Directory.CreateDirectory(fixtureDir) |> ignore
-    let ctx: Types.CompileContext = { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath [] }
-    let known = { Pipeline.noneKnown with Functions = Pipeline.intrinsics }
-    let defs = lowerKnowing known ctx """
+    writeBuiltinFixture "slice_operations" """
 let count (s: Slice<u8>) = Furst.Slice.length s
 
 let first (s: Slice<u8>) = Furst.Unsafe.RawPtr.read (Furst.Unsafe.ptr s)
@@ -561,4 +563,15 @@ let third (s: Slice<u8>) = Furst.Slice.itemOr 0uy 2L s
 
 let main args = i32 (count b"hello")
 """
-    FsoWriter.writeFso (Path.Combine(fixtureDir, "slice_operations.fso")) "slice_operations.fu" Map.empty defs
+
+[<Fact>]
+let ``Generate fixture: array_fill`` () =
+    writeBuiltinFixture "array_fill" """
+let filled (n: u8) : u8[4096] = Furst.Array.fill n
+
+let grid () : i32[2][3] = Furst.Array.fill (Furst.Array.fill 7)
+
+let seven () = 7
+
+let sevens () : i32[4] = Furst.Array.fill (seven ())
+"""

@@ -156,7 +156,7 @@ let manifestExternals (path: string) : Pipeline.External list =
         | _ -> None
     let rec manifestType (name: string) =
         match name with
-        | ArrayOf (element, size) -> FixedArray (manifestType element, size)
+        | ArrayOf (element, size) -> arrayOf (manifestType element) size
         | AppliedTo RawPtrType pointee -> rawPtrTo (manifestType pointee)
         | AppliedTo SliceType element -> sliceOf (manifestType element)
         | _ -> tryPrimitiveType name |> Option.defaultValue (UserDefined name)

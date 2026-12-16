@@ -105,6 +105,7 @@ message Expression {
     PointerOperation pointer_operation = 14;
     SliceOperation slice_operation = 15;
     ArrayConstruct array_construct = 16;
+    ArrayFill array_fill = 17;
   }
   TypeRef resolved_type = 10;
   SourceLocation location = 11;
@@ -185,6 +186,11 @@ message StructConstruct {
 // At least one element, in source order
 message ArrayConstruct {
   repeated Expression elements = 1;
+}
+
+// `Furst.Array.fill`: every element is `value`, and resolved_type has the size
+message ArrayFill {
+  Expression value = 1;
 }
 
 // An empty else_body means no `else`; the if then has type unit

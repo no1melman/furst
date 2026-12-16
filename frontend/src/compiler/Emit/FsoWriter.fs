@@ -32,13 +32,13 @@ let private builtinKind (typeDef: TypeDefinitions) : Furst.BuiltinType.Types.Kin
     | Applied (UserDefined RawPtrType, _) -> Furst.BuiltinType.Types.Kind.RawPtr
     | Applied (UserDefined SliceType, _) -> Furst.BuiltinType.Types.Kind.Slice
     | Inferred | UserDefined _ -> Furst.BuiltinType.Types.Kind.I32
-    | TypeParam _ | Applied _ | FixedArray _ -> invalidOp $"internal compiler error: generic type '{typeName typeDef}' reached the .fso writer"
+    | TypeParam _ | Size _ | Applied _ | FixedArray _ -> invalidOp $"internal compiler error: generic type '{typeName typeDef}' reached the .fso writer"
 
 let rec private mapType (typeDef: TypeDefinitions) : Furst.TypeRef =
     let typeRef = Furst.TypeRef()
     match typeDef with
     | UserDefined name -> typeRef.UserDefined <- name
-    | FixedArray (element, size) -> typeRef.Array <- Furst.ArrayType(Element = mapType element, Size = size)
+    | FixedArray (element, Size size) -> typeRef.Array <- Furst.ArrayType(Element = mapType element, Size = size)
     | _ -> typeRef.Builtin <- makeBuiltin (builtinKind typeDef)
     typeRef
 
@@ -106,6 +106,9 @@ let private (|PointerCall|_|) (call: FunctionCall) =
 let private (|SliceCall|_|) (call: FunctionCall) =
     Intrinsics.trySliceOperation call.FunctionName |> Option.map (fun operation -> operation, call.TypeArgs)
 
+let private (|ArrayCall|_|) (call: FunctionCall) =
+    Intrinsics.tryArrayOperation call.FunctionName |> Option.map (fun operation -> operation, call.TypeArgs)
+
 let private mapSliceOperation (operation: Intrinsics.SliceOperation) =
     match operation with
     | Intrinsics.Length -> Furst.SliceOperation.Types.Kind.Length
@@ -140,13 +143,15 @@ let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, Ty
         Intrinsics.returnTypeOf (Intrinsics.pointerSignature operation) typeArgs
     | FunctionCallExpression (SliceCall (operation, typeArgs)) ->
         Intrinsics.returnTypeOf (Intrinsics.sliceSignature operation) typeArgs
+    | FunctionCallExpression (ArrayCall (operation, typeArgs)) ->
+        Intrinsics.returnTypeOf (Intrinsics.arraySignature operation) typeArgs
     | FunctionCallExpression call -> typeOfName typeEnv call.FunctionName
     | NegateExpression inner -> resolveExprType structs typeEnv inner
     | UnaryExpression (Not, _) -> Bool
     | UnaryExpression (BitwiseNot, inner) -> resolveExprType structs typeEnv inner
     | ConversionExpression (target, _) -> target
     | StructConstructExpression construct -> UserDefined construct.TypeName
-    | ArrayExpression elements -> FixedArray (resolveExprType structs typeEnv elements.Head, int64 elements.Length)
+    | ArrayExpression elements -> arrayOf (resolveExprType structs typeEnv elements.Head) (int64 elements.Length)
     | FieldAccessExpression access ->
         match resolveExprType structs typeEnv access.Target with
         | UserDefined name ->
@@ -217,6 +222,10 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
         slice.Element <- mapType typeArgs.Head
         slice.Arguments.AddRange(call.Arguments |> List.map (mapExpr structs typeEnv))
         protoExpr.SliceOperation <- slice
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
+
+    | FunctionCallExpression (ArrayCall (Intrinsics.Fill, _) as call) ->
+        protoExpr.ArrayFill <- Furst.ArrayFill(Value = mapExpr structs typeEnv call.Arguments.Head)
         protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
     | FunctionCallExpression functionCall ->

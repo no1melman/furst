@@ -63,12 +63,12 @@ let ``The location covers the brackets`` () =
 
 [<Fact>]
 let ``A size after a type makes an array type`` () =
-    Assert.Equal(FixedArray (I32, 4L), paramType "i32[4]")
-    Assert.Equal(FixedArray (UserDefined "Geo.Point", 2L), paramType "Geo.Point[2]")
-    Assert.Equal(FixedArray (sliceOf U8, 2L), paramType "Slice<u8>[2]")
-    Assert.Equal(sliceOf (FixedArray (U8, 2L)), paramType "Slice<u8[2]>")
+    Assert.Equal(arrayOf I32 4L, paramType "i32[4]")
+    Assert.Equal(arrayOf (UserDefined "Geo.Point") 2L, paramType "Geo.Point[2]")
+    Assert.Equal(arrayOf (sliceOf U8) 2L, paramType "Slice<u8>[2]")
+    Assert.Equal(sliceOf (arrayOf U8 2L), paramType "Slice<u8[2]>")
 
 [<Fact>]
 let ``The last size is the outermost array`` () =
-    Assert.Equal(FixedArray (FixedArray (I32, 2L), 3L), paramType "i32[2][3]")
+    Assert.Equal(arrayOf (arrayOf I32 2L) 3L, paramType "i32[2][3]")
     Assert.Equal("i32[2][3]", typeName (paramType "i32[2][3]"))

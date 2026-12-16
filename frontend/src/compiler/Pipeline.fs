@@ -87,6 +87,7 @@ let intrinsics : External list =
         { Path = path; Visibility = Visibility.Public; Type = TypeInference.TGeneric (signatureOf operation) }
     List.map (intrinsic Intrinsics.pointerSignature) Intrinsics.pointerOperations
     @ List.map (intrinsic Intrinsics.sliceSignature) Intrinsics.sliceOperations
+    @ List.map (intrinsic Intrinsics.arraySignature) Intrinsics.arrayOperations
 
 let externalOf (def: TopLevelDef) : External option =
     let external (ModulePath parts) name visibility (parameters: LoweredParam list) returnType =
@@ -258,7 +259,8 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (externa
             | Ok known ->
                 let converted =
                     typeArgs
-                    |> List.map (TypeInference.applySubst globalSubst >> TypeInference.toTypeArgument signature)
+                    |> List.map (TypeInference.applySubst globalSubst)
+                    |> List.map2 (TypeInference.toTypeArgument signature) signature.TypeParams
                     |> List.fold (fun acc typeArg ->
                         match acc, typeArg with
                         | Ok args, Ok arg -> Ok (args @ [ arg ])

@@ -105,14 +105,14 @@ let private arraySize : Parser<Result<int64, string>> =
     closed <|> unclosed
 
 typeExpressionRef.Value <-
-    let arrayOf (element: Result<TypeDefinitions, string>) (size: Result<int64, string>) =
-        element |> Result.bind (fun element -> size |> Result.map (fun size -> FixedArray (element, size)))
+    let sized (element: Result<TypeDefinitions, string>) (size: Result<int64, string>) =
+        element |> Result.bind (fun element -> size |> Result.map (arrayOf element))
     sepBy1 wordParser (pchar '.') .>>. opt typeArguments .>>. many arraySize |>> fun ((parts, args), sizes) ->
         let named =
             match args with
             | None -> Result.Ok (namedType parts)
             | Some args -> args |> Result.map (fun args -> Applied (namedType parts, args))
-        List.fold arrayOf named sizes
+        List.fold sized named sizes
 
 let typeChoicesTokenParser : Parser<_> =
     withPosition (typeExpression |>> function Result.Ok t -> TypeDefinition t | Result.Error message -> MalformedType message)

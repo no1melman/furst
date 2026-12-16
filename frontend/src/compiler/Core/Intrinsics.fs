@@ -1,5 +1,5 @@
 /// Functions the compiler provides until the core module declares them (ADR-0016):
-/// `Furst.Slice` (ADR-0007.1p §4), `Furst.Unsafe.RawPtr` (ADR-0011 §3, ADR-0011.3p)
+/// `Furst.Slice` (ADR-0007.1p §4), `Furst.Array` (ADR-0007.5p §2), `Furst.Unsafe.RawPtr` (ADR-0011 §3, ADR-0011.3p)
 module Intrinsics
 
 open Types
@@ -13,6 +13,8 @@ let unsafeModule = coreModule @ [ "Unsafe" ]
 let rawPtrModule = unsafeModule @ [ RawPtrType ]
 
 let sliceModule = coreModule @ [ SliceType ]
+
+let arrayModule = coreModule @ [ "Array" ]
 
 type PointerOperation =
   | NullPointer
@@ -68,6 +70,19 @@ let sliceSignature (operation: SliceOperation) : GenericSignature =
   | Pointer -> signature [ slice ] (rawPtrTo element)
   | ItemOr -> signature [ element; I64; slice ] element
 
+type ArrayOperation =
+  | Fill
+
+let arrayOperations : (string list * ArrayOperation) list =
+  [ arrayModule @ [ "fill" ], Fill ]
+
+let tryArrayOperation (fullName: string) : ArrayOperation option = tryOperation arrayOperations fullName
+
+let arraySignature (operation: ArrayOperation) : GenericSignature =
+  let element = TypeParam "T"
+  match operation with
+  | Fill -> { TypeParams = [ "T"; "N" ]; Parameters = [ element ]; ReturnType = FixedArray (element, TypeParam "N") }
+
 /// Whether the operation depends on the pointee's size or layout
 let needsLayout (operation: PointerOperation) =
   match operation with
@@ -81,11 +96,14 @@ let returnTypeOf (signature: GenericSignature) (typeArgs: TypeDefinitions list) 
     match typeDef with
     | TypeParam name -> Map.find name known
     | Applied (head, args) -> Applied (substitute head, List.map substitute args)
+    | FixedArray (element, size) -> FixedArray (substitute element, substitute size)
     | other -> other
   substitute signature.ReturnType
 
 let sliceOfUnit = "`unit` has no size, so `Slice<unit>` can't exist"
 
 let arrayOfUnit = "`unit` has no size, so an array can't hold it"
+
+let arrayWithoutSize = "nothing says how long this array is; annotate it, e.g. `u8[4096]`"
 
 let rawPtrToUnit = "`unit` has no size, so `RawPtr<unit>` can't exist; use `RawPtr<u8>` and `RawPtr.cast`"

@@ -841,6 +841,55 @@ emit_array_construct(llvm::IRBuilder<>& builder, llvm::Module& mod, NamedValues&
     return builder.CreateLoad(array_type, storage, "arrayval");
 }
 
+static llvm::Value* emit_array_fill(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                    NamedValues& names, const DebugCtx& dbg,
+                                    const NameMap& name_map, const StructRegistry& structs,
+                                    const ast::ArrayFill& fill, const ast::TypeRef& resolved_type,
+                                    const ast::SourceLocation& loc,
+                                    std::optional<CompileError>* err) {
+    auto* value = emit_expression(builder, mod, names, dbg, name_map, structs, fill.value, err);
+    if (err->has_value()) {
+        return nullptr;
+    }
+    auto* array_type = llvm::dyn_cast_if_present<llvm::ArrayType>(
+        resolve_type(builder.getContext(), structs, resolved_type));
+    if (array_type == nullptr || value == nullptr ||
+        value->getType() != array_type->getElementType()) {
+        *err = TypeMismatch{
+            .context = "Array.fill",
+            .expected =
+                array_type == nullptr ? "an array" : llvm_type_name(array_type->getElementType()),
+            .actual = value == nullptr ? "void" : llvm_type_name(value->getType()),
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return nullptr;
+    }
+    set_debug_loc(builder, dbg, loc);
+
+    auto& ctx = builder.getContext();
+    auto* fn = builder.GetInsertBlock()->getParent();
+    auto* storage = create_entry_alloca(builder, array_type, "filltmp");
+    auto* from_bb = builder.GetInsertBlock();
+    auto* loop_bb = llvm::BasicBlock::Create(ctx, "fill.loop", fn);
+    auto* done_bb = llvm::BasicBlock::Create(ctx, "fill.done", fn);
+    builder.CreateBr(loop_bb);
+
+    builder.SetInsertPoint(loop_bb);
+    auto* index = builder.CreatePHI(builder.getInt64Ty(), 2, "fill.index");
+    auto* address =
+        builder.CreateInBoundsGEP(array_type, storage, {builder.getInt64(0), index}, "fill.addr");
+    builder.CreateStore(value, address);
+    auto* next = builder.CreateAdd(index, builder.getInt64(1), "fill.next");
+    index->addIncoming(builder.getInt64(0), from_bb);
+    index->addIncoming(next, loop_bb);
+    auto* size = builder.getInt64(array_type->getNumElements());
+    builder.CreateCondBr(builder.CreateICmpULT(next, size, "fill.more"), loop_bb, done_bb);
+
+    builder.SetInsertPoint(done_bb);
+    return builder.CreateLoad(array_type, storage, "arrayval");
+}
+
 static std::optional<unsigned> lookup_field(const StructInfo& info, const std::string& field,
                                             const ast::SourceLocation& loc,
                                             std::optional<CompileError>* err) {
@@ -1193,6 +1242,11 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
     if (const auto* construct = std::get_if<ast::ArrayConstruct>(&kind)) {
         return emit_array_construct(builder, mod, names, dbg, name_map, structs, *construct,
                                     expr.resolved_type, expr.location, err);
+    }
+
+    if (const auto* fill = std::get_if<ast::ArrayFill>(&kind)) {
+        return emit_array_fill(builder, mod, names, dbg, name_map, structs, *fill,
+                               expr.resolved_type, expr.location, err);
     }
 
     if (const auto* access = std::get_if<ast::FieldAccess>(&kind)) {

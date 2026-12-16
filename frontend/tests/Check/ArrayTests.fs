@@ -29,6 +29,18 @@ let private signatureOf name (source: string) =
 let ``An array's type is its element type and length`` (source: string, parameter: string, returns: string) =
     Assert.Equal(([ parameter ], returns), signatureOf "f" source)
 
+[<Theory>]
+[<InlineData("let f (n: u8) : u8[4] = Array.fill n", "u8", "u8[4]")>]
+[<InlineData("let f n : u8[4] = Array.fill n", "u8", "u8[4]")>]
+[<InlineData("let f n =\n  let xs : u8[4096] = Array.fill n\n  xs", "u8", "u8[4096]")>]
+[<InlineData("let f (n: i32) : i32[2][3] = Array.fill (Array.fill n)", "i32", "i32[2][3]")>]
+[<InlineData("let f (n: i32) = [Array.fill n; [1; 2]]", "i32", "i32[2][2]")>]
+[<InlineData("let f (b: bool) = b then Array.fill 1 | [2; 3]", "bool", "i32[2]")>]
+[<InlineData("let g (xs: i32[3]) = xs\n\nlet f n = g (Array.fill n)", "i32", "i32[3]")>]
+[<InlineData("let f (n: i32) = Furst.Array.fill n\n\nlet g () : i32[3] = f 1", "i32", "i32[3]")>]
+let ``Array.fill takes its size from what it's used as`` (source: string, parameter: string, returns: string) =
+    Assert.Equal(([ parameter ], returns), signatureOf "f" source)
+
 [<Fact>]
 let ``Structs hold arrays and arrays hold structs`` () =
     let source = "struct Row {\n  cells: i32[2]\n}\n\nlet f (r: Row) = [r; Row { cells = r.cells }]"

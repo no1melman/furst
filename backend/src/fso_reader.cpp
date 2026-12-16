@@ -290,6 +290,8 @@ static ast::Expression map_expression(const ::furst::Expression& proto) {
         *kind = map_struct_construct(proto.struct_construct());
     } else if (proto.has_array_construct()) {
         *kind = ast::ArrayConstruct{.elements = map_body(proto.array_construct().elements())};
+    } else if (proto.has_array_fill()) {
+        *kind = ast::ArrayFill{.value = map_expression(proto.array_fill().value())};
     } else if (proto.has_field_access()) {
         *kind = map_field_access(proto.field_access());
     } else if (proto.has_identifier()) {

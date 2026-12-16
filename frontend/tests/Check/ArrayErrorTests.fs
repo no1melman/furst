@@ -40,6 +40,22 @@ let ``An array is neither a number, a struct nor a slice`` (source: string, mess
 let ``An array type must be usable where it's written`` (source: string, message: string) =
     Assert.Contains(message, errorIn source)
 
+[<Theory>]
+[<InlineData("let f () =\n  let xs = Array.fill 0\n  0", "line 2, column 12")>]
+[<InlineData("let f (n: i32) = Array.fill n", "line 1, column 18")>]
+[<InlineData("let f () =\n  ignore (Array.fill 0)\n  0", "line 2, column 10")>]
+let ``Array.fill with no size to infer asks for one`` (source: string, location: string) =
+    Assert.Contains($"nothing says how long this array is; annotate it, e.g. `u8[4096]` at {location}", errorIn source)
+
+[<Theory>]
+[<InlineData("let f () : u8[4] = Array.fill 0", "annotated as u8[4] but has type i32[_]")>]
+[<InlineData("let f () : i32 = Array.fill 0", "annotated as i32 but has type i32[_]")>]
+[<InlineData("let g (xs: i32[3]) = 0\n\nlet f () = g (Array.fill true)", "expected i32[3], got bool[_]")>]
+[<InlineData("let f () =\n  let xs : _[4] = Array.fill ()\n  0", "`unit` has no size, so an array can't hold it")>]
+[<InlineData("let zeros : u8[4] = Array.fill 0uy", "top-level value 'zeros' must be a constant")>]
+let ``A misused Array.fill is an error`` (source: string, message: string) =
+    Assert.Contains(message, errorIn source)
+
 [<Fact>]
 let ``A call inside a top-level array is an error`` () =
     Assert.Contains("top-level value 'xs' must be a constant", errorIn "let f a = a + 1\n\nlet xs = [1; f 1]")

@@ -628,6 +628,29 @@ TEST(Emitter, ArraysNestAndSitInStructs) {
     EXPECT_TRUE(contains(ir, "define [2 x i32] @kept()")) << ir;
 }
 
+TEST(Emitter, ArrayFillLoopsOverEveryElement) {
+    auto ir = compile_ir("tests/fixtures/array_fill.fso");
+    EXPECT_TRUE(contains(ir, "define [4096 x i8] @filled(i8 %n)")) << ir;
+    EXPECT_TRUE(contains(ir, "%filltmp = alloca [4096 x i8]")) << ir;
+    EXPECT_TRUE(contains(ir, "%fill.index = phi i64 [ 0, %entry ], [ %fill.next, %fill.loop ]"))
+        << ir;
+    EXPECT_TRUE(contains(ir, "store i8 %n, ptr %fill.addr")) << ir;
+    EXPECT_TRUE(contains(ir, "%fill.more = icmp ult i64 %fill.next, 4096")) << ir;
+    EXPECT_TRUE(contains(ir, "%arrayval = load [4096 x i8], ptr %filltmp")) << ir;
+}
+
+TEST(Emitter, ArrayFillNests) {
+    auto ir = compile_ir("tests/fixtures/array_fill.fso");
+    EXPECT_TRUE(contains(ir, "store i32 7, ptr %fill.addr")) << ir;
+    EXPECT_TRUE(contains(ir, "store [2 x i32] %arrayval, ptr %fill.addr")) << ir;
+}
+
+TEST(Emitter, ArrayFillWorksOutItsValueOnce) {
+    auto ir = compile_ir("tests/fixtures/array_fill.fso");
+    auto body = ir.substr(ir.find("@sevens()"));
+    EXPECT_LT(body.find("call i32 @seven()"), body.find("fill.loop:")) << ir;
+}
+
 TEST(Emitter, SliceLengthReadsTheSecondField) {
     auto ir = compile_ir("tests/fixtures/slice_operations.fso");
     EXPECT_TRUE(contains(ir, "define i64 @count({ ptr, i64 } %s)")) << ir;
