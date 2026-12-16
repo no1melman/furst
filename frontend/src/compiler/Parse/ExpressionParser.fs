@@ -47,7 +47,7 @@ let private ofResult (rest: TokenWithMetadata list) (state: ParseState) (result:
 let private isAtomStart (token: Tokens) =
     match token with
     | NumberLiteral _ | BooleanLiteral _ | CharacterLiteral _ | ByteStringLiteral _
-    | Name _ | QualifiedName _ | Parameter _ | OpenParen -> true
+    | Name _ | QualifiedName _ | Parameter _ | OpenParen | OpenBracket -> true
     | _ -> false
 
 let private conversionCall (nameToken: TokenWithMetadata) (name: string) (args: ExpressionNode list) : Result<Expression, CompileError> option =
@@ -101,6 +101,19 @@ let private withFieldSuffix (target: ExpressionNode) (close: TokenWithMetadata) 
         | _ -> POk (target, tokens, state)
     | [] -> POk (target, tokens, state)
 
+/// The tokens of one item in `{ }` or `[ ]`, up to the `;` or closing bracket that ends it
+let private splitItem (tokens: TokenWithMetadata list) : (TokenWithMetadata list * TokenWithMetadata list) option =
+    let rec loop depth acc remaining =
+        match remaining with
+        | [] -> None
+        | t :: rest ->
+            match t.Token with
+            | SemiColonTerminator | ClosedBrace | ClosedBracket when depth = 0 -> Some (List.rev acc, remaining)
+            | OpenBrace | OpenBracket | OpenParen -> loop (depth + 1) (t :: acc) rest
+            | ClosedBrace | ClosedBracket | ClosedParen -> loop (depth - 1) (t :: acc) rest
+            | _ -> loop depth (t :: acc) rest
+    loop 0 [] tokens
+
 /// `if`/`elif`/`else` stay reserved so old-style code gets a pointer to `then`
 let private notFurstSyntax (token: TokenWithMetadata) : CompileError option =
     match token.Token with
@@ -150,6 +163,7 @@ let rec pAtom : TParser<ExpressionNode> =
                     | PError e -> PError e
                 | None ->
                     PError (errorAt t "Unmatched parenthesis")
+            | OpenBracket -> pArray t rest state
             | _ ->
                 match notFurstSyntax t with
                 | Some e -> PError e
@@ -162,15 +176,6 @@ and pStructConstruct (nameToken: TokenWithMetadata) (typeName: string) : TParser
         let errorAt (t: TokenWithMetadata) msg =
             PError { Message = msg; Line = t.Line; Column = t.Column; Length = t.Length }
         let openBrace = List.head tokens
-        let rec splitValue depth acc remaining =
-            match remaining with
-            | [] -> None
-            | t :: rest ->
-                match t.Token with
-                | SemiColonTerminator | ClosedBrace when depth = 0 -> Some (List.rev acc, remaining)
-                | OpenBrace | OpenParen -> splitValue (depth + 1) (t :: acc) rest
-                | ClosedBrace | ClosedParen -> splitValue (depth - 1) (t :: acc) rest
-                | _ -> splitValue depth (t :: acc) rest
         let rec fields acc remaining st =
             match remaining with
             | [] -> errorAt openBrace $"Expected '}}' to close '{typeName}' construction"
@@ -181,7 +186,7 @@ and pStructConstruct (nameToken: TokenWithMetadata) (typeName: string) : TParser
             | t :: rest ->
                 match t.Token, rest with
                 | Name (Word fieldName), eq :: afterEq when eq.Token = Assignment ->
-                    match splitValue 0 [] afterEq with
+                    match splitItem afterEq with
                     | None -> errorAt openBrace $"Expected '}}' to close '{typeName}' construction"
                     | Some ([], _) -> errorAt eq $"Expected value for field '{fieldName}'"
                     | Some (valueTokens, afterValue) ->
@@ -194,10 +199,40 @@ and pStructConstruct (nameToken: TokenWithMetadata) (typeName: string) : TParser
                 | other, _ -> errorAt t $"Expected field name in '{typeName}' construction, got {other}"
         fields [] (List.tail tokens) state
 
+/// `[a; b; c]`: elements separated by `;` (the lexer turns newlines inside brackets into `;`)
+and pArray (openBracket: TokenWithMetadata) : TParser<ExpressionNode> =
+    let rec elements acc remaining state =
+        match remaining with
+        | t :: rest when t.Token = SemiColonTerminator -> elements acc rest state
+        | t :: rest when t.Token = ClosedBracket ->
+            match acc with
+            | [] -> PError (errorAt openBracket "an array needs at least one element")
+            | _ ->
+                let location = span (tokenLocation openBracket) (tokenLocation t)
+                POk (nodeAt location (ArrayExpression (List.rev acc)), rest, state)
+        | _ ->
+            match splitItem remaining with
+            | None -> PError (errorAt openBracket "Expected ']' to close this array")
+            | Some (elementTokens, afterElement) ->
+                match pExpr elementTokens state with
+                | PError e -> PError e
+                | POk (_, leftover :: _, _) ->
+                    PError (errorAt leftover $"Expected ';' or newline between array elements, got {leftover.Token}")
+                | POk (element, [], state') -> elements (element :: acc) afterElement state'
+    elements []
+
+/// An atom in a call. `xs[0]` would otherwise call `xs` with the array `[0]`
+and pOperand : TParser<ExpressionNode> =
+    fun tokens state ->
+        match pAtom tokens state with
+        | POk (node, t :: _, _) when t.Token = OpenBracket && t.Line = node.Location.EndLine && t.Column = node.Location.EndCol ->
+            PError (errorAt t "`[ ]` doesn't index; use `Slice.itemOr fallback index slice`. To pass an array, put a space before `[`")
+        | result -> result
+
 /// Function application: atom followed by more atoms (tightest binding)
 and pApp : TParser<ExpressionNode> =
     fun tokens state ->
-        match pAtom tokens state with
+        match pOperand tokens state with
         | PError e -> PError e
         | POk (first, rest, state') ->
             match first.Expr with
@@ -205,7 +240,7 @@ and pApp : TParser<ExpressionNode> =
                 let rec collectArgs acc toks st =
                     match toks with
                     | t :: _ when isAtomStart t.Token ->
-                        match pAtom toks st with
+                        match pOperand toks st with
                         | POk (arg, rest', st') -> collectArgs (arg :: acc) rest' st'
                         | PError e -> PError e
                     | _ -> POk (List.rev acc, toks, st)

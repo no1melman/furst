@@ -31,7 +31,13 @@ message TypeRef {
   oneof kind {
     BuiltinType builtin = 1;
     string user_defined = 2;
+    ArrayType array = 3;
   }
+}
+
+message ArrayType {
+  TypeRef element = 1;
+  int64 size = 2;
 }
 
 // -- Operators --
@@ -98,6 +104,7 @@ message Expression {
     FieldAccess field_access = 13;
     PointerOperation pointer_operation = 14;
     SliceOperation slice_operation = 15;
+    ArrayConstruct array_construct = 16;
   }
   TypeRef resolved_type = 10;
   SourceLocation location = 11;
@@ -173,6 +180,11 @@ message StructFieldInit {
 message StructConstruct {
   string struct_name = 1;
   repeated StructFieldInit fields = 2;
+}
+
+// At least one element, in source order
+message ArrayConstruct {
+  repeated Expression elements = 1;
 }
 
 // An empty else_body means no `else`; the if then has type unit

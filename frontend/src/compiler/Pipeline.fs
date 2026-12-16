@@ -559,13 +559,20 @@ let checkPointeeLayouts (defs: TopLevelDef list) : Result<unit, string> =
         defs
         |> List.choose (function TopStruct s -> Some (toStructDecl s).FullName | _ -> None)
         |> Set.ofList
+    let rec structHeld typeDef =
+        match typeDef with
+        | UserDefined name -> Some name
+        | FixedArray (element, _) -> structHeld element
+        | _ -> None
     let rec firstUnknown (node: ExpressionNode) =
         let own =
             match node.Expr with
-            | FunctionCallExpression { FunctionName = name; TypeArgs = UserDefined pointee :: _ } when not (Set.contains pointee structs) ->
+            | FunctionCallExpression { FunctionName = name; TypeArgs = pointee :: _ } ->
                 Intrinsics.tryPointerOperation name
                 |> Option.filter Intrinsics.needsLayout
-                |> Option.map (fun _ -> name, pointee, node.Location)
+                |> Option.bind (fun _ -> structHeld pointee)
+                |> Option.filter (fun held -> not (Set.contains held structs))
+                |> Option.map (fun held -> name, held, node.Location)
             | _ -> None
         own |> Option.orElseWith (fun () -> children node.Expr |> List.tryPick firstUnknown)
     match defs |> List.tryPick (function TopFunction fn -> fn.Body |> List.tryPick firstUnknown | _ -> None) with

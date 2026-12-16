@@ -530,6 +530,24 @@ let kept () =
 """
 
 [<Fact>]
+let ``Generate fixture: arrays`` () =
+    writeFixture "arrays" """
+struct Row {
+  cells: i32[2]
+}
+
+let build n = [n; n + 1; 3]
+
+let pass (xs: i32[3]) = xs
+
+let rows () = [[1uy; 2uy]; [3uy; 4uy]; [5uy; 6uy]]
+
+let kept () =
+  let row = Row { cells = [7; 8] }
+  row.cells
+"""
+
+[<Fact>]
 let ``Generate fixture: slice_operations`` () =
     Directory.CreateDirectory(fixtureDir) |> ignore
     let ctx: Types.CompileContext = { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath [] }

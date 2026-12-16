@@ -86,4 +86,6 @@ let returnTypeOf (signature: GenericSignature) (typeArgs: TypeDefinitions list) 
 
 let sliceOfUnit = "`unit` has no size, so `Slice<unit>` can't exist"
 
+let arrayOfUnit = "`unit` has no size, so an array can't hold it"
+
 let rawPtrToUnit = "`unit` has no size, so `RawPtr<unit>` can't exist; use `RawPtr<u8>` and `RawPtr.cast`"

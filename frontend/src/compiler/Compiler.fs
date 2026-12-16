@@ -150,8 +150,13 @@ let manifestExternals (path: string) : Pipeline.External list =
         match name.StartsWith prefix && name.EndsWith '>' with
         | true -> Some name[prefix.Length .. name.Length - 2]
         | false -> None
+    let (|ArrayOf|_|) (name: string) =
+        match name.EndsWith ']', name.LastIndexOf '[' with
+        | true, start when start > 0 -> Some (name[.. start - 1], int64 name[start + 1 .. name.Length - 2])
+        | _ -> None
     let rec manifestType (name: string) =
         match name with
+        | ArrayOf (element, size) -> FixedArray (manifestType element, size)
         | AppliedTo RawPtrType pointee -> rawPtrTo (manifestType pointee)
         | AppliedTo SliceType element -> sliceOf (manifestType element)
         | _ -> tryPrimitiveType name |> Option.defaultValue (UserDefined name)

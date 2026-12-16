@@ -32,12 +32,13 @@ let private builtinKind (typeDef: TypeDefinitions) : Furst.BuiltinType.Types.Kin
     | Applied (UserDefined RawPtrType, _) -> Furst.BuiltinType.Types.Kind.RawPtr
     | Applied (UserDefined SliceType, _) -> Furst.BuiltinType.Types.Kind.Slice
     | Inferred | UserDefined _ -> Furst.BuiltinType.Types.Kind.I32
-    | TypeParam _ | Applied _ -> invalidOp $"internal compiler error: generic type '{typeName typeDef}' reached the .fso writer"
+    | TypeParam _ | Applied _ | FixedArray _ -> invalidOp $"internal compiler error: generic type '{typeName typeDef}' reached the .fso writer"
 
-let private mapType (typeDef: TypeDefinitions) : Furst.TypeRef =
+let rec private mapType (typeDef: TypeDefinitions) : Furst.TypeRef =
     let typeRef = Furst.TypeRef()
     match typeDef with
     | UserDefined name -> typeRef.UserDefined <- name
+    | FixedArray (element, size) -> typeRef.Array <- Furst.ArrayType(Element = mapType element, Size = size)
     | _ -> typeRef.Builtin <- makeBuiltin (builtinKind typeDef)
     typeRef
 
@@ -145,6 +146,7 @@ let rec private resolveExprType (structs: StructFields) (typeEnv: Map<string, Ty
     | UnaryExpression (BitwiseNot, inner) -> resolveExprType structs typeEnv inner
     | ConversionExpression (target, _) -> target
     | StructConstructExpression construct -> UserDefined construct.TypeName
+    | ArrayExpression elements -> FixedArray (resolveExprType structs typeEnv elements.Head, int64 elements.Length)
     | FieldAccessExpression access ->
         match resolveExprType structs typeEnv access.Target with
         | UserDefined name ->
@@ -281,6 +283,12 @@ let rec private mapExpr (structs: StructFields) (typeEnv: Map<string, TypeDefini
             protoField.Value <- mapExpr structs typeEnv value
             protoConstruct.Fields.Add(protoField)
         protoExpr.StructConstruct <- protoConstruct
+        protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
+
+    | ArrayExpression elements ->
+        let construct = Furst.ArrayConstruct()
+        construct.Elements.AddRange(elements |> List.map (mapExpr structs typeEnv))
+        protoExpr.ArrayConstruct <- construct
         protoExpr.ResolvedType <- mapType (resolveExprType structs typeEnv node)
 
     | FieldAccessExpression access ->

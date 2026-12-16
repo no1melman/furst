@@ -595,6 +595,39 @@ TEST(Emitter, ManifestSlicesAreDeclaredAsSlices) {
         << result.ir;
 }
 
+TEST(Emitter, ManifestArraysKeepTheirSizes) {
+    char path[] = "/tmp/furst_manifest_XXXXXX";
+    int fd = mkstemp(path);
+    close(fd);
+    std::ofstream(path) << "Dep.Tables.pick 2 i32[2][3] u8[4] Slice<i32[2]>\n";
+    auto result = furst::compile(
+        "tests/fixtures/simple_add.fso",
+        {.output_path = {}, .target_triple = {}, .link_libs = {}, .manifests = {path}});
+    unlink(path);
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(
+        contains(result.ir, "declare [3 x [2 x i32]] @Dep__Tables__pick([4 x i8], { ptr, i64 })"))
+        << result.ir;
+}
+
+TEST(Emitter, ArrayLiteralsStoreEachElement) {
+    auto ir = compile_ir("tests/fixtures/arrays.fso");
+    EXPECT_TRUE(contains(ir, "define [3 x i32] @build(i32 %n)")) << ir;
+    EXPECT_TRUE(contains(ir, "%arraytmp = alloca [3 x i32]")) << ir;
+    EXPECT_TRUE(contains(ir, "store i32 %n, ptr %0")) << ir;
+    EXPECT_TRUE(contains(ir, "getelementptr inbounds [3 x i32], ptr %arraytmp, i64 0, i64 2"))
+        << ir;
+    EXPECT_TRUE(contains(ir, "store i32 3, ptr %2")) << ir;
+}
+
+TEST(Emitter, ArraysNestAndSitInStructs) {
+    auto ir = compile_ir("tests/fixtures/arrays.fso");
+    EXPECT_TRUE(contains(ir, "%Row = type { [2 x i32] }")) << ir;
+    EXPECT_TRUE(contains(ir, "define [3 x i32] @pass([3 x i32] %xs)")) << ir;
+    EXPECT_TRUE(contains(ir, "define [3 x [2 x i8]] @rows()")) << ir;
+    EXPECT_TRUE(contains(ir, "define [2 x i32] @kept()")) << ir;
+}
+
 TEST(Emitter, SliceLengthReadsTheSecondField) {
     auto ir = compile_ir("tests/fixtures/slice_operations.fso");
     EXPECT_TRUE(contains(ir, "define i64 @count({ ptr, i64 } %s)")) << ir;

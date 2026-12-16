@@ -19,6 +19,7 @@ type TypeDefinitions =
   | UserDefined of string
   | TypeParam of string
   | Applied of head: TypeDefinitions * args: TypeDefinitions list
+  | FixedArray of element: TypeDefinitions * size: int64
 
 let [<Literal>] RawPtrType = "RawPtr"
 
@@ -56,12 +57,13 @@ let rec typeName (typeDef: TypeDefinitions) : string =
   match primitiveTypeNames |> List.tryFind (fun (_, t) -> t = typeDef) with
   | Some (name, _) -> name
   | None ->
+    let argName arg = match arg with Inferred -> "_" | _ -> typeName arg
     match typeDef with
     | UserDefined name | TypeParam name -> name
     | Applied (head, args) ->
-      let argName arg = match arg with Inferred -> "_" | _ -> typeName arg
       let argStr = args |> List.map argName |> String.concat ", "
       $"{typeName head}<{argStr}>"
+    | FixedArray (element, size) -> $"{argName element}[{size}]"
     | _ -> "inferred"
 
 let integerBits (typeDef: TypeDefinitions) : int option =
@@ -106,6 +108,8 @@ type Tokens =
   | Assignment
   | OpenParen
   | ClosedParen
+  | OpenBracket
+  | ClosedBracket
   | Pipe
   | Addition
   | Subtraction

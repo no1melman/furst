@@ -29,7 +29,15 @@ enum class BuiltinKind {
     Slice   // every slice is { pointer, i64 length }, whatever it holds
 };
 
-using TypeRef = std::variant<BuiltinKind, std::string>;
+struct ArrayType;
+
+// The string is a fully qualified struct name
+using TypeRef = std::variant<BuiltinKind, std::string, std::shared_ptr<const ArrayType>>;
+
+struct ArrayType {
+    TypeRef element = BuiltinKind::Void;
+    uint64_t size = 0;
+};
 
 // -- Operators --
 
@@ -86,13 +94,15 @@ struct Conversion;
 struct PointerOperation;
 struct SliceOperation;
 struct StructConstruct;
+struct ArrayConstruct;
 struct FieldAccess;
 struct IfExpression;
 struct Unit {};
 
-using ExpressionKind = std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue,
-                                    UnaryOperation, Conversion, PointerOperation, SliceOperation,
-                                    StructConstruct, FieldAccess, IfExpression, Unit>;
+using ExpressionKind =
+    std::variant<LetBinding, FunctionCall, Operation, std::string, LiteralValue, UnaryOperation,
+                 Conversion, PointerOperation, SliceOperation, StructConstruct, ArrayConstruct,
+                 FieldAccess, IfExpression, Unit>;
 
 struct Expression {
     std::unique_ptr<ExpressionKind> kind;
@@ -147,6 +157,10 @@ struct StructFieldInit {
 struct StructConstruct {
     std::string struct_name; // fully qualified
     std::vector<StructFieldInit> fields;
+};
+
+struct ArrayConstruct {
+    std::vector<Expression> elements;
 };
 
 struct FieldAccess {

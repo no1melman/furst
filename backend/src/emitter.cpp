@@ -116,6 +116,12 @@ static llvm::Type* resolve_type(llvm::LLVMContext& ctx, const StructRegistry& st
                 ctx, {llvm::PointerType::getUnqual(ctx), llvm::Type::getInt64Ty(ctx)});
         }
     }
+    if (const auto* array = std::get_if<std::shared_ptr<const ast::ArrayType>>(&type_ref)) {
+        auto* element = resolve_type(ctx, structs, (*array)->element);
+        return element != nullptr && !element->isVoidTy()
+                   ? llvm::ArrayType::get(element, (*array)->size)
+                   : nullptr;
+    }
     auto it = structs.find(std::get<std::string>(type_ref));
     return it != structs.end() ? it->second.type : nullptr;
 }
@@ -156,6 +162,10 @@ static std::string llvm_type_name(const llvm::Type* type) {
     }
     if (type->isVoidTy()) {
         return "void";
+    }
+    if (const auto* array_type = llvm::dyn_cast<llvm::ArrayType>(type)) {
+        return llvm_type_name(array_type->getElementType()) + "[" +
+               std::to_string(array_type->getNumElements()) + "]";
     }
     if (const auto* struct_type = llvm::dyn_cast<llvm::StructType>(type);
         struct_type != nullptr && struct_type->hasName()) {
@@ -791,6 +801,46 @@ static llvm::Value* emit_struct_construct(llvm::IRBuilder<>& builder, llvm::Modu
     return builder.CreateLoad(info.type, storage, "structval");
 }
 
+static llvm::Value*
+emit_array_construct(llvm::IRBuilder<>& builder, llvm::Module& mod, NamedValues& names,
+                     const DebugCtx& dbg, const NameMap& name_map, const StructRegistry& structs,
+                     const ast::ArrayConstruct& construct, const ast::TypeRef& resolved_type,
+                     const ast::SourceLocation& loc, std::optional<CompileError>* err) {
+    auto* array_type = llvm::dyn_cast_if_present<llvm::ArrayType>(
+        resolve_type(builder.getContext(), structs, resolved_type));
+    if (array_type == nullptr || array_type->getNumElements() != construct.elements.size()) {
+        *err = TypeMismatch{
+            .context = "array",
+            .expected = "an array of " + std::to_string(construct.elements.size()),
+            .actual = array_type == nullptr ? "another type" : llvm_type_name(array_type),
+            .line = loc.start_line,
+            .col = loc.start_col,
+        };
+        return nullptr;
+    }
+
+    auto* storage = create_entry_alloca(builder, array_type, "arraytmp");
+    for (size_t i = 0; i < construct.elements.size(); ++i) {
+        const auto& element = construct.elements[i];
+        auto* val = emit_expression(builder, mod, names, dbg, name_map, structs, element, err);
+        if (val == nullptr) {
+            return nullptr;
+        }
+        if (val->getType() != array_type->getElementType()) {
+            *err = TypeMismatch{
+                .context = "array element " + std::to_string(i),
+                .expected = llvm_type_name(array_type->getElementType()),
+                .actual = llvm_type_name(val->getType()),
+                .line = element.location.start_line,
+                .col = element.location.start_col,
+            };
+            return nullptr;
+        }
+        builder.CreateStore(val, builder.CreateConstInBoundsGEP2_64(array_type, storage, 0, i));
+    }
+    return builder.CreateLoad(array_type, storage, "arrayval");
+}
+
 static std::optional<unsigned> lookup_field(const StructInfo& info, const std::string& field,
                                             const ast::SourceLocation& loc,
                                             std::optional<CompileError>* err) {
@@ -1140,6 +1190,11 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
                                      expr.location, err);
     }
 
+    if (const auto* construct = std::get_if<ast::ArrayConstruct>(&kind)) {
+        return emit_array_construct(builder, mod, names, dbg, name_map, structs, *construct,
+                                    expr.resolved_type, expr.location, err);
+    }
+
     if (const auto* access = std::get_if<ast::FieldAccess>(&kind)) {
         return emit_field_access(builder, mod, names, dbg, name_map, structs, *access,
                                  expr.location, err);
@@ -1170,6 +1225,10 @@ static llvm::Type* type_from_string(llvm::LLVMContext& ctx, const std::string& s
         {"bool", ast::BuiltinKind::Bool},     {"char", ast::BuiltinKind::Char},
         {"string", ast::BuiltinKind::String}, {"unit", ast::BuiltinKind::Void},
     };
+    if (auto open = s.rfind('['); s.ends_with(']') && open != std::string::npos) {
+        return llvm::ArrayType::get(type_from_string(ctx, s.substr(0, open)),
+                                    std::stoull(s.substr(open + 1)));
+    }
     if (s.starts_with("RawPtr<")) {
         return resolve_type(ctx, StructRegistry{}, ast::BuiltinKind::RawPtr);
     }
@@ -1381,6 +1440,13 @@ static void emit_tail(llvm::IRBuilder<>& builder, llvm::Module& mod, NamedValues
 }
 
 static llvm::DIType* debug_type(llvm::DIBuilder& dib, const ast::TypeRef& type_ref) {
+    if (const auto* array = std::get_if<std::shared_ptr<const ast::ArrayType>>(&type_ref)) {
+        auto size = (*array)->size;
+        auto* element = debug_type(dib, (*array)->element);
+        auto* range = dib.getOrCreateSubrange(0, static_cast<int64_t>(size));
+        return dib.createArrayType(element->getSizeInBits() * size, 0, element,
+                                   dib.getOrCreateArray({range}));
+    }
     switch (builtin_of(type_ref).value_or(ast::BuiltinKind::I32)) {
     case ast::BuiltinKind::I64:
         return dib.createBasicType("i64", 64, llvm::dwarf::DW_ATE_signed);

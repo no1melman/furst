@@ -153,6 +153,9 @@ let userOperatorTokenParser : Parser<TokenWithMetadata, BlockScopeParserState> =
                         stream.Seek(startIndex)
             result
 
+let private unexpectedCharacter = "unexpected character"
+let private neverClosed = "is never closed"
+
 let private undefinedSlashSlashMessage = "`//` isn't defined as an operator; comments go on their own line"
 
 let private undefinedSlashSlashParser : Parser<TokenWithMetadata> =
@@ -205,30 +208,41 @@ let tokenParser =
 
 let (<!>) (p: Parser<_,_>) _label : Parser<_,_> = p
 
-/// Newlines inside `{ }` separate fields, so they lex as `;`.
-let private braceLineBreakParser : Parser<TokenWithMetadata> =
+/// Newlines inside `{ }` and `[ ]` separate items, so they lex as `;`.
+let private groupLineBreakParser : Parser<TokenWithMetadata> =
   withPosition (many1 (attempt (pManyWhitespace >>. newline)) >>. pManyWhitespace >>% SemiColonTerminator)
 
-let braceGroupParser, private braceGroupParserRef = createParserForwardedToRef<TokenWithMetadata list, BlockScopeParserState> ()
+let private commaMessage = "separate items with `;` or a newline, not `,`"
 
-braceGroupParserRef.Value <-
+let private groupError (opening: TokenWithMetadata) : Parser<TokenWithMetadata> =
+  let (Line line), (Column col) = opening.Line, opening.Column
+  let symbol = match opening.Token with OpenBracket -> "[" | _ -> "{"
+  (eof >>. fail $"`{symbol}` at line {line}, column {col} {neverClosed}")
+  <|> (lookAhead anyChar >>= function
+        | ',' -> fail commaMessage
+        | c -> fail $"{unexpectedCharacter} '{c}'")
+
+let groupParser, private groupParserRef = createParserForwardedToRef<TokenWithMetadata list, BlockScopeParserState> ()
+
+groupParserRef.Value <-
   let item =
     choice [
-      braceLineBreakParser |>> List.singleton
-      braceGroupParser .>> pManyWhitespace
+      groupLineBreakParser |>> List.singleton
+      groupParser .>> pManyWhitespace
       notFollowedBy (pchar '}') >>. tokenParser .>> pManyWhitespace |>> List.singleton
     ]
-  pipe3
-    (openBracesTokenParser .>> pManyWhitespace)
-    (many item)
-    (closedBracesTokenParser <?> "Expecting '}'")
-    (fun openB inner closeB -> [ openB; yield! List.collect id inner; closeB ])
+  let group (opening: Parser<TokenWithMetadata>) (closing: Parser<TokenWithMetadata>) =
+    opening .>> pManyWhitespace >>= fun openToken ->
+      many item .>>. (closing <|> groupError openToken)
+      |>> fun (inner, closeToken) -> [ openToken; yield! List.collect id inner; closeToken ]
+  group openBracesTokenParser closedBracesTokenParser
+  <|> group openBracketTokenParser closedBracketTokenParser
 
 let pPotentialExpr =
   (attempt letBlockParser <!> "let block")
   <|> attempt andBlockParser
   <|> externBlockParser
-  <|> braceGroupParser
+  <|> groupParser
   <|> (tokenParser |>> List.singleton <!> "Token parser")
 
 let alwaysSome _ : TokenWithMetadata list option =
@@ -252,7 +266,7 @@ let pLineExpr =
 
 /// Every character must lex; otherwise the rest of the file would be silently dropped
 let private pEndOfInput : Parser<unit> =
-  eof <|> (lookAhead anyChar >>= fun c -> fail $"unexpected character '{c}'")
+  eof <|> (lookAhead anyChar >>= fun c -> fail $"{unexpectedCharacter} '{c}'")
 
 let nestRows (items: Row list) =
     let rec nest (rows: Row list) =
@@ -272,6 +286,7 @@ let rec private typeWords (typeDef: TypeDefinitions) : string list =
   match typeDef with
   | UserDefined name -> name.Split('.') |> Array.toList
   | Applied (head, args) -> typeWords head @ List.collect typeWords args
+  | FixedArray (element, _) -> typeWords element
   | _ -> []
 
 let private wordsOf (token: Tokens) : string list =
@@ -346,6 +361,13 @@ let private stripComments (docName: string) (code: string) : Result<string, stri
       |> String.concat "\n"
       |> Result.Ok
 
+/// Messages that say enough without FParsec's list of expected tokens
+let private standsAlone (message: string) =
+  message.StartsWith unexpectedCharacter
+  || message.EndsWith neverClosed
+  || message = commaMessage
+  || message = undefinedSlashSlashMessage
+
 let private lex docName code =
   runParserOnString (pLineExpr .>> pEndOfInput) BlockScopeParserState.Default docName code
   |> function
@@ -361,8 +383,7 @@ let private lex docName code =
          let unexpected =
            ErrorMessageList.ToSortedArray error.Messages
            |> Array.tryPick (function
-                | :? ErrorMessage.Message as m
-                    when m.String.StartsWith "unexpected character" || m.String = undefinedSlashSlashMessage -> Some m.String
+                | :? ErrorMessage.Message as m when standsAlone m.String -> Some m.String
                 | _ -> None)
          match unexpected with
          | Some message -> Result.Error $"{docName}:{error.Position.Line}:{error.Position.Column}: {message}"
@@ -450,6 +471,8 @@ let rec printRow (row: Row) : unit =
        | ClosedBrace -> "} " |> append
        | OpenParen -> "( " |> append
        | ClosedParen -> ") " |> append
+       | OpenBracket -> "[ " |> append
+       | ClosedBracket -> "] " |> append
        )
 
   printfn "%s%s" (System.String(' ', row.Indent)) (sb.ToString())

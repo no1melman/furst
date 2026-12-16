@@ -62,6 +62,7 @@ Items 1–6 done 2026-11-29.
 - [ ] `|` row indented deeper than the row above (aligned style) becomes its body and errors; only same-indent `|` rows work
 - [ ] Top-level constants as literals at use sites (F# `[<Literal>]`-style): fold the value into each reference, library constants carry their value in the `.fsi` manifest; removes the O0 call and the cross-library call. With the simplifier (ADR-0013.1p §1.4)
 - [ ] Aggregate constants (structs, later arrays/`b"..."`) as one `unnamed_addr` read-only global each, referenced by address so identical copies merge; with step 6 (byte strings need rodata globals anyway)
+- [ ] Performance: large arrays by value. Arrays are whole LLVM values, so each copy, call and return is expanded per element (4096 × `i32` passed and returned: 3.3s of codegen, 385 KB of code). Keep them in memory instead: `memcpy` for copies, pass and return by pointer. No language change. Revisit when `Array.fill` makes big arrays common
 - [ ] Documentation: something new rather than doc comments; prefer self-documenting code. `///` reserved meanwhile (ADR-0015)
 - [ ] Rename AST `IfExpression` (and `.fso` proto, backend `if.then`/`if.else` blocks) to `then` wording: internal only, optional
 
@@ -114,7 +115,11 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
     - [x] 2. Filling large buffers: `let buf : u8[4096] = Array.fill 0uy`, size from the annotation; elements separated by `;` or a newline (ADR-0007.5p, user 2026-12-16)
     - [x] 2b. Comprehensions `[for i in 0..9 -> i * i]` over constant ranges and arrays, built after `Array.fill` (ADR-0007.5p, user 2026-12-16)
     - [x] 3. `a..b` includes both ends; `Slice.clamp first last s` for sub-slices, `Slice.ofArray` for array to slice; no `s[i]` or `s[a..b]` for now (ADR-0007.5p, user 2026-12-16)
-    - [ ] 4. **Next:** build 15.1–15.3 per ADR-0007.4p and ADR-0007.5p
+    - [ ] 4. Build 15.1–15.3 per ADR-0007.4p and ADR-0007.5p
+      - [x] `T[N]` types and `[a; b; c]` literals, lexer to backend, tree-sitter
+      - [ ] **Next:** `Array.fill x`, size from the annotation
+      - [ ] `Slice.ofArray` with the locality check, `Slice.clamp`
+      - [ ] Comprehensions `[for i in 0..9 -> i * i]`
   - [x] (46511bf) EPICS 12.10 ticked, VERSION 0.96.0
 - [ ] 8. LSP, diagnostics only (roadmap step 8): `frontend/src/lsp` on `Furst.Compiler` + `Ionide.LanguageServerProtocol` (regen `nix/deps.json`), stdio, `vim.lsp.start` in `furst-nvim`. First fix Known Issues: `furst check` without inference, caret off by one, `furst build q.fu` crash. Hover/go-to-definition later (position-indexed symbol table, ADR-0001)
 - [ ] 9. Plain sum types (no type parameters) + `match`: EPICS 9.1–9.3, 9.5–9.8, before the File library, which reports errors as sum types (user, 2026-12-10). Named case fields (`WriteBlocked of Remaining: i64`) are wanted but in no ADR: design first

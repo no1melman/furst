@@ -317,6 +317,16 @@ let ``Roundtrip keeps a byte string's bytes and slice type`` () =
     Assert.Equal(Furst.BuiltinType.Types.Kind.Slice, literal.ResolvedType.Builtin.Kind)
 
 [<Fact>]
+let ``Roundtrip keeps an array's elements, element type and size`` () =
+    let m = roundtrip "let rows () = [[1; 2]; [3; 4]; [5; 6]]\n"
+    let rows = m.Definitions.[0].Function.Body.[0]
+    Assert.Equal(3, rows.ArrayConstruct.Elements.Count)
+    Assert.Equal(4, rows.ArrayConstruct.Elements.[1].ArrayConstruct.Elements.[1].Literal.IntLiteral)
+    Assert.Equal(3L, rows.ResolvedType.Array.Size)
+    Assert.Equal(2L, rows.ResolvedType.Array.Element.Array.Size)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.I32, rows.ResolvedType.Array.Element.Array.Element.Builtin.Kind)
+
+[<Fact>]
 let ``Roundtrip writes Slice.length as a slice operation`` () =
     let defs =
         match Furst.Tests.CompileHelper.compileSource [ "main.fu", "let count (s: Slice<u8>) = Slice.length s\n\nlet main args = 0\n" ] with
