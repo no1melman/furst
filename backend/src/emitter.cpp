@@ -2,6 +2,7 @@
 #include "backend.h"
 
 #include <llvm/IR/DIBuilder.h>
+#include <llvm/IR/InstIterator.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/Verifier.h>
@@ -585,6 +586,12 @@ static llvm::Value* emit_slice_item_or(llvm::IRBuilder<>& builder, const StructR
     return item;
 }
 
+static llvm::Value* emit_slice_of_array(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                        NamedValues& names, const DebugCtx& dbg,
+                                        const NameMap& name_map, const StructRegistry& structs,
+                                        const ast::Expression& array,
+                                        std::optional<CompileError>* err);
+
 static llvm::Value* emit_slice_operation(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                          NamedValues& names, const DebugCtx& dbg,
                                          const NameMap& name_map, const StructRegistry& structs,
@@ -600,6 +607,10 @@ static llvm::Value* emit_slice_operation(llvm::IRBuilder<>& builder, llvm::Modul
             .col = loc.start_col,
         };
         return nullptr;
+    }
+    if (operation.op == ast::SliceOperator::OfArray) {
+        return emit_slice_of_array(builder, mod, names, dbg, name_map, structs,
+                                   operation.arguments.front(), err);
     }
     auto args = std::vector<llvm::Value*>{};
     for (const auto& argument : operation.arguments) {
@@ -629,6 +640,8 @@ static llvm::Value* emit_slice_operation(llvm::IRBuilder<>& builder, llvm::Modul
     case ast::SliceOperator::ItemOr:
         return emit_slice_item_or(builder, structs, operation.element, args[0], args[1], slice, loc,
                                   err);
+    case ast::SliceOperator::OfArray:
+        break;
     }
     return nullptr;
 }
@@ -905,51 +918,55 @@ static std::optional<unsigned> lookup_field(const StructInfo& info, const std::s
     return index;
 }
 
-struct StructPointer {
+struct Address {
     llvm::Value* ptr = nullptr;
-    const StructInfo* info = nullptr;
+    llvm::Type* type = nullptr;
 };
 
-// Address of a struct held in memory (let-bound, or a field of one), so field reads become a
-// GEP + load instead of loading the whole aggregate. nullopt when the struct is only a value.
-static std::optional<StructPointer> struct_pointer(llvm::IRBuilder<>& builder, NamedValues& names,
-                                                   const StructRegistry& structs,
-                                                   const ast::Expression& expr,
-                                                   std::optional<CompileError>* err) {
+static std::optional<Address> address_of(llvm::IRBuilder<>& builder, NamedValues& names,
+                                         const StructRegistry& structs, const ast::Expression& expr,
+                                         std::optional<CompileError>* err);
+
+static std::optional<Address> field_address(llvm::IRBuilder<>& builder, NamedValues& names,
+                                            const StructRegistry& structs,
+                                            const ast::FieldAccess& access,
+                                            const ast::SourceLocation& loc,
+                                            std::optional<CompileError>* err) {
+    auto base = address_of(builder, names, structs, access.target, err);
+    if (!base.has_value()) {
+        return std::nullopt;
+    }
+    const auto* info = struct_info_for(structs, base->type);
+    if (info == nullptr) {
+        return std::nullopt;
+    }
+    auto index = lookup_field(*info, access.field_name, loc, err);
+    if (!index.has_value()) {
+        return std::nullopt;
+    }
+    auto* ptr = builder.CreateStructGEP(info->type, base->ptr, *index, access.field_name + ".ptr");
+    return Address{.ptr = ptr, .type = info->type->getElementType(*index)};
+}
+
+// Where a value held in memory lives (let-bound, or a field of one), so a read doesn't load the
+// whole aggregate around it. nullopt when the expression is only a value.
+static std::optional<Address> address_of(llvm::IRBuilder<>& builder, NamedValues& names,
+                                         const StructRegistry& structs, const ast::Expression& expr,
+                                         std::optional<CompileError>* err) {
     if (!expr.kind) {
         return std::nullopt;
     }
     if (const auto* name = std::get_if<std::string>(expr.kind.get())) {
         auto it = names.find(*name);
-        if (it == names.end()) {
-            return std::nullopt;
-        }
-        auto* alloca = llvm::dyn_cast_if_present<llvm::AllocaInst>(it->second);
+        auto* alloca =
+            it == names.end() ? nullptr : llvm::dyn_cast_if_present<llvm::AllocaInst>(it->second);
         if (alloca == nullptr) {
             return std::nullopt;
         }
-        const auto* info = struct_info_for(structs, alloca->getAllocatedType());
-        if (info == nullptr) {
-            return std::nullopt;
-        }
-        return StructPointer{.ptr = alloca, .info = info};
+        return Address{.ptr = alloca, .type = alloca->getAllocatedType()};
     }
     if (const auto* access = std::get_if<ast::FieldAccess>(expr.kind.get())) {
-        auto base = struct_pointer(builder, names, structs, access->target, err);
-        if (!base.has_value()) {
-            return std::nullopt;
-        }
-        auto index = lookup_field(*base->info, access->field_name, expr.location, err);
-        if (!index.has_value()) {
-            return std::nullopt;
-        }
-        const auto* info = struct_info_for(structs, base->info->type->getElementType(*index));
-        if (info == nullptr) {
-            return std::nullopt;
-        }
-        auto* ptr = builder.CreateStructGEP(base->info->type, base->ptr, *index,
-                                            access->field_name + ".ptr");
-        return StructPointer{.ptr = ptr, .info = info};
+        return field_address(builder, names, structs, *access, expr.location, err);
     }
     return std::nullopt;
 }
@@ -960,15 +977,8 @@ static llvm::Value* emit_field_access(llvm::IRBuilder<>& builder, llvm::Module& 
                                       const ast::FieldAccess& access,
                                       const ast::SourceLocation& loc,
                                       std::optional<CompileError>* err) {
-    if (auto base = struct_pointer(builder, names, structs, access.target, err)) {
-        auto index = lookup_field(*base->info, access.field_name, loc, err);
-        if (!index.has_value()) {
-            return nullptr;
-        }
-        auto* field_ptr = builder.CreateStructGEP(base->info->type, base->ptr, *index,
-                                                  access.field_name + ".ptr");
-        return builder.CreateLoad(base->info->type->getElementType(*index), field_ptr,
-                                  access.field_name);
+    if (auto field = field_address(builder, names, structs, access, loc, err)) {
+        return builder.CreateLoad(field->type, field->ptr, access.field_name);
     }
     if (err->has_value()) {
         return nullptr;
@@ -994,6 +1004,43 @@ static llvm::Value* emit_field_access(llvm::IRBuilder<>& builder, llvm::Module& 
         return nullptr;
     }
     return builder.CreateExtractValue(target, *index, access.field_name);
+}
+
+// Views the array where it lives; an array that is only a value gets a slot of its own.
+static llvm::Value* emit_slice_of_array(llvm::IRBuilder<>& builder, llvm::Module& mod,
+                                        NamedValues& names, const DebugCtx& dbg,
+                                        const NameMap& name_map, const StructRegistry& structs,
+                                        const ast::Expression& array,
+                                        std::optional<CompileError>* err) {
+    auto address = address_of(builder, names, structs, array, err);
+    if (!address.has_value() && !err->has_value()) {
+        auto* value = emit_expression(builder, mod, names, dbg, name_map, structs, array, err);
+        if (value != nullptr) {
+            auto* slot = create_entry_alloca(builder, value->getType(), "slicedtmp");
+            builder.CreateStore(value, slot);
+            address = Address{.ptr = slot, .type = value->getType()};
+        }
+    }
+    if (err->has_value()) {
+        return nullptr;
+    }
+    auto* array_type =
+        address.has_value() ? llvm::dyn_cast<llvm::ArrayType>(address->type) : nullptr;
+    if (array_type == nullptr) {
+        *err = TypeMismatch{
+            .context = "Slice.ofArray",
+            .expected = "an array",
+            .actual = address.has_value() ? llvm_type_name(address->type) : "void",
+            .line = array.location.start_line,
+            .col = array.location.start_col,
+        };
+        return nullptr;
+    }
+    auto* slice_type = resolve_type(builder.getContext(), structs, ast::BuiltinKind::Slice);
+    auto* view =
+        builder.CreateInsertValue(llvm::PoisonValue::get(slice_type), address->ptr, 0, "view");
+    return builder.CreateInsertValue(view, builder.getInt64(array_type->getNumElements()), 1,
+                                     "slice");
 }
 
 static std::string callee_symbol(const NameMap& name_map, const std::string& name) {
@@ -1265,6 +1312,41 @@ static llvm::Value* emit_expression(llvm::IRBuilder<>& builder, llvm::Module& mo
     }
 
     return nullptr;
+}
+
+static bool holds_array(llvm::Type* type) {
+    const auto* struct_type = llvm::dyn_cast<llvm::StructType>(type);
+    return type->isArrayTy() ||
+           (struct_type != nullptr && std::ranges::any_of(struct_type->elements(), holds_array));
+}
+
+// An array parameter gets storage, so every slice of it views the same memory.
+static llvm::Value* store_parameter(llvm::IRBuilder<>& builder, llvm::Value* value,
+                                    const std::string& name) {
+    if (!holds_array(value->getType())) {
+        return value;
+    }
+    auto* slot = create_entry_alloca(builder, value->getType(), name + ".addr");
+    builder.CreateStore(value, slot);
+    return slot;
+}
+
+// `tail` promises that the callee leaves this frame alone, which a slice of one of its arrays, or
+// a pointer out of that slice, can break (ADR-0007.6p).
+static void unmark_tail_calls_sharing_frame(llvm::Function& fn) {
+    auto shares_frame = std::ranges::any_of(llvm::instructions(fn), [](llvm::Instruction& inst) {
+        const auto* insert = llvm::dyn_cast<llvm::InsertValueInst>(&inst);
+        return insert != nullptr && llvm::isa<llvm::AllocaInst>(
+                                        insert->getInsertedValueOperand()->stripInBoundsOffsets());
+    });
+    if (!shares_frame) {
+        return;
+    }
+    for (auto& inst : llvm::instructions(fn)) {
+        if (auto* call = llvm::dyn_cast<llvm::CallInst>(&inst)) {
+            call->setTailCall(false);
+        }
+    }
 }
 
 // -- Public API --
@@ -1849,11 +1931,15 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
                 auto* phi = builder.CreatePHI(arg->getType(), 2, params[i]->name + ".tr");
                 phi->addIncoming(arg, entry);
                 context.loop_params.push_back(phi);
-                names[params[i]->name] = phi;
+            }
+            for (size_t i = 0; i < params.size(); ++i) {
+                names[params[i]->name] =
+                    store_parameter(builder, context.loop_params[i], params[i]->name);
             }
         } else {
             for (size_t i = 0; i < params.size(); ++i) {
-                names[params[i]->name] = llvm_fn->getArg(static_cast<unsigned>(i));
+                names[params[i]->name] = store_parameter(
+                    builder, llvm_fn->getArg(static_cast<unsigned>(i)), params[i]->name);
             }
         }
 
@@ -1862,6 +1948,7 @@ Result<EmittedModule, CompileError> emit_module(const ast::FurstModule& module,
         if (err.has_value()) {
             ice(err.value());
         }
+        unmark_tail_calls_sharing_frame(*llvm_fn);
     }
 
     dib.finalize();

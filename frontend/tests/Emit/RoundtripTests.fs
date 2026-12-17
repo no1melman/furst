@@ -354,3 +354,12 @@ let ``Roundtrip writes Array.fill as its value and the array's type`` () =
     Assert.Equal(0UL, fill.ArrayFill.Value.Literal.Uint64Literal)
     Assert.Equal(4096L, fill.ResolvedType.Array.Size)
     Assert.Equal(Furst.BuiltinType.Types.Kind.U8, fill.ResolvedType.Array.Element.Builtin.Kind)
+
+[<Fact>]
+let ``Roundtrip writes Slice.ofArray with the array's type`` () =
+    let length = compiledBody "count" "let count (xs: u8[16]) = Slice.length (Slice.ofArray xs)"
+    let slice = length.SliceOperation.Arguments.[0]
+    Assert.Equal(Furst.SliceOperation.Types.Kind.OfArray, slice.SliceOperation.Op)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.U8, slice.SliceOperation.Element.Builtin.Kind)
+    Assert.Equal(16L, slice.SliceOperation.Arguments.[0].ResolvedType.Array.Size)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.Slice, slice.ResolvedType.Builtin.Kind)

@@ -114,6 +114,7 @@ let private mapSliceOperation (operation: Intrinsics.SliceOperation) =
     | Intrinsics.Length -> Furst.SliceOperation.Types.Kind.Length
     | Intrinsics.Pointer -> Furst.SliceOperation.Types.Kind.Pointer
     | Intrinsics.ItemOr -> Furst.SliceOperation.Types.Kind.ItemOr
+    | Intrinsics.OfArray -> Furst.SliceOperation.Types.Kind.OfArray
 
 let private mapPointerOperation (operation: Intrinsics.PointerOperation) =
     match operation with

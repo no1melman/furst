@@ -42,6 +42,8 @@
     <Compile Include="Check/SliceErrorTests.fs" />
     <Compile Include="Check/ArrayTests.fs" />
     <Compile Include="Check/ArrayErrorTests.fs" />
+    <Compile Include="Check/LocalityTests.fs" />
+    <Compile Include="Check/LocalityErrorTests.fs" />
     <Compile Include="Core/AstWalkerTests.fs" />
     <Compile Include="Parse/Ast/LetBindingTests.fs" />
     <Compile Include="Parse/Ast/FunctionDefinitionTests.fs" />

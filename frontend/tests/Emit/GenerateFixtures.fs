@@ -575,3 +575,35 @@ let seven () = 7
 
 let sevens () : i32[4] = Furst.Array.fill (seven ())
 """
+
+[<Fact>]
+let ``Generate fixture: slice_of_array`` () =
+    writeBuiltinFixture "slice_of_array" """
+struct Row {
+  id: i32
+  cells: i32[2]
+}
+
+let count (s: Slice<i32>) = Furst.Slice.length s
+
+let named (n: i32) =
+  let xs = [n; 2]
+  Furst.Slice.itemOr 0 1L (Furst.Slice.ofArray xs)
+
+let parameter (xs: i32[3]) =
+  let a = Furst.Slice.ofArray xs
+  let b = Furst.Slice.ofArray xs
+  Furst.Slice.itemOr 0 0L a + Furst.Slice.itemOr 0 1L b
+
+let field (n: i32) =
+  let row = Row { id = n; cells = [n; 2] }
+  Furst.Slice.itemOr 0 1L (Furst.Slice.ofArray row.cells)
+
+let shared () = count (Furst.Slice.ofArray [1; 2])
+
+let untouched (s: Slice<i32>) = count s
+
+let rec rounds (xs: i32[2]) (n: i32) : i32 =
+  n = 0 then Furst.Slice.itemOr 0 0L (Furst.Slice.ofArray xs)
+  | rounds [n; n] (n - 1)
+"""

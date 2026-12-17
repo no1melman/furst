@@ -908,7 +908,7 @@ and toTypeArgument (signature: GenericSignature) (name: string) (inferType: Infe
         |> List.tryPick (function
             | FixedArray (_, TypeParam size) when size = name -> Some toSize
             | FixedArray (TypeParam element, _) when element = name -> Some toArrayElement
-            | Applied (UserDefined SliceType, _) -> Some toElement
+            | Applied (UserDefined SliceType, [ TypeParam element ]) when element = name -> Some toElement
             | _ -> None)
         |> Option.defaultValue toPointee
     convert inferType

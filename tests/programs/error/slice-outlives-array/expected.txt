@@ -1,0 +1,2 @@
+exit 1
+'header' can't return a slice of 'buf' at line 3, column 3: the array is gone once 'header' returns; return the array instead

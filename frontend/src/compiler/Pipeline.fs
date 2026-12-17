@@ -4,7 +4,7 @@ open Types
 open Ast
 open Lowered
 
-let private formatLocation (location: SourceLocation) =
+let formatLocation (location: SourceLocation) =
     let (Line line) = location.StartLine
     let (Column col) = location.StartCol
     $"line {line}, column {col}"

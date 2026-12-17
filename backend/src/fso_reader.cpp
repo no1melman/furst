@@ -215,6 +215,8 @@ static ast::SliceOperator map_slice_operator(::furst::SliceOperation_Kind kind) 
         return ast::SliceOperator::Pointer;
     case ::furst::SliceOperation_Kind_ITEM_OR:
         return ast::SliceOperator::ItemOr;
+    case ::furst::SliceOperation_Kind_OF_ARRAY:
+        return ast::SliceOperator::OfArray;
     default:
         std::cerr << "fatal: unknown slice operation: " << kind << "\n";
         std::abort();
