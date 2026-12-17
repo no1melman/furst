@@ -63,6 +63,12 @@ static ast::TypeRef map_type_ref(const ::furst::TypeRef& proto) {
     if (proto.has_user_defined()) {
         return proto.user_defined();
     }
+    if (proto.has_array()) {
+        return std::make_shared<const ast::ArrayType>(ast::ArrayType{
+            .element = map_type_ref(proto.array().element()),
+            .size = static_cast<uint64_t>(proto.array().size()),
+        });
+    }
     return ast::BuiltinKind::Void;
 }
 
@@ -207,6 +213,10 @@ static ast::SliceOperator map_slice_operator(::furst::SliceOperation_Kind kind) 
         return ast::SliceOperator::Length;
     case ::furst::SliceOperation_Kind_POINTER:
         return ast::SliceOperator::Pointer;
+    case ::furst::SliceOperation_Kind_ITEM_OR:
+        return ast::SliceOperator::ItemOr;
+    case ::furst::SliceOperation_Kind_OF_ARRAY:
+        return ast::SliceOperator::OfArray;
     default:
         std::cerr << "fatal: unknown slice operation: " << kind << "\n";
         std::abort();
@@ -256,6 +266,7 @@ static ast::PointerOperation map_pointer_operation(const ::furst::PointerOperati
 static ast::SliceOperation map_slice_operation(const ::furst::SliceOperation& proto) {
     return ast::SliceOperation{
         .op = map_slice_operator(proto.op()),
+        .element = map_type_ref(proto.element()),
         .arguments = map_body(proto.arguments()),
     };
 }
@@ -279,6 +290,10 @@ static ast::Expression map_expression(const ::furst::Expression& proto) {
         *kind = map_operation(proto.operation());
     } else if (proto.has_struct_construct()) {
         *kind = map_struct_construct(proto.struct_construct());
+    } else if (proto.has_array_construct()) {
+        *kind = ast::ArrayConstruct{.elements = map_body(proto.array_construct().elements())};
+    } else if (proto.has_array_fill()) {
+        *kind = ast::ArrayFill{.value = map_expression(proto.array_fill().value())};
     } else if (proto.has_field_access()) {
         *kind = map_field_access(proto.field_access());
     } else if (proto.has_identifier()) {

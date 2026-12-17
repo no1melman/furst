@@ -31,7 +31,13 @@ message TypeRef {
   oneof kind {
     BuiltinType builtin = 1;
     string user_defined = 2;
+    ArrayType array = 3;
   }
+}
+
+message ArrayType {
+  TypeRef element = 1;
+  int64 size = 2;
 }
 
 // -- Operators --
@@ -98,6 +104,8 @@ message Expression {
     FieldAccess field_access = 13;
     PointerOperation pointer_operation = 14;
     SliceOperation slice_operation = 15;
+    ArrayConstruct array_construct = 16;
+    ArrayFill array_fill = 17;
   }
   TypeRef resolved_type = 10;
   SourceLocation location = 11;
@@ -157,9 +165,12 @@ message SliceOperation {
   enum Kind {
     LENGTH = 0;
     POINTER = 1;
+    ITEM_OR = 2;
+    OF_ARRAY = 3;
   }
   Kind op = 1;
   repeated Expression arguments = 2;
+  TypeRef element = 3;
 }
 
 message StructFieldInit {
@@ -171,6 +182,16 @@ message StructFieldInit {
 message StructConstruct {
   string struct_name = 1;
   repeated StructFieldInit fields = 2;
+}
+
+// At least one element, in source order
+message ArrayConstruct {
+  repeated Expression elements = 1;
+}
+
+// `Furst.Array.fill`: every element is `value`, and resolved_type has the size
+message ArrayFill {
+  Expression value = 1;
 }
 
 // An empty else_body means no `else`; the if then has type unit

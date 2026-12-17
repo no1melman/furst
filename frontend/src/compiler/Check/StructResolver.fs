@@ -54,6 +54,8 @@ let rec private resolveType (scope: Scope) (typeDef: TypeDefinitions) : Result<T
     | Applied (UserDefined RawPtrType, [ pointee ]) -> resolveType scope pointee |> Result.map rawPtrTo
     | Applied (UserDefined SliceType, [ element ]) -> resolveType scope element |> Result.map sliceOf
     | Applied (UserDefined (RawPtrType | SliceType as name), _) -> Error $"`{name}` takes one type argument"
+    | FixedArray (Unit, _) -> Error Intrinsics.arrayOfUnit
+    | FixedArray (element, size) -> resolveType scope element |> Result.map (fun element -> FixedArray (element, size))
     | Applied (head, args) ->
         resolveType scope head
         |> Result.bind (fun _ -> args |> List.map (resolveType scope) |> sequence)
@@ -148,6 +150,8 @@ let rec private resolveExpr (scope: Scope) (locals: Set<string>) (node: Expressi
             |> List.map (fun (name, value) -> recurse value |> Result.map (fun v -> name, v))
             |> sequence
             |> Result.bind (fun fields -> resolved (StructConstructExpression { TypeName = fullName; Fields = fields }))
+    | ArrayExpression elements ->
+        elements |> List.map recurse |> sequence |> Result.bind (ArrayExpression >> resolved)
     | FieldAccessExpression access ->
         recurse access.Target
         |> Result.bind (fun target -> resolved (FieldAccessExpression { access with Target = target }))
@@ -204,6 +208,13 @@ let rec private hasHole (typeDef: TypeDefinitions) =
     match typeDef with
     | Inferred -> true
     | Applied (_, args) -> List.exists hasHole args
+    | FixedArray (element, _) -> hasHole element
+    | _ -> false
+
+let rec private holdsByValue (structName: string) (typeDef: TypeDefinitions) =
+    match typeDef with
+    | UserDefined name -> name = structName
+    | FixedArray (element, _) -> holdsByValue structName element
     | _ -> false
 
 let private declareStruct (scope: Scope) (structDef: StructDefinition) : Result<StructDefinition * StructDecl, string> =
@@ -225,7 +236,7 @@ let private declareStruct (scope: Scope) (structDef: StructDefinition) : Result<
             |> List.map (fun (name, typeDef) ->
                 match hasHole typeDef, resolveType fieldScope typeDef with
                 | true, _ -> Error $"field '{name}' of struct '{structDef.Name}' needs a written type; `_` can't be inferred here"
-                | false, Ok (UserDefined n) when n = fullName ->
+                | false, Ok fieldType when holdsByValue fullName fieldType ->
                     Error $"struct '{structDef.Name}' cannot contain itself by value (field '{name}')"
                 | false, resolved -> resolved |> Result.map (fun t -> name, t))
             |> sequence

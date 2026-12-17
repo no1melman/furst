@@ -595,6 +595,62 @@ TEST(Emitter, ManifestSlicesAreDeclaredAsSlices) {
         << result.ir;
 }
 
+TEST(Emitter, ManifestArraysKeepTheirSizes) {
+    char path[] = "/tmp/furst_manifest_XXXXXX";
+    int fd = mkstemp(path);
+    close(fd);
+    std::ofstream(path) << "Dep.Tables.pick 2 i32[2][3] u8[4] Slice<i32[2]>\n";
+    auto result = furst::compile(
+        "tests/fixtures/simple_add.fso",
+        {.output_path = {}, .target_triple = {}, .link_libs = {}, .manifests = {path}});
+    unlink(path);
+    ASSERT_TRUE(result.success) << result.error_message;
+    EXPECT_TRUE(
+        contains(result.ir, "declare [3 x [2 x i32]] @Dep__Tables__pick([4 x i8], { ptr, i64 })"))
+        << result.ir;
+}
+
+TEST(Emitter, ArrayLiteralsStoreEachElement) {
+    auto ir = compile_ir("tests/fixtures/arrays.fso");
+    EXPECT_TRUE(contains(ir, "define [3 x i32] @build(i32 %n)")) << ir;
+    EXPECT_TRUE(contains(ir, "%arraytmp = alloca [3 x i32]")) << ir;
+    EXPECT_TRUE(contains(ir, "store i32 %n, ptr %0")) << ir;
+    EXPECT_TRUE(contains(ir, "getelementptr inbounds [3 x i32], ptr %arraytmp, i64 0, i64 2"))
+        << ir;
+    EXPECT_TRUE(contains(ir, "store i32 3, ptr %2")) << ir;
+}
+
+TEST(Emitter, ArraysNestAndSitInStructs) {
+    auto ir = compile_ir("tests/fixtures/arrays.fso");
+    EXPECT_TRUE(contains(ir, "%Row = type { [2 x i32] }")) << ir;
+    EXPECT_TRUE(contains(ir, "define [3 x i32] @pass([3 x i32] %xs)")) << ir;
+    EXPECT_TRUE(contains(ir, "define [3 x [2 x i8]] @rows()")) << ir;
+    EXPECT_TRUE(contains(ir, "define [2 x i32] @kept()")) << ir;
+}
+
+TEST(Emitter, ArrayFillLoopsOverEveryElement) {
+    auto ir = compile_ir("tests/fixtures/array_fill.fso");
+    EXPECT_TRUE(contains(ir, "define [4096 x i8] @filled(i8 %n)")) << ir;
+    EXPECT_TRUE(contains(ir, "%filltmp = alloca [4096 x i8]")) << ir;
+    EXPECT_TRUE(contains(ir, "%fill.index = phi i64 [ 0, %entry ], [ %fill.next, %fill.loop ]"))
+        << ir;
+    EXPECT_TRUE(contains(ir, "store i8 %n, ptr %fill.addr")) << ir;
+    EXPECT_TRUE(contains(ir, "%fill.more = icmp ult i64 %fill.next, 4096")) << ir;
+    EXPECT_TRUE(contains(ir, "%arrayval = load [4096 x i8], ptr %filltmp")) << ir;
+}
+
+TEST(Emitter, ArrayFillNests) {
+    auto ir = compile_ir("tests/fixtures/array_fill.fso");
+    EXPECT_TRUE(contains(ir, "store i32 7, ptr %fill.addr")) << ir;
+    EXPECT_TRUE(contains(ir, "store [2 x i32] %arrayval, ptr %fill.addr")) << ir;
+}
+
+TEST(Emitter, ArrayFillWorksOutItsValueOnce) {
+    auto ir = compile_ir("tests/fixtures/array_fill.fso");
+    auto body = ir.substr(ir.find("@sevens()"));
+    EXPECT_LT(body.find("call i32 @seven()"), body.find("fill.loop:")) << ir;
+}
+
 TEST(Emitter, SliceLengthReadsTheSecondField) {
     auto ir = compile_ir("tests/fixtures/slice_operations.fso");
     EXPECT_TRUE(contains(ir, "define i64 @count({ ptr, i64 } %s)")) << ir;
@@ -606,4 +662,47 @@ TEST(Emitter, UnsafePtrReadsTheFirstField) {
     EXPECT_TRUE(contains(ir, "define i8 @first({ ptr, i64 } %s)")) << ir;
     EXPECT_TRUE(contains(ir, "%ptr = extractvalue { ptr, i64 } %s, 0")) << ir;
     EXPECT_TRUE(contains(ir, "load i8, ptr %ptr")) << ir;
+}
+
+TEST(Emitter, SliceItemOrReadsOnlyInRange) {
+    auto ir = compile_ir("tests/fixtures/slice_operations.fso");
+    EXPECT_TRUE(contains(ir, "define i8 @third({ ptr, i64 } %s)")) << ir;
+    EXPECT_TRUE(contains(ir, "%inrange = icmp ult i64 2, %length")) << ir;
+    EXPECT_TRUE(contains(ir, "br i1 %inrange, label %item.read, label %item.done")) << ir;
+    EXPECT_TRUE(contains(ir, "%item.addr = getelementptr inbounds i8, ptr %ptr, i64 2")) << ir;
+    EXPECT_TRUE(contains(ir, "%item = phi i8 [ %element, %item.read ], [ 0, %entry ]")) << ir;
+    EXPECT_FALSE(contains(ir, "furst_panic")) << ir;
+}
+
+static std::string function_body(const std::string& ir, const std::string& name) {
+    auto start = ir.find("@" + name + "(", ir.find("define"));
+    return ir.substr(start, ir.find("\n}", start) - start);
+}
+
+TEST(Emitter, SliceOfArrayViewsItsStorage) {
+    auto ir = compile_ir("tests/fixtures/slice_of_array.fso");
+    auto named = function_body(ir, "named");
+    EXPECT_TRUE(contains(named, "%view = insertvalue { ptr, i64 } poison, ptr %xs, 0")) << named;
+    EXPECT_TRUE(contains(named, "%slice = insertvalue { ptr, i64 } %view, i64 2, 1")) << named;
+    auto field = function_body(ir, "field");
+    EXPECT_TRUE(contains(field, "insertvalue { ptr, i64 } poison, ptr %cells.ptr1, 0")) << field;
+}
+
+TEST(Emitter, ArrayParametersGetOneSlot) {
+    auto ir = compile_ir("tests/fixtures/slice_of_array.fso");
+    auto body = function_body(ir, "parameter");
+    EXPECT_TRUE(contains(body, "store [3 x i32] %xs, ptr %xs.addr")) << body;
+    EXPECT_TRUE(contains(body, "%view = insertvalue { ptr, i64 } poison, ptr %xs.addr, 0")) << body;
+    EXPECT_FALSE(contains(body, "slicedtmp")) << body;
+    auto rounds = function_body(ir, "rounds");
+    EXPECT_TRUE(contains(rounds, "store [2 x i32] %xs.tr, ptr %xs.addr")) << rounds;
+}
+
+TEST(Emitter, CallsThatCanReachTheFrameAreNotTailCalls) {
+    auto ir = compile_ir("tests/fixtures/slice_of_array.fso");
+    auto shared = function_body(ir, "shared");
+    EXPECT_TRUE(contains(shared, "%slicedtmp = alloca [2 x i32]")) << shared;
+    EXPECT_TRUE(contains(shared, "call i64 @count(")) << shared;
+    EXPECT_FALSE(contains(shared, "tail call")) << shared;
+    EXPECT_TRUE(contains(function_body(ir, "untouched"), "tail call i64 @count(")) << ir;
 }

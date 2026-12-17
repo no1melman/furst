@@ -73,3 +73,24 @@ let ``A module of the project's own beats the built-in one`` () =
     match (functionNamed "f" defs).Body with
     | [ { Expr = FunctionCallExpression call } ] -> Assert.Equal("Slice.length", call.FunctionName)
     | other -> Assert.Fail $"unexpected body {other}"
+
+[<Theory>]
+[<InlineData("let f (s: Slice<u8>) = Slice.itemOr 0uy 0L s", "Slice<u8>", "u8")>]
+[<InlineData("let f (s: Slice<i64>) = Slice.itemOr 0L 2L s + 1L", "Slice<i64>", "i64")>]
+[<InlineData("let f (i: i64) = Slice.itemOr 0uy i b\"abc\"", "i64", "u8")>]
+[<InlineData("let f (s: Slice<Slice<u8>>) = Slice.itemOr b\"\" 0L s", "Slice<Slice<u8>>", "Slice<u8>")>]
+let ``Slice.itemOr gives an element of the slice`` (source: string, parameter: string, returns: string) =
+    Assert.Equal(([ parameter ], returns), signatureOf "f" source)
+
+[<Fact>]
+let ``The fallback says what the slice holds`` () =
+    Assert.Equal(([ "Slice<u8>" ], "u8"), signatureOf "f" "let f s = Slice.itemOr 0uy 0L s")
+
+[<Theory>]
+[<InlineData("let f (xs: i32[3]) = Slice.itemOr 0 1L (Slice.ofArray xs)", "i32[3]", "i32")>]
+[<InlineData("let f (n: u8) = Slice.length (Slice.ofArray [n; 2uy])", "u8", "i64")>]
+[<InlineData("let f n =\n  let s : Slice<u8> = Slice.ofArray [n]\n  0", "u8", "i32")>]
+[<InlineData("let f (xs: i32[2][3]) =\n  let row = Slice.itemOr [0; 0] 1L (Slice.ofArray xs)\n  row", "i32[2][3]", "i32[2]")>]
+[<InlineData("let f (n: i32) =\n  let g (xs: i32[4]) = Slice.length (Slice.ofArray xs)\n  g (Array.fill n)", "i32", "i64")>]
+let ``Slice.ofArray gives a slice of the array's elements`` (source: string, parameter: string, returns: string) =
+    Assert.Equal(([ parameter ], returns), signatureOf "f" source)

@@ -150,8 +150,13 @@ let manifestExternals (path: string) : Pipeline.External list =
         match name.StartsWith prefix && name.EndsWith '>' with
         | true -> Some name[prefix.Length .. name.Length - 2]
         | false -> None
+    let (|ArrayOf|_|) (name: string) =
+        match name.EndsWith ']', name.LastIndexOf '[' with
+        | true, start when start > 0 -> Some (name[.. start - 1], int64 name[start + 1 .. name.Length - 2])
+        | _ -> None
     let rec manifestType (name: string) =
         match name with
+        | ArrayOf (element, size) -> arrayOf (manifestType element) size
         | AppliedTo RawPtrType pointee -> rawPtrTo (manifestType pointee)
         | AppliedTo SliceType element -> sliceOf (manifestType element)
         | _ -> tryPrimitiveType name |> Option.defaultValue (UserDefined name)
@@ -172,16 +177,25 @@ let manifestExternals (path: string) : Pipeline.External list =
                 | _ -> None
             | _ -> None)
 
-/// What each function in the given manifests returns, by full name
-let dependencyTypes (manifests: string list) : Map<string, TypeDefinitions> =
+/// What each function in the given manifests takes and returns, by full name
+let private dependencySignatures (manifests: string list) : Locality.Signatures =
+    let signatureOf (external: Pipeline.External) =
+        let parameters, returnType =
+            match external.Type with
+            | TypeInference.TFun (parameters, returnType) -> parameters, returnType
+            | value -> [], value
+        match returnType :: parameters |> List.choose (TypeInference.toTypeDefinition >> Result.toOption) with
+        | returnType :: types when types.Length = parameters.Length -> Some (types, returnType)
+        | _ -> None
     manifests
     |> List.collect manifestExternals
     |> List.choose (fun external ->
-        let returnType = match external.Type with TypeInference.TFun (_, returnType) -> returnType | value -> value
-        TypeInference.toTypeDefinition returnType
-        |> Result.toOption
-        |> Option.map (fun typeDef -> SymbolTable.qualifiedKey external.Path, typeDef))
+        signatureOf external |> Option.map (fun signature -> SymbolTable.qualifiedKey external.Path, signature))
     |> Map.ofList
+
+/// What each function in the given manifests returns, by full name
+let dependencyTypes (manifests: string list) : Map<string, TypeDefinitions> =
+    dependencySignatures manifests |> Map.map (fun _ (_, returnType) -> returnType)
 
 /// Top-level names a file declares, paired with the module each lands in
 let private declaredNames (ModulePath defaultParts) (nodes: ExpressionNode list) : (string list * string) list =
@@ -304,3 +318,4 @@ let compileFiles (options: CompileOptions) (files: string list) : Result<Lowered
                     resolved |> List.map (function
                         | Lowered.TopFunction fn when isEntryPoint fn -> Lowered.TopFunction { fn with ModulePath = ModulePath [] }
                         | def -> def))
+                |> Result.bind (fun defs -> Locality.check (dependencySignatures manifests) defs |> Result.map (fun () -> defs))

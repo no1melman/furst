@@ -35,6 +35,7 @@ type InferType =
     | TApp of InferType * InferType  // List<i32> = TApp (TCon "List", TCon "i32"); curried (ADR-0010 §2)
     | TFun of parameters: InferType list * returns: InferType  // param list until Epic 13 (ADR-0010.2p)
     | TGeneric of GenericSignature  // every call gets its own type variables
+    | TSize of int64        // i32[4] = TApp (TApp (TCon "[]", TCon "i32"), TSize 4L), so a size unifies like a type
 
 let tI8 = TCon "i8"
 let tI16 = TCon "i16"
@@ -50,6 +51,10 @@ let tBool = TCon "bool"
 let tChar = TCon "char"
 let tString = TCon "string"
 let tUnit = TCon "unit"
+
+let [<Literal>] private ArrayConstructor = "[]"
+
+let tArray (element: InferType) (size: InferType) = TApp (TApp (TCon ArrayConstructor, element), size)
 
 // -- Substitution --
 // A substitution maps type variables to their solved types.
@@ -71,7 +76,7 @@ let rec applySubst (subst: Substitution) (inferType: InferType) : InferType =
         // apply to all parts of a function type
         TFun (parameters |> List.map (applySubst subst), applySubst subst returnType)
     | TApp (head, argument) -> TApp (applySubst subst head, applySubst subst argument)
-    | TCon _ | TGeneric _ -> inferType
+    | TCon _ | TGeneric _ | TSize _ -> inferType
 
 /// Compose two substitutions: first apply s1, then s2.
 /// The result is a single substitution that does both.
@@ -90,7 +95,7 @@ let rec occursIn (typeVar: TypeVar) (inferType: InferType) : bool =
     | TFun (parameters, returnType) ->
         parameters |> List.exists (occursIn typeVar) || occursIn typeVar returnType
     | TApp (head, argument) -> occursIn typeVar head || occursIn typeVar argument
-    | TCon _ | TGeneric _ -> false
+    | TCon _ | TGeneric _ | TSize _ -> false
 
 // -- Unification --
 // The core of type inference. Given two types that must be equal,
@@ -114,6 +119,9 @@ let rec inferTypeName (inferType: InferType) : string =
     match inferType with
     | TVar (TypeVar n) -> $"'t{n}"
     | TCon name -> name
+    | TSize size -> string size
+    | TApp (TApp (TCon ArrayConstructor, element), TVar _) -> $"{inferTypeName element}[_]"
+    | TApp (TApp (TCon ArrayConstructor, element), size) -> $"{inferTypeName element}[{inferTypeName size}]"
     | TApp _ ->
         let head, args = spine inferType
         let argStr = args |> List.map inferTypeName |> String.concat ", "
@@ -219,6 +227,7 @@ type TypeClass =
     | SignedNumeric
     | Integer
     | Comparable
+    | Sized
     | ConvertibleTo of TypeDefinitions
 
 type DeferredConstraint = {
@@ -295,6 +304,10 @@ let rec private withTypeParams (typeParams: Map<string, InferType>) (td: TypeDef
         withTypeParams typeParams head
         |> Option.map (fun headType ->
             args |> List.fold (fun acc arg -> TApp (acc, withTypeParams typeParams arg |> Option.defaultWith freshVar)) headType)
+    | Size size -> Some (TSize size)
+    | FixedArray (element, size) ->
+        let typeOf = withTypeParams typeParams >> Option.defaultWith freshVar
+        Some (tArray (typeOf element) (typeOf size))
     | TypeParam name ->
         match Map.tryFind name typeParams with
         | Some typeArg -> Some typeArg
@@ -371,6 +384,21 @@ let private inferStructConstruct (inferValue: TypeEnv -> ExpressionNode -> Resul
             ) (Result.Ok emptySubst)
             |> Result.map (fun subst -> structType, subst)
 
+let private inferElements (inferValue: TypeEnv -> ExpressionNode -> Result<InferType * Substitution, TypeError>)
+                          (env: TypeEnv) (elements: ExpressionNode list) : Result<InferType * Substitution, TypeError> =
+    let unifyElement (elementType, subst) (element: ExpressionNode) =
+        inferValue (env |> Map.map (fun _ t -> applySubst subst t)) element
+        |> Result.bind (fun (actual, valueSubst) ->
+            let subst' = composeSubst valueSubst subst
+            let expected, actual = applySubst subst' elementType, applySubst subst' actual
+            match unify expected actual with
+            | Ok unifySubst -> Result.Ok (applySubst unifySubst expected, composeSubst unifySubst subst')
+            | Result.Error _ ->
+                typeError $"array elements must have the same type, got {formatType expected} and {formatType actual}" expected actual
+                |> withLocation element.Location)
+    elements
+    |> List.fold (fun acc element -> acc |> Result.bind (fun found -> unifyElement found element)) (Result.Ok (freshVar (), emptySubst))
+
 let private inferFieldAccess (structs: StructEnv) (targetType: InferType) (subst: Substitution) (fieldName: string) =
     let fieldOf (info: StructInfo) = info.Fields |> List.tryFind (fun (n, _) -> n = fieldName) |> Option.map snd
     match applySubst subst targetType with
@@ -408,6 +436,7 @@ let private satisfies (cls: TypeClass) (t: InferType) : bool =
     | SignedNumeric -> isSigned t
     | Integer -> isInteger t
     | Comparable -> isInteger t || isFloatingPoint t || t = tChar || t = tBool
+    | Sized -> t <> tUnit
     | ConvertibleTo target ->
         match fromTypeDefinition target with
         | Some (TCon ("bool" | "string")) | None -> false
@@ -421,6 +450,7 @@ let private classError (cls: TypeClass) (context: string) (t: InferType) : TypeE
         | SignedNumeric -> $"{context} needs a signed numeric type, got {inferTypeName t}"
         | Integer -> $"{context} needs an integer type, got {inferTypeName t}"
         | Comparable -> $"{context} needs a number, char or bool, got {inferTypeName t}"
+        | Sized -> context
         | ConvertibleTo target -> $"cannot convert {inferTypeName t} to {typeName target}"
     { Message = message; Expected = t; Actual = t; Location = None }
 
@@ -657,6 +687,12 @@ and private inferNode (structs: StructEnv) (env: TypeEnv) (node: ExpressionNode)
     | StructConstructExpression construct ->
         inferStructConstruct (infer structs) structs env construct
 
+    | ArrayExpression elements ->
+        inferElements (infer structs) env elements
+        |> Result.bind (fun (elementType, subst) ->
+            requireClass node.Location Sized Intrinsics.arrayOfUnit elementType
+            |> Result.map (fun () -> tArray elementType (TSize (int64 elements.Length)), subst))
+
     | FieldAccessExpression access ->
         match infer structs env access.Target with
         | Result.Error err -> Result.Error err
@@ -835,10 +871,13 @@ let rec toTypeDefinition (inferType: InferType) : Result<TypeDefinitions, string
     | TCon name -> Ok (tryPrimitiveType name |> Option.defaultValue (UserDefined name))
     | TApp (TCon RawPtrType, pointee) -> toPointee pointee |> Result.map rawPtrTo
     | TApp (TCon SliceType, element) -> toElement element |> Result.map sliceOf
+    | TApp (TApp (TCon ArrayConstructor, element), TSize size) ->
+        toTypeDefinition element |> Result.map (fun element -> arrayOf element size)
+    | TApp (TApp (TCon ArrayConstructor, _), _) -> Error Intrinsics.arrayWithoutSize
     | TApp _ -> Error $"generic type {inferTypeName inferType} can't be compiled yet (needs monomorphisation, EPICS 8.8)"
     | TVar _ -> Ok I32  // unconstrained → default to i32 (no generics yet)
     | TFun ([], returnType) -> toTypeDefinition returnType
-    | TFun _ | TGeneric _ -> Error "function type not representable as a value"
+    | TFun _ | TGeneric _ | TSize _ -> Error "function type not representable as a value"
 
 /// ADR-0011.3p §3–4: a pointee is never guessed, and always has a size
 and toPointee (inferType: InferType) : Result<TypeDefinitions, string> =
@@ -852,8 +891,24 @@ and private toElement (inferType: InferType) : Result<TypeDefinitions, string> =
     | TVar _ -> Error "nothing says what this slice holds; annotate it, e.g. `Slice<u8>`"
     | _ -> toTypeDefinition inferType
 
-/// A type argument of a call to `signature`, never guessed (ADR-0011.3p §3)
-and toTypeArgument (signature: GenericSignature) (inferType: InferType) : Result<TypeDefinitions, string> =
-    match signature.Parameters with
-    | Applied (UserDefined SliceType, _) :: _ -> toElement inferType
-    | _ -> toPointee inferType
+and private toArrayElement (inferType: InferType) : Result<TypeDefinitions, string> =
+    match inferType with
+    | TCon "unit" -> Error Intrinsics.arrayOfUnit
+    | _ -> toTypeDefinition inferType
+
+and private toSize (inferType: InferType) : Result<TypeDefinitions, string> =
+    match inferType with
+    | TSize size -> Ok (Size size)
+    | _ -> Error Intrinsics.arrayWithoutSize
+
+/// What a call to `signature` uses for its type parameter `name`; a pointee, slice element or size is never guessed (ADR-0011.3p §3)
+and toTypeArgument (signature: GenericSignature) (name: string) (inferType: InferType) : Result<TypeDefinitions, string> =
+    let convert =
+        signature.ReturnType :: signature.Parameters
+        |> List.tryPick (function
+            | FixedArray (_, TypeParam size) when size = name -> Some toSize
+            | FixedArray (TypeParam element, _) when element = name -> Some toArrayElement
+            | Applied (UserDefined SliceType, [ TypeParam element ]) when element = name -> Some toElement
+            | _ -> None)
+        |> Option.defaultValue toPointee
+    convert inferType

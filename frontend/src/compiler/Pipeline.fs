@@ -4,7 +4,7 @@ open Types
 open Ast
 open Lowered
 
-let private formatLocation (location: SourceLocation) =
+let formatLocation (location: SourceLocation) =
     let (Line line) = location.StartLine
     let (Column col) = location.StartCol
     $"line {line}, column {col}"
@@ -87,6 +87,7 @@ let intrinsics : External list =
         { Path = path; Visibility = Visibility.Public; Type = TypeInference.TGeneric (signatureOf operation) }
     List.map (intrinsic Intrinsics.pointerSignature) Intrinsics.pointerOperations
     @ List.map (intrinsic Intrinsics.sliceSignature) Intrinsics.sliceOperations
+    @ List.map (intrinsic Intrinsics.arraySignature) Intrinsics.arrayOperations
 
 let externalOf (def: TopLevelDef) : External option =
     let external (ModulePath parts) name visibility (parameters: LoweredParam list) returnType =
@@ -258,7 +259,8 @@ let inferTypes (ctx: CompileContext) (structs: TypeInference.StructEnv) (externa
             | Ok known ->
                 let converted =
                     typeArgs
-                    |> List.map (TypeInference.applySubst globalSubst >> TypeInference.toTypeArgument signature)
+                    |> List.map (TypeInference.applySubst globalSubst)
+                    |> List.map2 (TypeInference.toTypeArgument signature) signature.TypeParams
                     |> List.fold (fun acc typeArg ->
                         match acc, typeArg with
                         | Ok args, Ok arg -> Ok (args @ [ arg ])
@@ -559,13 +561,20 @@ let checkPointeeLayouts (defs: TopLevelDef list) : Result<unit, string> =
         defs
         |> List.choose (function TopStruct s -> Some (toStructDecl s).FullName | _ -> None)
         |> Set.ofList
+    let rec structHeld typeDef =
+        match typeDef with
+        | UserDefined name -> Some name
+        | FixedArray (element, _) -> structHeld element
+        | _ -> None
     let rec firstUnknown (node: ExpressionNode) =
         let own =
             match node.Expr with
-            | FunctionCallExpression { FunctionName = name; TypeArgs = UserDefined pointee :: _ } when not (Set.contains pointee structs) ->
+            | FunctionCallExpression { FunctionName = name; TypeArgs = pointee :: _ } ->
                 Intrinsics.tryPointerOperation name
                 |> Option.filter Intrinsics.needsLayout
-                |> Option.map (fun _ -> name, pointee, node.Location)
+                |> Option.bind (fun _ -> structHeld pointee)
+                |> Option.filter (fun held -> not (Set.contains held structs))
+                |> Option.map (fun held -> name, held, node.Location)
             | _ -> None
         own |> Option.orElseWith (fun () -> children node.Expr |> List.tryPick firstUnknown)
     match defs |> List.tryPick (function TopFunction fn -> fn.Body |> List.tryPick firstUnknown | _ -> None) with

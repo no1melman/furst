@@ -1,0 +1,4 @@
+let main args =
+  let boxes = Memory.Cell.none ()
+  ignore (Furst.Unsafe.RawPtr.read boxes)
+  0

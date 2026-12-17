@@ -19,6 +19,8 @@ type TypeDefinitions =
   | UserDefined of string
   | TypeParam of string
   | Applied of head: TypeDefinitions * args: TypeDefinitions list
+  | Size of int64  // an array's size
+  | FixedArray of element: TypeDefinitions * size: TypeDefinitions
 
 let [<Literal>] RawPtrType = "RawPtr"
 
@@ -27,6 +29,8 @@ let rawPtrTo (pointee: TypeDefinitions) = Applied (UserDefined RawPtrType, [ poi
 let [<Literal>] SliceType = "Slice"
 
 let sliceOf (element: TypeDefinitions) = Applied (UserDefined SliceType, [ element ])
+
+let arrayOf (element: TypeDefinitions) (size: int64) = FixedArray (element, Size size)
 
 /// A signature whose type parameters each call fills in
 type GenericSignature =
@@ -56,12 +60,14 @@ let rec typeName (typeDef: TypeDefinitions) : string =
   match primitiveTypeNames |> List.tryFind (fun (_, t) -> t = typeDef) with
   | Some (name, _) -> name
   | None ->
+    let argName arg = match arg with Inferred -> "_" | _ -> typeName arg
     match typeDef with
     | UserDefined name | TypeParam name -> name
     | Applied (head, args) ->
-      let argName arg = match arg with Inferred -> "_" | _ -> typeName arg
       let argStr = args |> List.map argName |> String.concat ", "
       $"{typeName head}<{argStr}>"
+    | Size size -> string size
+    | FixedArray (element, size) -> $"{argName element}[{typeName size}]"
     | _ -> "inferred"
 
 let integerBits (typeDef: TypeDefinitions) : int option =
@@ -106,6 +112,8 @@ type Tokens =
   | Assignment
   | OpenParen
   | ClosedParen
+  | OpenBracket
+  | ClosedBracket
   | Pipe
   | Addition
   | Subtraction

@@ -151,7 +151,7 @@ module.exports = grammar({
 
     // -- Types --
 
-    _type: $ => choice($.type_identifier, $.generic_type, $.type_hole),
+    _type: $ => choice($.type_identifier, $.generic_type, $.array_type, $.type_hole),
 
     type_identifier: $ => /[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)*/,
 
@@ -162,6 +162,13 @@ module.exports = grammar({
     ),
 
     type_arguments: $ => seq(sep1($._type, ','), '>'),
+
+    array_type: $ => seq(
+      field('element', $._type),
+      token.immediate('['),
+      field('size', $.integer),
+      ']',
+    ),
 
     type_hole: _ => '_',
 
@@ -223,6 +230,7 @@ module.exports = grammar({
       $.parenthesized_expression,
       $.field_access,
       $.struct_expression,
+      $.array_expression,
       $.integer,
       $.float,
       $.char,
@@ -256,6 +264,16 @@ module.exports = grammar({
       '=',
       field('value', $._expression),
     ),
+
+    array_expression: $ => seq(
+      '[',
+      optional($._newline),
+      sep1($._expression, $._item_separator),
+      optional($._item_separator),
+      ']',
+    ),
+
+    _item_separator: $ => choice($._newline, seq(';', optional($._newline))),
 
     // -- Literals and names --
 

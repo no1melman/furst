@@ -13,7 +13,7 @@
 | 0004 | Memory ownership | Proposed | 11.1–11.8, 18.1 | 0% |
 | 0005 | Resource management | Proposed | 14.1–14.4 | 0% |
 | 0006 | Allocation strategy | Proposed | 11.1, 18.1 | 0% |
-| 0007 | String/collection types | Proposed | 15.1–15.5 | 0% |
+| 0007 | String/collection types | Proposed | 15.1–15.5 | 20% |
 | 0008 | Module system | Accepted | 5b.1–5b.16 | 94% |
 | 0009 | Monadic AST parsing | Accepted | 5c.1–5c.10 | 100% |
 | 0010 | Generics & traits | Proposed | 8.1–8.11, 10.1–10.10, 17.1–17.4 | 0% |
@@ -247,12 +247,12 @@ Unresolved questions:
 - [x] 12.2 Backend extern emission — LLVM `declare` + direct `call`, C calling convention
 - [x] 12.3 `RawPtr<T>` and `Furst.Unsafe.RawPtr` intrinsics — `null isNull offset read write cast sizeOf`
 - [x] 12.4 `runtime/` C library — `furst_rt.h`, `libfurst_rt.a` built by CMake, installed to `build/`
-- [ ] 12.5 `furst_panic` — message + source location to stderr, exit 101; division-by-zero and bounds checks call it; `panic` builtin
+- [x] 12.5 `furst_panic` — runtime-internal: message + source location to stderr, exit 101; the division-by-zero check calls it. No `panic` builtin (ADR-0011.5p); bounds checks don't panic (ADR-0007.3p)
 - [x] 12.6 Startup — C `main` captures argc/argv, calls Furst entry point; backend links `libfurst_rt.a` into executables
 - [ ] 12.7 `[<Align(Preserve)>]` required on any struct crossing the C boundary: `extern` params/returns and `RawPtr<S>` targets (compile error otherwise)
 - [x] 12.8 `unsafe: true` yaml flag gating `open Furst.Unsafe` and `extern` declarations (built now, not deferred)
 - [x] 12.9 Tests — call `write` to stdout, `getpid`, `malloc`/`free` round trip, panic exit code and message
-- [ ] 12.10 Byte string literals — `b"..."` (ASCII + `\n \r \t \\ \" \0 \xHH`), `Slice<u8>` over static data with hidden trailing NUL, `Unsafe.ptr`, `Slice.length`/bounds-checked access as intrinsics (ADR-0007.1p)
+- [x] 12.10 Byte string literals — `b"..."` (ASCII + `\n \r \t \\ \" \0 \xHH`), `Slice<u8>` over static data with hidden trailing NUL, `Unsafe.ptr`, `Slice.length`/bounds-checked access as intrinsics (ADR-0007.1p)
 
 ## Epic 13: First-Class Functions & Closures
 
@@ -285,11 +285,11 @@ Unresolved questions:
 >
 > Depends on EPICS 8.1 + 8.5 (generic types in annotations).
 
-- [ ] 15.1 `T[N]` fixed-size arrays — stack, value semantics, `[a; b; c]` literal (`;` separator), LLVM array type
-- [ ] 15.2 Indexing and length — bounds-checked access (`furst_panic` on out of range), length as intrinsics
+- [x] 15.1 `T[N]` fixed-size arrays — stack, value semantics, `[a; b; c]` literal (`;` separator), LLVM array type
+- [ ] 15.2 Indexing and length — element access with a fallback, never a panic (ADR-0007.3p), length as intrinsics
 - [ ] 15.3 `Slice<T>` — view over an array or static data, slice-of-slice; rule that slices of stack arrays can't outlive the array (ADR-0007.2p open)
 - [ ] 15.4 Range syntax for slicing and array initialisation for large buffers (ADR-0007.2p open)
-- [ ] 15.5 Tests — literals, bounds-check panic, slices over arrays and `b"..."`
+- [ ] 15.5 Tests — literals, out-of-range element access, slices over arrays and `b"..."`
 
 ## Epic 16: Core Libraries (user-written, not compiler work)
 
