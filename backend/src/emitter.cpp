@@ -533,36 +533,46 @@ static llvm::Value* emit_conversion(llvm::IRBuilder<>& builder, llvm::Module& mo
     return nullptr;
 }
 
+static llvm::Type* sized_element(llvm::IRBuilder<>& builder, const StructRegistry& structs,
+                                 const ast::TypeRef& element_ref, const std::string& context,
+                                 const ast::SourceLocation& loc, std::optional<CompileError>* err) {
+    auto* element = resolve_type(builder.getContext(), structs, element_ref);
+    if (element != nullptr && element->isSized()) {
+        return element;
+    }
+    *err = UnsupportedExpression{
+        .context = context,
+        .detail = "element has no size",
+        .line = loc.start_line,
+        .col = loc.start_col,
+    };
+    return nullptr;
+}
+
+static bool expect_type(std::string context, llvm::Type* expected, llvm::Value* actual,
+                        const ast::SourceLocation& loc, std::optional<CompileError>* err) {
+    if (actual != nullptr && actual->getType() == expected) {
+        return true;
+    }
+    *err = TypeMismatch{
+        .context = std::move(context),
+        .expected = llvm_type_name(expected),
+        .actual = actual == nullptr ? "void" : llvm_type_name(actual->getType()),
+        .line = loc.start_line,
+        .col = loc.start_col,
+    };
+    return false;
+}
+
 static llvm::Value* emit_slice_item_or(llvm::IRBuilder<>& builder, const StructRegistry& structs,
                                        const ast::TypeRef& element_ref, llvm::Value* fallback,
                                        llvm::Value* index, llvm::Value* slice,
                                        const ast::SourceLocation& loc,
                                        std::optional<CompileError>* err) {
-    auto* element = resolve_type(builder.getContext(), structs, element_ref);
-    if (element == nullptr || !element->isSized()) {
-        *err = UnsupportedExpression{
-            .context = "Slice.itemOr",
-            .detail = "element has no size",
-            .line = loc.start_line,
-            .col = loc.start_col,
-        };
+    auto* element = sized_element(builder, structs, element_ref, "Slice.itemOr", loc, err);
+    if (element == nullptr || !expect_type("Slice.itemOr fallback", element, fallback, loc, err) ||
+        !expect_type("Slice.itemOr index", builder.getInt64Ty(), index, loc, err)) {
         return nullptr;
-    }
-    auto mismatch = [&](std::string context, llvm::Type* expected, llvm::Value* actual) {
-        *err = TypeMismatch{
-            .context = std::move(context),
-            .expected = llvm_type_name(expected),
-            .actual = actual == nullptr ? "void" : llvm_type_name(actual->getType()),
-            .line = loc.start_line,
-            .col = loc.start_col,
-        };
-        return nullptr;
-    };
-    if (fallback == nullptr || fallback->getType() != element) {
-        return mismatch("Slice.itemOr fallback", element, fallback);
-    }
-    if (index == nullptr || index->getType() != builder.getInt64Ty()) {
-        return mismatch("Slice.itemOr index", builder.getInt64Ty(), index);
     }
     auto& ctx = builder.getContext();
     auto* fn = builder.GetInsertBlock()->getParent();
@@ -586,6 +596,40 @@ static llvm::Value* emit_slice_item_or(llvm::IRBuilder<>& builder, const StructR
     return item;
 }
 
+static llvm::Value* emit_slice(llvm::IRBuilder<>& builder, const StructRegistry& structs,
+                               llvm::Value* data, llvm::Value* length) {
+    auto* slice_type = resolve_type(builder.getContext(), structs, ast::BuiltinKind::Slice);
+    auto* view = builder.CreateInsertValue(llvm::PoisonValue::get(slice_type), data, 0, "view");
+    return builder.CreateInsertValue(view, length, 1, "slice");
+}
+
+// `last + 1` wraps when `last` is the largest i64; the select drops it then.
+static llvm::Value* emit_slice_clamp(llvm::IRBuilder<>& builder, const StructRegistry& structs,
+                                     const ast::TypeRef& element_ref, llvm::Value* first,
+                                     llvm::Value* last, llvm::Value* slice,
+                                     const ast::SourceLocation& loc,
+                                     std::optional<CompileError>* err) {
+    auto* element = sized_element(builder, structs, element_ref, "Slice.clamp", loc, err);
+    if (element == nullptr ||
+        !expect_type("Slice.clamp first", builder.getInt64Ty(), first, loc, err) ||
+        !expect_type("Slice.clamp last", builder.getInt64Ty(), last, loc, err)) {
+        return nullptr;
+    }
+    auto* zero = builder.getInt64(0);
+    auto* length = builder.CreateExtractValue(slice, 1, "length");
+    auto* start =
+        builder.CreateSelect(builder.CreateICmpSGT(first, zero), first, zero, "clamp.start");
+    auto* after_last = builder.CreateAdd(last, builder.getInt64(1));
+    auto* stop =
+        builder.CreateSelect(builder.CreateICmpSLT(last, length), after_last, length, "clamp.stop");
+    auto* some = builder.CreateICmpSLT(start, stop, "clamp.some");
+    auto* offset = builder.CreateSelect(some, start, zero, "clamp.offset");
+    auto* count = builder.CreateSelect(some, builder.CreateSub(stop, start), zero, "clamp.count");
+    auto* data = builder.CreateExtractValue(slice, 0, "ptr");
+    return emit_slice(builder, structs,
+                      builder.CreateInBoundsGEP(element, data, offset, "clamp.ptr"), count);
+}
+
 static llvm::Value* emit_slice_of_array(llvm::IRBuilder<>& builder, llvm::Module& mod,
                                         NamedValues& names, const DebugCtx& dbg,
                                         const NameMap& name_map, const StructRegistry& structs,
@@ -598,7 +642,9 @@ static llvm::Value* emit_slice_operation(llvm::IRBuilder<>& builder, llvm::Modul
                                          const ast::SliceOperation& operation,
                                          const ast::SourceLocation& loc,
                                          std::optional<CompileError>* err) {
-    auto arity = operation.op == ast::SliceOperator::ItemOr ? 3U : 1U;
+    auto takes_three =
+        operation.op == ast::SliceOperator::ItemOr || operation.op == ast::SliceOperator::Clamp;
+    auto arity = takes_three ? 3U : 1U;
     if (operation.arguments.size() != arity) {
         *err = UnsupportedExpression{
             .context = "slice operation",
@@ -640,6 +686,9 @@ static llvm::Value* emit_slice_operation(llvm::IRBuilder<>& builder, llvm::Modul
     case ast::SliceOperator::ItemOr:
         return emit_slice_item_or(builder, structs, operation.element, args[0], args[1], slice, loc,
                                   err);
+    case ast::SliceOperator::Clamp:
+        return emit_slice_clamp(builder, structs, operation.element, args[0], args[1], slice, loc,
+                                err);
     case ast::SliceOperator::OfArray:
         break;
     }
@@ -1036,11 +1085,8 @@ static llvm::Value* emit_slice_of_array(llvm::IRBuilder<>& builder, llvm::Module
         };
         return nullptr;
     }
-    auto* slice_type = resolve_type(builder.getContext(), structs, ast::BuiltinKind::Slice);
-    auto* view =
-        builder.CreateInsertValue(llvm::PoisonValue::get(slice_type), address->ptr, 0, "view");
-    return builder.CreateInsertValue(view, builder.getInt64(array_type->getNumElements()), 1,
-                                     "slice");
+    return emit_slice(builder, structs, address->ptr,
+                      builder.getInt64(array_type->getNumElements()));
 }
 
 static std::string callee_symbol(const NameMap& name_map, const std::string& name) {

@@ -561,6 +561,8 @@ let first (s: Slice<u8>) = Furst.Unsafe.RawPtr.read (Furst.Unsafe.ptr s)
 
 let third (s: Slice<u8>) = Furst.Slice.itemOr 0uy 2L s
 
+let part (a: i64) (b: i64) (s: Slice<i32>) = Furst.Slice.clamp a b s
+
 let main args = i32 (count b"hello")
 """
 

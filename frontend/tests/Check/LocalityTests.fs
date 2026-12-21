@@ -11,6 +11,8 @@ let private compiles (source: string) =
 [<Theory>]
 [<InlineData("let f () = b\"x\"")>]
 [<InlineData("let f (s: Slice<u8>) = s")>]
+[<InlineData("let f (s: Slice<u8>) = Slice.clamp 1L 2L s")>]
+[<InlineData("let rec f (s: Slice<u8>) : i64 =\n  Slice.length s = 0L then 0L\n  | f (Slice.clamp 1L (Slice.length s) s)")>]
 [<InlineData("let f (s: Slice<u8>) (b: bool) =\n  let t = b then s | b\"x\"\n  t")>]
 [<InlineData("let pick (s: Slice<u8>) = s\n\nlet f () = pick b\"x\"")>]
 [<InlineData("let f (p: RawPtr<Slice<u8>>) = Furst.Unsafe.RawPtr.read p")>]

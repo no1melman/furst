@@ -1,5 +1,5 @@
 /// Functions the compiler provides until the core module declares them (ADR-0016):
-/// `Furst.Slice` (ADR-0007.1p §4, ADR-0007.5p §7), `Furst.Array` (ADR-0007.5p §2), `Furst.Unsafe.RawPtr` (ADR-0011 §3, ADR-0011.3p)
+/// `Furst.Slice` (ADR-0007.1p §4, ADR-0007.5p §6–7), `Furst.Array` (ADR-0007.5p §2), `Furst.Unsafe.RawPtr` (ADR-0011 §3, ADR-0011.3p)
 module Intrinsics
 
 open Types
@@ -53,13 +53,15 @@ type SliceOperation =
   | Pointer
   | ItemOr
   | OfArray
+  | Clamp
 
 /// `ptr` hands out a raw pointer, so it lives in `Furst.Unsafe` (ADR-0007.1p §3)
 let sliceOperations : (string list * SliceOperation) list =
   [ sliceModule @ [ "length" ], Length
     unsafeModule @ [ "ptr" ], Pointer
     sliceModule @ [ "itemOr" ], ItemOr
-    sliceModule @ [ "ofArray" ], OfArray ]
+    sliceModule @ [ "ofArray" ], OfArray
+    sliceModule @ [ "clamp" ], Clamp ]
 
 let trySliceOperation (fullName: string) : SliceOperation option = tryOperation sliceOperations fullName
 
@@ -72,6 +74,7 @@ let sliceSignature (operation: SliceOperation) : GenericSignature =
   | Pointer -> signature [ slice ] (rawPtrTo element)
   | ItemOr -> signature [ element; I64; slice ] element
   | OfArray -> { TypeParams = [ "T"; "N" ]; Parameters = [ FixedArray (element, TypeParam "N") ]; ReturnType = slice }
+  | Clamp -> signature [ I64; I64; slice ] slice
 
 type ArrayOperation =
   | Fill

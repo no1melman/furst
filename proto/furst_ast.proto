@@ -167,6 +167,7 @@ message SliceOperation {
     POINTER = 1;
     ITEM_OR = 2;
     OF_ARRAY = 3;
+    CLAMP = 4;
   }
   Kind op = 1;
   repeated Expression arguments = 2;

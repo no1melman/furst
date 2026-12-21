@@ -1,0 +1,27 @@
+let biggest = 9223372036854775807L
+
+let smallest = 0L - biggest - 1L
+
+let check (expected: i64) (first: i64) (length: i64) (s: Slice<i32>) =
+  let right = Slice.length s = length && i64 (Slice.itemOr 0 0L s) = first
+  right then 0 | i32 expected
+
+let rec total (s: Slice<i32>) (acc: i32) : i32 =
+  Slice.length s = 0L then acc
+  | total (Slice.clamp 1L biggest s) (acc + Slice.itemOr 0 0L s)
+
+let main args =
+  let xs = [10; 20; 30; 40]
+  let s = Slice.ofArray xs
+  let inside = check 1L 20L 2L (Slice.clamp 1L 2L s)
+  let pastEnd = check 2L 30L 2L (Slice.clamp 2L 20L s)
+  let beforeStart = check 4L 10L 2L (Slice.clamp smallest 1L s)
+  let everything = check 8L 10L 4L (Slice.clamp smallest biggest s)
+  let backwards = check 16L 0L 0L (Slice.clamp 3L 1L s)
+  let allPast = check 32L 0L 0L (Slice.clamp 4L biggest s)
+  let allBefore = check 64L 0L 0L (Slice.clamp smallest (0L - 1L) s)
+  let nested = check 128L 30L 1L (Slice.clamp 1L 1L (Slice.clamp 1L 3L s))
+  let failed = inside + pastEnd + beforeStart + everything + backwards + allPast + allBefore + nested
+  failed > 0 then failed
+  | total s 0 = 100 then 0
+  | 255

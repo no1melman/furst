@@ -94,3 +94,11 @@ let ``The fallback says what the slice holds`` () =
 [<InlineData("let f (n: i32) =\n  let g (xs: i32[4]) = Slice.length (Slice.ofArray xs)\n  g (Array.fill n)", "i32", "i64")>]
 let ``Slice.ofArray gives a slice of the array's elements`` (source: string, parameter: string, returns: string) =
     Assert.Equal(([ parameter ], returns), signatureOf "f" source)
+
+[<Theory>]
+[<InlineData("let f (s: Slice<u8>) = Slice.clamp 0L 3L s", "Slice<u8>", "Slice<u8>")>]
+[<InlineData("let f (s: Slice<i64>) = Slice.length (Slice.clamp 1L 2L s)", "Slice<i64>", "i64")>]
+[<InlineData("let f (n: i64) = Slice.clamp n (n + 3L) b\"abc\"", "i64", "Slice<u8>")>]
+[<InlineData("let f (xs: i32[4]) = Slice.itemOr 0 0L (Slice.clamp 1L 2L (Slice.ofArray xs))", "i32[4]", "i32")>]
+let ``Slice.clamp gives a slice of the same elements`` (source: string, parameter: string, returns: string) =
+    Assert.Equal(([ parameter ], returns), signatureOf "f" source)
