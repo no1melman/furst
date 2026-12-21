@@ -56,3 +56,11 @@ let ``A misused Slice.itemOr is a type error`` (source: string, message: string)
 [<InlineData("let s = Slice.ofArray [1; 2]", "top-level value 's' must be a constant")>]
 let ``A misused Slice.ofArray is an error`` (source: string, message: string) =
     Assert.Contains(message, errorIn source)
+
+[<Theory>]
+[<InlineData("let f (s: Slice<u8>) = Slice.clamp 0 3L s", "expected i64, got i32")>]
+[<InlineData("let f (s: Slice<u8>) = Slice.clamp 0L 3 s", "expected i64, got i32")>]
+[<InlineData("let f (xs: i32[2]) = Slice.length (Slice.clamp 0L 1L xs)", "i32[2]")>]
+[<InlineData("let f (s: Slice<u8>) : Slice<i32> = Slice.clamp 0L 1L s", "annotated as Slice<i32> but has type Slice<u8>")>]
+let ``A misused Slice.clamp is a type error`` (source: string, message: string) =
+    Assert.Contains(message, errorIn source)

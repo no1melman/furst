@@ -706,3 +706,15 @@ TEST(Emitter, CallsThatCanReachTheFrameAreNotTailCalls) {
     EXPECT_FALSE(contains(shared, "tail call")) << shared;
     EXPECT_TRUE(contains(function_body(ir, "untouched"), "tail call i64 @count(")) << ir;
 }
+
+TEST(Emitter, SliceClampCutsToWhatExists) {
+    auto ir = compile_ir("tests/fixtures/slice_operations.fso");
+    auto body = function_body(ir, "part");
+    EXPECT_TRUE(contains(body, "icmp sgt i64 %a, 0")) << body;
+    EXPECT_TRUE(contains(body, "icmp slt i64 %b, %length")) << body;
+    EXPECT_TRUE(contains(body, "%clamp.some = icmp slt i64 %clamp.start, %clamp.stop")) << body;
+    EXPECT_TRUE(contains(body, "%clamp.offset = select i1 %clamp.some, i64 %clamp.start, i64 0"))
+        << body;
+    EXPECT_TRUE(contains(body, "getelementptr inbounds i32, ptr %ptr, i64 %clamp.offset")) << body;
+    EXPECT_FALSE(contains(body, "furst_panic")) << body;
+}

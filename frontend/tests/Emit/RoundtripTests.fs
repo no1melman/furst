@@ -363,3 +363,12 @@ let ``Roundtrip writes Slice.ofArray with the array's type`` () =
     Assert.Equal(Furst.BuiltinType.Types.Kind.U8, slice.SliceOperation.Element.Builtin.Kind)
     Assert.Equal(16L, slice.SliceOperation.Arguments.[0].ResolvedType.Array.Size)
     Assert.Equal(Furst.BuiltinType.Types.Kind.Slice, slice.ResolvedType.Builtin.Kind)
+
+[<Fact>]
+let ``Roundtrip writes Slice.clamp with both bounds and the slice`` () =
+    let clamp = compiledBody "middle" "let middle (s: Slice<u8>) = Slice.clamp 1L 2L s"
+    Assert.Equal(Furst.SliceOperation.Types.Kind.Clamp, clamp.SliceOperation.Op)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.U8, clamp.SliceOperation.Element.Builtin.Kind)
+    Assert.Equal(3, clamp.SliceOperation.Arguments.Count)
+    Assert.Equal(2L, clamp.SliceOperation.Arguments.[1].Literal.Int64Literal)
+    Assert.Equal(Furst.BuiltinType.Types.Kind.Slice, clamp.ResolvedType.Builtin.Kind)

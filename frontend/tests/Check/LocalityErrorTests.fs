@@ -43,6 +43,7 @@ let ``A field that may view a local array can't be returned`` (source: string) =
 
 [<Theory>]
 [<InlineData("let pick (s: Slice<u8>) = s\n\nlet f () =\n  let buf = [1uy]\n  pick (Slice.ofArray buf)")>]
+[<InlineData("let f () =\n  let buf = [1uy]\n  Slice.clamp 0L 0L (Slice.ofArray buf)")>]
 [<InlineData("let f () =\n  let buf = [1uy]\n  Slice.itemOr b\"\" 0L (Slice.ofArray [Slice.ofArray buf])")>]
 [<InlineData("let f () =\n  let buf = [1uy]\n  let s = Slice.ofArray buf\n  let inner () = s\n  inner ()")>]
 [<InlineData("let f () : Slice<u8>[4] =\n  let buf = [1uy]\n  Array.fill (Slice.ofArray buf)")>]
