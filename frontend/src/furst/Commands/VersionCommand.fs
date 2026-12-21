@@ -1,7 +1,5 @@
 module Commands.Version
 
-open Spectre.Console
-
 let private getVersion () =
     let assembly = System.Reflection.Assembly.GetEntryAssembly()
     let attrs = assembly.GetCustomAttributes(typeof<System.Reflection.AssemblyInformationalVersionAttribute>, false)
@@ -10,5 +8,5 @@ let private getVersion () =
     | None -> "unknown"
 
 let run () =
-    AnsiConsole.MarkupLine $"[bold]furst[/] {Markup.Escape (getVersion ())}"
+    printfn $"furst {getVersion ()}"
     0

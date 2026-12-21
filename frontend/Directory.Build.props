@@ -4,5 +4,6 @@
     <FurstVersion>$([System.IO.File]::ReadAllText($(FurstVersionFile)).Trim())</FurstVersion>
     <Version>$(FurstVersion)</Version>
     <InformationalVersion>$(FurstVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 </Project>
