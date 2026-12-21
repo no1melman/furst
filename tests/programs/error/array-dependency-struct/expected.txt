@@ -1,0 +1,2 @@
+exit 1
+`Furst.Unsafe.RawPtr.read` at line 3, column 10 needs the fields of 'Memory.Cell.Box', which belongs to a dependency

@@ -44,6 +44,8 @@ let andWordTokenParser : Parser<_> = withPosition (keyword "and" >>% AndKeyword)
 let structWordTokenParser : Parser<_> = withPosition (keyword "struct" <?> "Expecting struct" >>% Struct)
 let openBracesTokenParser : Parser<_> = withPosition (pstring "{" >>% OpenBrace)
 let closedBracesTokenParser : Parser<_> = withPosition (pstring "}" >>% ClosedBrace)
+let openBracketTokenParser : Parser<_> = withPosition (pstring "[" >>% OpenBracket)
+let closedBracketTokenParser : Parser<_> = withPosition (pstring "]" >>% ClosedBracket)
 let gotoSymbolTokenParser : Parser<_>  = withPosition (pstring "->" >>% Goto)
 let assignmentSymbolTokenParser : Parser<_>  = withPosition (pchar '=' >>% Assignment)
 let enclosementOpenOperatorTokenParser : Parser<_>  = withPosition (pstring "(" >>% OpenParen)
@@ -93,11 +95,24 @@ let private typeArguments : Parser<Result<TypeDefinitions list, string>> =
         (pchar '>' >>% collected) <|> preturn (Result.bind (fun _ -> Result.Error "expected `,` or `>` in the type argument list") collected)
     pchar '<' >>. inlineSpaces >>. (empty <|> (sepBy1 argument (pchar ',') >>= closed))
 
+let private arraySize : Parser<Result<int64, string>> =
+    let size (text: string) =
+        match Seq.forall System.Char.IsAsciiDigit text, System.Int64.TryParse text with
+        | true, (true, size) when size > 0L -> Result.Ok size
+        | _ -> Result.Error $"`[{text}]` isn't an array size; write a whole number above zero, e.g. `i32[4]`"
+    let closed = attempt (pchar '[' >>. manySatisfy (fun c -> c <> ']' && c <> '\n') .>> pchar ']') |>> size
+    let unclosed = pchar '[' >>. skipManySatisfy isDigit >>% Result.Error "expected `]` after the array size"
+    closed <|> unclosed
+
 typeExpressionRef.Value <-
-    sepBy1 wordParser (pchar '.') .>>. opt typeArguments |>> fun (parts, args) ->
-        match args with
-        | None -> Result.Ok (namedType parts)
-        | Some args -> args |> Result.map (fun args -> Applied (namedType parts, args))
+    let sized (element: Result<TypeDefinitions, string>) (size: Result<int64, string>) =
+        element |> Result.bind (fun element -> size |> Result.map (arrayOf element))
+    sepBy1 wordParser (pchar '.') .>>. opt typeArguments .>>. many arraySize |>> fun ((parts, args), sizes) ->
+        let named =
+            match args with
+            | None -> Result.Ok (namedType parts)
+            | Some args -> args |> Result.map (fun args -> Applied (namedType parts, args))
+        List.fold sized named sizes
 
 let typeChoicesTokenParser : Parser<_> =
     withPosition (typeExpression |>> function Result.Ok t -> TypeDefinition t | Result.Error message -> MalformedType message)

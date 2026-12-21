@@ -31,11 +31,16 @@ let private lowerWithPath (modPath: string list) (source: string) =
 
 let private lower (source: string) = lowerWithPath [] source
 
-let private writeFixture (name: string) (source: string) =
+let private writeDefs (name: string) (defs: TopLevelDef list) =
     Directory.CreateDirectory(fixtureDir) |> ignore
-    let outputPath = Path.Combine(fixtureDir, name + ".fso")
-    let defs = lower source
-    FsoWriter.writeFso outputPath (name + ".fu") Map.empty defs
+    FsoWriter.writeFso (Path.Combine(fixtureDir, name + ".fso")) (name + ".fu") Map.empty defs
+
+let private writeFixture (name: string) (source: string) = lower source |> writeDefs name
+
+/// The built-ins are known by their full names only
+let private writeBuiltinFixture (name: string) (source: string) =
+    let ctx: Types.CompileContext = { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath [] }
+    lowerKnowing { Pipeline.noneKnown with Functions = Pipeline.intrinsics } ctx source |> writeDefs name
 
 [<Fact>]
 let ``Generate fixture: simple_add`` () =
@@ -530,15 +535,75 @@ let kept () =
 """
 
 [<Fact>]
+let ``Generate fixture: arrays`` () =
+    writeFixture "arrays" """
+struct Row {
+  cells: i32[2]
+}
+
+let build n = [n; n + 1; 3]
+
+let pass (xs: i32[3]) = xs
+
+let rows () = [[1uy; 2uy]; [3uy; 4uy]; [5uy; 6uy]]
+
+let kept () =
+  let row = Row { cells = [7; 8] }
+  row.cells
+"""
+
+[<Fact>]
 let ``Generate fixture: slice_operations`` () =
-    Directory.CreateDirectory(fixtureDir) |> ignore
-    let ctx: Types.CompileContext = { ProjectType = Types.Executable; EntryPoint = Some Pipeline.EntryPointName; ModulePath = Types.ModulePath [] }
-    let known = { Pipeline.noneKnown with Functions = Pipeline.intrinsics }
-    let defs = lowerKnowing known ctx """
+    writeBuiltinFixture "slice_operations" """
 let count (s: Slice<u8>) = Furst.Slice.length s
 
 let first (s: Slice<u8>) = Furst.Unsafe.RawPtr.read (Furst.Unsafe.ptr s)
 
+let third (s: Slice<u8>) = Furst.Slice.itemOr 0uy 2L s
+
 let main args = i32 (count b"hello")
 """
-    FsoWriter.writeFso (Path.Combine(fixtureDir, "slice_operations.fso")) "slice_operations.fu" Map.empty defs
+
+[<Fact>]
+let ``Generate fixture: array_fill`` () =
+    writeBuiltinFixture "array_fill" """
+let filled (n: u8) : u8[4096] = Furst.Array.fill n
+
+let grid () : i32[2][3] = Furst.Array.fill (Furst.Array.fill 7)
+
+let seven () = 7
+
+let sevens () : i32[4] = Furst.Array.fill (seven ())
+"""
+
+[<Fact>]
+let ``Generate fixture: slice_of_array`` () =
+    writeBuiltinFixture "slice_of_array" """
+struct Row {
+  id: i32
+  cells: i32[2]
+}
+
+let count (s: Slice<i32>) = Furst.Slice.length s
+
+let named (n: i32) =
+  let xs = [n; 2]
+  Furst.Slice.itemOr 0 1L (Furst.Slice.ofArray xs)
+
+let parameter (xs: i32[3]) =
+  let a = Furst.Slice.ofArray xs
+  let b = Furst.Slice.ofArray xs
+  Furst.Slice.itemOr 0 0L a + Furst.Slice.itemOr 0 1L b
+
+let field (n: i32) =
+  let row = Row { id = n; cells = [n; 2] }
+  Furst.Slice.itemOr 0 1L (Furst.Slice.ofArray row.cells)
+
+let shared () = count (Furst.Slice.ofArray [1; 2])
+
+let untouched (s: Slice<i32>) = count s
+
+let rec rounds (xs: i32[2]) (n: i32) : i32 =
+  n = 0 then Furst.Slice.itemOr 0 0L (Furst.Slice.ofArray xs)
+  | rounds [n; n] (n - 1)
+"""

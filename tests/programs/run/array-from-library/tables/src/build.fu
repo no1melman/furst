@@ -1,0 +1,3 @@
+let powers (n: i32) = [n; n * n; n * n * n]
+
+let swap (xs: u8[3]) (pair: i32[2]) : i32[2] = pair

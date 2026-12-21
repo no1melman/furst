@@ -62,6 +62,10 @@ let rec printExpr (indent: int) (node: ExpressionNode) =
         for (name, value) in construct.Fields do
             printfn "%s  Field \"%s\"" pad name
             printExpr (indent + 4) value
+    | ArrayExpression elements ->
+        printfn $"{pad}Array"
+        for element in elements do
+            printExpr (indent + 2) element
     | FieldAccessExpression access ->
         printfn "%sFieldAccess \"%s\"" pad access.FieldName
         printExpr (indent + 2) access.Target

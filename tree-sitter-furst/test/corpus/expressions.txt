@@ -341,3 +341,64 @@ let f x =
               (identifier)))))
       (expression_statement
         (integer)))))
+
+================================================================================
+Arrays
+================================================================================
+
+let x = f [1; a + 1; g b] [[2]; [3];]
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (application
+      (identifier)
+      (array_expression
+        (integer)
+        (binary_expression
+          (identifier)
+          (integer))
+        (application
+          (identifier)
+          (identifier)))
+      (array_expression
+        (array_expression
+          (integer))
+        (array_expression
+          (integer))))))
+
+================================================================================
+Arrays over several lines
+================================================================================
+
+let f x =
+  let table = [
+    1
+    2; 3;
+
+    x > 0 then 4 | 5
+  ]
+  table
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_definition
+    (identifier)
+    (parameters
+      (parameter))
+    (block
+      (let_definition
+        (identifier)
+        (array_expression
+          (integer)
+          (integer)
+          (integer)
+          (then_expression
+            (binary_expression
+              (identifier)
+              (integer))
+            (integer)
+            (integer))))
+      (expression_statement
+        (identifier)))))

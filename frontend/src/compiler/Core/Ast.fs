@@ -139,6 +139,7 @@ type BodyExpression = BodyExpression of ExpressionNode list
     | LiteralExpression of LiteralValue
     | StructExpression of StructDefinition
     | StructConstructExpression of StructConstruct
+    | ArrayExpression of ExpressionNode list
     | FieldAccessExpression of FieldAccess
     | NegateExpression of ExpressionNode
     | UnaryExpression of UnaryOperator * ExpressionNode
@@ -176,6 +177,7 @@ let mapChildren (f: ExpressionNode -> ExpressionNode) (expr: Expression) : Expre
   | OperatorExpression operation -> OperatorExpression { operation with Left = f operation.Left; Right = f operation.Right }
   | StructConstructExpression construct ->
     StructConstructExpression { construct with Fields = construct.Fields |> List.map (fun (name, value) -> name, f value) }
+  | ArrayExpression elements -> ArrayExpression (List.map f elements)
   | FieldAccessExpression access -> FieldAccessExpression { access with Target = f access.Target }
   | NegateExpression inner -> NegateExpression (f inner)
   | UnaryExpression (operator, inner) -> UnaryExpression (operator, f inner)
@@ -194,6 +196,7 @@ let children (expr: Expression) : ExpressionNode list =
   | FunctionCallExpression call -> call.Arguments
   | OperatorExpression operation -> [ operation.Left; operation.Right ]
   | StructConstructExpression construct -> construct.Fields |> List.map snd
+  | ArrayExpression elements -> elements
   | FieldAccessExpression access -> [ access.Target ]
   | NegateExpression inner | UnaryExpression (_, inner) | ConversionExpression (_, inner) -> [ inner ]
   | IfExpression ifExpr -> ifExpr.Condition :: ifExpr.Then @ ifExpr.Else

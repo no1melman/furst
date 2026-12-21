@@ -1,0 +1,21 @@
+open Furst.Unsafe
+
+struct Pair { left: i32[2] right: u8[3] }
+
+extern malloc (size: u64) : RawPtr<u8>
+
+let pass (xs: i32[3]) : i32[3] = xs
+
+let build n = pass [n; n + 1; n * 2]
+
+let main args =
+  let p : RawPtr<i32[3]> = RawPtr.cast (malloc 24UL)
+  RawPtr.write p (build 4)
+  RawPtr.write (RawPtr.offset p 1L) [100; 10; 1]
+  let items : RawPtr<i32> = RawPtr.cast p
+  let pair : RawPtr<Pair> = RawPtr.null ()
+  let nested : RawPtr<i32[2][3]> = RawPtr.null ()
+  let sizes = i32 (RawPtr.sizeOf p) + i32 (RawPtr.sizeOf pair) + i32 (RawPtr.sizeOf nested)
+  let sum = RawPtr.read items + RawPtr.read (RawPtr.offset items 2L) + RawPtr.read (RawPtr.offset items 3L)
+  ignore [[1; 2]; [3; 4]]
+  sizes + sum

@@ -1,0 +1,5 @@
+let header () =
+  let buf = [1uy; 2uy; 3uy]
+  Slice.ofArray buf
+
+let main args = i32 (Slice.length (header ()))

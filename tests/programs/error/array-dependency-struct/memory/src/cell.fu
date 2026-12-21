@@ -1,0 +1,7 @@
+open Furst.Unsafe
+
+struct Box {
+  value: i32
+}
+
+let none () : RawPtr<Box[2]> = RawPtr.null ()

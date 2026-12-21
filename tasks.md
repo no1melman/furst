@@ -47,6 +47,8 @@ Items 1–6 done 2026-11-29.
 - [x] 6. (f737e82) Unskipped 3; the private top-level value test waits for step 3
 
 ## Assess later
+- [ ] `s[i]` and `s[a..b]` returning a `Result` (parked, user 2026-12-16; ADR-0007.5p "Open"). Until then, named functions: `somethingOr` with a fallback, or ones that cannot fail like `Slice.clamp`
+- [ ] Division by zero and out of memory under errors-first (ADR-0011.5p "Open", user 2026-12-11): an error value or a fault, as today (ADR-0012 §4). Ideas for division: a fallback form like `Slice.itemOr`, a non-zero divisor type, or `Result` once Epic 9 exists
 - [ ] Triple-quoted literals `"""..."""` for text over several lines (user, 2026-12-11; `docs/discussions/step7-byte-strings.md` item 1). The lexer works a row at a time and `stripComments` blanks every line starting with `//` before lexing, so both must learn to skip the inside of such a literal
 - [ ] Null from C (user, 2026-12-10): Furst has no nulls, but an `extern` can return a null `RawPtr`, and today only convention (the wrapper calls `RawPtr.isNull`) stops it reaching ordinary code. Idea: an annotation on the wrapper function that makes the compiler analyse its whole body and prove no unchecked pointer gets out. Alternative: a nullable pointer type for `extern` returns that must be checked before use (needs `Option`/`match`, Epic 9). Needs its own ADR
 - [ ] `RawPtr.read`/`write` at an unaligned address are undefined behaviour, as in C: leave it, or add unaligned versions (`docs/discussions/step6-rawptr.md`, item 5). Matters for parsing binary data
@@ -60,6 +62,7 @@ Items 1–6 done 2026-11-29.
 - [ ] `|` row indented deeper than the row above (aligned style) becomes its body and errors; only same-indent `|` rows work
 - [ ] Top-level constants as literals at use sites (F# `[<Literal>]`-style): fold the value into each reference, library constants carry their value in the `.fsi` manifest; removes the O0 call and the cross-library call. With the simplifier (ADR-0013.1p §1.4)
 - [ ] Aggregate constants (structs, later arrays/`b"..."`) as one `unnamed_addr` read-only global each, referenced by address so identical copies merge; with step 6 (byte strings need rodata globals anyway)
+- [ ] Performance: large arrays by value. Arrays are whole LLVM values, so each copy, call and return is expanded per element (4096 × `i32` passed and returned: 3.3s of codegen, 385 KB of code). Keep them in memory instead: `memcpy` for copies, pass and return by pointer. No language change. Revisit when `Array.fill` makes big arrays common
 - [ ] Documentation: something new rather than doc comments; prefer self-documenting code. `///` reserved meanwhile (ADR-0015)
 - [ ] Rename AST `IfExpression` (and `.fso` proto, backend `if.then`/`if.else` blocks) to `then` wording: internal only, optional
 
@@ -98,7 +101,26 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
   - [x] (1110475) Dependency calls were typed `i32` in the `.fso`: wrong answers with no error
   - [x] (f9f9305) `furst_rt_open/read/write/close` wrappers, ADR-0011.4p
   - [x] EPICS 12.4, 12.6, 12.9 ticked, VERSION 0.95.0. 12.5 stays open: the `panic` builtin (needs `b"..."`) and bounds checks come with step 7
-- [ ] 7. **Next:** `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3; extend the grammar
+- [x] Roadmap part 2 squash-merged as PR #6 (`ffff302`, 2026-12-11): comments through step 6 plus byte strings
+- [ ] 7. **Next:** `b"..."`, `T[N]` arrays, indexing, `Slice<T>` — EPICS 12.10, 15.1–15.3; extend the grammar. Design log: `docs/discussions/step7-byte-strings.md`
+  - [x] (3478144) `b"..."` lexes: one line, ASCII or `\n \r \t \\ \" \0 \xHH`; non-ASCII is an error that spells out its UTF-8 bytes
+  - [x] (fb888b7) `Slice<T>` built-in type like `RawPtr<T>`, no `unsafe` needed; a byte string is `Slice<u8>`
+  - [x] (4a52268) `.fso` + backend: read-only `unnamed_addr` global with hidden NUL, slice is `{ ptr, i64 }`; `Slice<T>` in `.fsi` manifests; tree-sitter `byte_string`
+  - [x] (718b518) `Slice.length : Slice<T> -> i64`; `Furst` opened in every file (ADR-0016)
+  - [x] (b8ee7a2) `Unsafe.ptr : Slice<T> -> RawPtr<T>` behind `unsafe: true`; `tests/programs/run/hello-bytes` prints through `furst_rt_write`
+  - [x] (5f16699) `Slice.itemOr fallback i s`: element `i`, or `fallback` when out of range; never panics (ADR-0007.3p). `Slice.item i s : Option<T>` can follow with Epic 9; `s[i]` decided with array literals (15.1)
+  - [x] (351fdec) No `panic` builtin: Furst code can't raise panics; the runtime catches at the boundary and returns errors (ADR-0011.5p). EPICS 12.5 ticked, VERSION 0.97.0
+  - [ ] Arrays `T[N]`, `[a; b; c]` (15.1, 15.2), slices of arrays (15.3); ADR-0007.2p "Open", one at a time:
+    - [x] 1. Slice outliving its stack array: inferred locality, no annotations; a local slice can't be returned or passed to a self tail call; `copy s` gives a heap copy, with Epic 11 (ADR-0007.4p, user 2026-12-16)
+    - [x] 2. Filling large buffers: `let buf : u8[4096] = Array.fill 0uy`, size from the annotation; elements separated by `;` or a newline (ADR-0007.5p, user 2026-12-16)
+    - [x] 2b. Comprehensions `[for i in 0..9 -> i * i]` over constant ranges and arrays, built after `Array.fill` (ADR-0007.5p, user 2026-12-16)
+    - [x] 3. `a..b` includes both ends; `Slice.clamp first last s` for sub-slices, `Slice.ofArray` for array to slice; no `s[i]` or `s[a..b]` for now (ADR-0007.5p, user 2026-12-16)
+    - [ ] 4. Build 15.1–15.3 per ADR-0007.4p and ADR-0007.5p
+      - [x] `T[N]` types and `[a; b; c]` literals, lexer to backend, tree-sitter
+      - [ ] **Next:** `Array.fill x`, size from the annotation
+      - [ ] `Slice.ofArray` with the locality check, `Slice.clamp`
+      - [ ] Comprehensions `[for i in 0..9 -> i * i]`
+  - [x] (46511bf) EPICS 12.10 ticked, VERSION 0.96.0
 - [ ] 8. LSP, diagnostics only (roadmap step 8): `frontend/src/lsp` on `Furst.Compiler` + `Ionide.LanguageServerProtocol` (regen `nix/deps.json`), stdio, `vim.lsp.start` in `furst-nvim`. First fix Known Issues: `furst check` without inference, caret off by one, `furst build q.fu` crash. Hover/go-to-definition later (position-indexed symbol table, ADR-0001)
 - [ ] 9. Plain sum types (no type parameters) + `match`: EPICS 9.1–9.3, 9.5–9.8, before the File library, which reports errors as sum types (user, 2026-12-10). Named case fields (`WriteBlocked of Remaining: i64`) are wanted but in no ADR: design first
 - Then: features pulled by the libraries (roadmap "Milestone 2 onward"); library types (`String`, `List`, `Map`, `HashSet`, JSON, HTTP) each get their own ADR when designed
@@ -111,7 +133,8 @@ See `docs/roadmap-mvp.md`. Compiler work stops at primitives; Console/File are h
 - [x] (6e4fbdb) Backend accepted short, unknown and duplicate function names
 - [x] (7432438) A nested `()` function also ran where it was defined
 - [x] (5a20342) No comment syntax (ADR-0015)
-- [ ] No string literals in the lexer (`StringLiteral` exists in the AST); `b"..."` is step 7. The grammar has none either
+- [ ] No `"..."` string literals (`StringLiteral` exists in the AST, unused; `"..."` will be the UTF-8 `String`). `b"..."` done in 3478144
+- [ ] `furst build ./bs.fu` names the module `.` : functions come out as `@.__Bs__greeting`. Found 2026-12-11
 - [ ] Grammar and compiler can drift: `tree-sitter-furst/grammar.js` mirrors the lexer by hand. Every syntax change must update it (`./dev.sh ts-test`)
 - [ ] `nix/deps.json` (NuGet lockfile for `packages.furst`) must be regenerated when a `PackageReference` changes: `nix build .#furst.fetch-deps && ./result nix/deps.json`
 - [x] (ea046ee) `let my_value = 1` silently parses as function `my` with an empty body; should be a compile error (ADR-0014.1p)

@@ -1,0 +1,11 @@
+open Furst.Unsafe
+
+extern malloc (size: u64) : RawPtr<u8>
+
+let main args =
+  let p : RawPtr<i32[3]> = RawPtr.cast (malloc 48UL)
+  RawPtr.write p (Tables.Build.powers 3)
+  let pair : RawPtr<i32[2]> = RawPtr.cast (RawPtr.offset p 1L)
+  RawPtr.write pair (Tables.Build.swap [1uy; 2uy; 3uy] [20; 30])
+  let items : RawPtr<i32> = RawPtr.cast p
+  RawPtr.read (RawPtr.offset items 2L) + RawPtr.read (RawPtr.offset items 4L)

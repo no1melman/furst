@@ -45,6 +45,10 @@ Amendments and supersessions are listed in the index below next to the ADR they 
 | [ADR-0007](ADR-0007-string-collection-types.md) | String and Collection Types | Proposed | 2026-03-24 |
 | [ADR-0007.1p](ADR-0007.1p-byte-string-literals.md) | ↳ Byte String Literals | Proposed | 2026-11-28 |
 | [ADR-0007.2p](ADR-0007.2p-collection-primitives-only.md) | ↳ Collection Primitives Only | Proposed | 2026-11-28 |
+| [ADR-0007.3p](ADR-0007.3p-element-access-falls-back.md) | ↳ Element Access Falls Back, Never Panics (also amends ADR-0011 §4) | Proposed | 2026-12-11 |
+| [ADR-0007.4p](ADR-0007.4p-slices-of-stack-arrays-are-local.md) | ↳ Slices of Stack Arrays Are Local, `copy` on Slices (also amends ADR-0004 "Ownership rules") | Proposed | 2026-12-16 |
+| [ADR-0007.5p](ADR-0007.5p-array-building-and-ranges.md) | ↳ Building Arrays, Ranges and Sub-Slices | Proposed | 2026-12-16 |
+| [ADR-0007.6p](ADR-0007.6p-no-tail-marks-when-sharing-the-frame.md) | ↳ No Tail Marks When Sharing the Frame | Proposed | 2026-12-17 |
 | [ADR-0008](ADR-0008-module-system.md) | Module System (lib + mod) | Accepted | 2026-03-27 |
 | [ADR-0009](ADR-0009-monadic-ast-parsing.md) | Monadic AST Parsing | Accepted | 2026-03-28 |
 | [ADR-0010](ADR-0010-generics-and-traits.md) | Generics and Traits | Proposed | 2026-11-27 |
@@ -56,6 +60,7 @@ Amendments and supersessions are listed in the index below next to the ADR they 
 | [ADR-0011.2p](ADR-0011.2p-extern-stays-in-its-project.md) | ↳ `extern` Stays in Its Project (also amends ADR-0008 "Visibility") | Proposed | 2026-12-10 |
 | [ADR-0011.3p](ADR-0011.3p-rawptr-typing.md) | ↳ `RawPtr<T>` Typing Rules | Proposed | 2026-12-10 |
 | [ADR-0011.4p](ADR-0011.4p-io-wrappers.md) | ↳ I/O Wrappers, One Runtime per Target | Proposed | 2026-12-10 |
+| [ADR-0011.5p](ADR-0011.5p-errors-at-the-boundary.md) | ↳ Errors at the Boundary, No User Panics | Proposed | 2026-12-11 |
 | [ADR-0012](ADR-0012-core-expressions.md) | Core Expressions and Control Flow | Proposed | 2026-11-27 |
 | [ADR-0012.1p](ADR-0012.1p-literal-inference-and-minus-spacing.md) | ↳ Literal Inference and Minus Spacing (also amends ADR-0010 §9) | Proposed | 2026-11-28 |
 | [ADR-0012.2p](ADR-0012.2p-top-level-values-are-constants.md) | ↳ Top-Level Values Are Constants | Proposed | 2026-12-09 |

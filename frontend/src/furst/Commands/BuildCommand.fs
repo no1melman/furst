@@ -70,11 +70,12 @@ let run (files: string list) (projectName: string) (targetTriple: string option)
                 | Result.Error error -> AnsiConsole.MarkupLine $"[red]{Markup.Escape error}[/]"; 1
                 | Ok _ ->
                     let manifestPath = Path.Combine(binDir, $"lib{projectName}.fsi")
-                    let typeToString (t: Types.TypeDefinitions) =
+                    let rec typeToString (t: Types.TypeDefinitions) =
                         match t with
                         | Types.Inferred | Types.UserDefined _ -> "i32"
                         | Types.Applied (Types.UserDefined (Types.RawPtrType | Types.SliceType), _) -> Types.typeName t
-                        | Types.TypeParam _ | Types.Applied _ ->
+                        | Types.FixedArray (element, size) -> $"{typeToString element}[{Types.typeName size}]"
+                        | Types.TypeParam _ | Types.Size _ | Types.Applied _ ->
                             invalidOp $"internal compiler error: generic type '{Types.typeName t}' in a library manifest (EPICS 8.10)"
                         | primitive -> Types.typeName primitive
                     let exportedFns =

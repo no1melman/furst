@@ -1,0 +1,26 @@
+open Furst.Unsafe
+
+struct Buffer {
+  bytes: u8[16]
+  used: i64
+}
+
+extern malloc (size: u64) : RawPtr<u8>
+
+let buffer () = Buffer { bytes = Array.fill 7uy; used = 0L }
+
+let twice (n: i32) : i32[5] = Array.fill (n * 2)
+
+let pick (b: bool) : i32[2] = b then Array.fill 1 | [2; 3]
+
+let main args =
+  let p : RawPtr<i32> = RawPtr.cast (malloc 256UL)
+  RawPtr.write (RawPtr.cast p) (twice 4)
+  let grid : i32[2][3] = Array.fill (Array.fill 3)
+  RawPtr.write (RawPtr.cast (RawPtr.offset p 5L)) grid
+  RawPtr.write (RawPtr.cast (RawPtr.offset p 11L)) (pick true)
+  let bytes : RawPtr<u8> = RawPtr.cast (RawPtr.offset p 13L)
+  let filled = buffer ()
+  RawPtr.write (RawPtr.cast bytes) filled.bytes
+  let at i = RawPtr.read (RawPtr.offset p i)
+  at 0L + at 4L + at 5L + at 10L + at 11L + at 12L + i32 (RawPtr.read (RawPtr.offset bytes 15L))

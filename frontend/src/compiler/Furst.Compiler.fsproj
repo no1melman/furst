@@ -23,6 +23,7 @@
     <Compile Include="Emit/FsoWriter.fs" />
     <Compile Include="ProjectConfig.fs" />
     <Compile Include="Pipeline.fs" />
+    <Compile Include="Check/Locality.fs" />
     <Compile Include="Compiler.fs" />
   </ItemGroup>
 

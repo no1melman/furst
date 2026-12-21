@@ -1,0 +1,47 @@
+open Furst.Unsafe
+
+struct Reader {
+  data: Slice<u8>
+  at: i64
+}
+
+struct Row {
+  id: i32
+  cells: i32[3]
+}
+
+private extern "furst_rt_write" rtWrite (fd: i32) (buffer: RawPtr<u8>) (count: u64) : i64
+
+let rec sum (s: Slice<i32>) (i: i64) (acc: i32) =
+  i = Slice.length s then acc
+  | sum s (i + 1L) (acc + Slice.itemOr 0 i s)
+
+let total (n: i32) =
+  let xs = [n; n * 2; n * 3]
+  sum (Slice.ofArray xs) 0L 0
+
+let peek (r: Reader) = Slice.itemOr 0uy r.at r.data
+
+let written () =
+  let buf : u8[8] = Array.fill 0uy
+  RawPtr.write (RawPtr.offset (Unsafe.ptr (Slice.ofArray buf)) 2L) 5uy
+  peek (Reader { data = Slice.ofArray buf; at = 2L })
+
+let writtenParameter (buf: u8[4]) =
+  RawPtr.write (Unsafe.ptr (Slice.ofArray buf)) 7uy
+  Slice.itemOr 0uy 0L (Slice.ofArray buf)
+
+let rec rounds (xs: i32[2]) (n: i32) (acc: i32) =
+  n = 0 then acc
+  | rounds [n; n] (n - 1) (acc + Slice.itemOr 0 1L (Slice.ofArray xs))
+
+let hello () =
+  let text = [104uy; 105uy; 10uy]
+  rtWrite 1 (Unsafe.ptr (Slice.ofArray text)) 3UL
+
+let main args =
+  let row = Row { id = 1; cells = [4; 5; 6] }
+  let kept = [1uy; 1uy; 1uy; 1uy]
+  let fromParameter = writtenParameter kept
+  ignore (hello ())
+  total 2 + i32 (written ()) + i32 fromParameter + i32 (Slice.itemOr 0uy 0L (Slice.ofArray kept)) + sum (Slice.ofArray row.cells) 0L 0 + rounds [9; 9] 3 0
