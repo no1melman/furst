@@ -13,7 +13,7 @@
 | 0004 | Memory ownership | Proposed | 11.1–11.8, 18.1 | 0% |
 | 0005 | Resource management | Proposed | 14.1–14.4 | 0% |
 | 0006 | Allocation strategy | Proposed | 11.1, 18.1 | 0% |
-| 0007 | String/collection types | Proposed | 15.1–15.5 | 20% |
+| 0007 | String/collection types | Proposed | 15.1–15.5 | 60% |
 | 0008 | Module system | Accepted | 5b.1–5b.16 | 94% |
 | 0009 | Monadic AST parsing | Accepted | 5c.1–5c.10 | 100% |
 | 0010 | Generics & traits | Proposed | 8.1–8.11, 10.1–10.10, 17.1–17.4 | 0% |
@@ -286,8 +286,8 @@ Unresolved questions:
 > Depends on EPICS 8.1 + 8.5 (generic types in annotations).
 
 - [x] 15.1 `T[N]` fixed-size arrays — stack, value semantics, `[a; b; c]` literal (`;` separator), LLVM array type
-- [ ] 15.2 Indexing and length — element access with a fallback, never a panic (ADR-0007.3p), length as intrinsics
-- [ ] 15.3 `Slice<T>` — view over an array or static data, slice-of-slice; rule that slices of stack arrays can't outlive the array (ADR-0007.2p open)
+- [x] 15.2 Indexing and length — element access with a fallback, never a panic (ADR-0007.3p), length as intrinsics
+- [x] 15.3 `Slice<T>` — view over an array or static data, slice-of-slice; rule that slices of stack arrays can't outlive the array (ADR-0007.2p open)
 - [ ] 15.4 Range syntax for slicing and array initialisation for large buffers (ADR-0007.2p open)
 - [ ] 15.5 Tests — literals, out-of-range element access, slices over arrays and `b"..."`
 
