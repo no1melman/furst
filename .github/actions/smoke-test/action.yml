@@ -12,10 +12,17 @@ runs:
         ARCHIVE: ${{ inputs.archive }}
       run: |
         root="$(mktemp -d)"
+        name="$(basename "${ARCHIVE}" .tar.gz)"
         tar -C "${root}" -xzf "${ARCHIVE}"
-        PATH="${root}/$(basename "${ARCHIVE}" .tar.gz):${PATH}"
+        PATH="${root}/${name}:${PATH}"
+        version="${name#furst-}"
+        version="${version%-linux-*}"
         cd "$(mktemp -d)"
-        furst version
+        actual="$(furst version)"
+        if [[ "${actual}" != "furst ${version}" ]]; then
+          echo "furst version printed '${actual}', want 'furst ${version}'"
+          exit 1
+        fi
         furst new -n hello
         cd hello
         furst run

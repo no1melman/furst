@@ -18,6 +18,7 @@
     <Compile Include="ControlFlowTests.fs" />
     <Compile Include="TopLevelValueTests.fs" />
     <Compile Include="ProgramTests.fs" />
+    <Compile Include="CliTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 

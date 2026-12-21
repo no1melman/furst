@@ -43,7 +43,9 @@ let run (argv: string array) =
         | ErrorCode.PostProcess ->
             let lines = ex.Message.Split('\n')
             let usage = lines |> Array.skipWhile (fun l -> not (l.StartsWith("USAGE:")))
-            printfn "%s" (System.String.Join("\n", usage))
+            match usage with
+            | [||] -> printfn $"{parser.PrintUsage()}"
+            | _ -> printfn $"""{System.String.Join("\n", usage)}"""
             0
         | _ ->
             AnsiConsole.MarkupLine $"[red]{Markup.Escape ex.Message}[/]"

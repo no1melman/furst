@@ -56,7 +56,7 @@ type CliArgs =
     | [<SubCommand>] Check of ParseResults<CheckArgs>
     | [<SubCommand>] Lex of ParseResults<LexArgs>
     | [<SubCommand>] Ast of ParseResults<AstArgs>
-    | [<AltCommandLine("-V")>] Version
+    | [<SubCommand; AltCommandLine("-V")>] Version
     interface IArgParserTemplate with
         member this.Usage =
             match this with

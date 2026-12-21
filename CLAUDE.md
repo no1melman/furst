@@ -8,6 +8,8 @@ in all interactions be extremely concise and sacrifice grammer for the sake of c
 
 the minor version in `VERSION` tracks checked-off epic tasks in `EPICS.md`. after each task is marked `[x]`, increment the minor version in `VERSION` to match the total count of checked tasks. e.g. 35 checked tasks = `0.35.0`
 
+a fix that ticks no task bumps the patch (`0.100.0` → `0.100.1`); the next ticked task resets it to 0
+
 ## Build & Test
 
 all commands run via `dev.sh` inside nix devshells: `nix develop .#<shell> -c ./dev.sh <command>`.
